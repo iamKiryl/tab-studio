@@ -1,0 +1,142 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color: #1f2328;
+  background: #d7d9d6;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  overflow-x: clip;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid #e59b23;
+  outline-offset: 2px;
+}
+
+::-webkit-scrollbar {
+  height: 8px;
+  width: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #20252b;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #626a73;
+  border: 2px solid #20252b;
+  border-radius: 6px;
+}
+
+input[type="range"] {
+  cursor: pointer;
+}
+
+.reader-range,
+.mixer-range {
+  appearance: none;
+  background: transparent;
+}
+
+.reader-range::-webkit-slider-runnable-track,
+.mixer-range::-webkit-slider-runnable-track {
+  height: 3px;
+  border-radius: 3px;
+  background: #5d646d;
+}
+
+.reader-range::-webkit-slider-thumb,
+.mixer-range::-webkit-slider-thumb {
+  width: 12px;
+  height: 12px;
+  margin-top: -4.5px;
+  appearance: none;
+  border: 2px solid #20242a;
+  border-radius: 50%;
+  background: #e59b23;
+  box-shadow: 0 0 0 1px rgb(255 255 255 / 18%);
+}
+
+.reader-range::-moz-range-track,
+.mixer-range::-moz-range-track {
+  height: 3px;
+  border-radius: 3px;
+  background: #5d646d;
+}
+
+.reader-range::-moz-range-thumb,
+.mixer-range::-moz-range-thumb {
+  width: 10px;
+  height: 10px;
+  border: 2px solid #20242a;
+  border-radius: 50%;
+  background: #e59b23;
+}
+
+.score-system {
+  break-inside: avoid;
+}
+
+.fret-note-enter {
+  animation: fret-note-enter 180ms ease-out both;
+}
+
+.drum-hit-pulse {
+  animation: drum-hit-pulse 180ms ease-out both;
+}
+
+@keyframes fret-note-enter {
+  from {
+    opacity: 0;
+    transform: scale(0.72);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes drum-hit-pulse {
+  from {
+    opacity: 0.35;
+    transform: translateY(2px) scale(0.88);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .drum-hit-pulse,
+  .fret-note-enter {
+    animation: none;
+  }
+
+  * {
+    scroll-behavior: auto !important;
+  }
+}

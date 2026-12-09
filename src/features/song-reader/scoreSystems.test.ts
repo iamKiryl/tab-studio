@@ -1,0 +1,50 @@
+import { describe, expect, it } from "vitest";
+import type { Measure } from "../../types/song";
+import {
+  chunkMeasureSystems,
+  getSystemIndexForMeasure,
+  measureColumnGridTrack,
+  measureColumnMinWidth,
+  scoreSystemMinWidth,
+} from "./scoreSystems";
+
+const measures: Measure[] = Array.from({ length: 129 }, (_, index) => ({
+  number: index + 1,
+  events: [],
+}));
+
+describe("score systems", () => {
+  it("chunks the full song without dropping its final partial system", () => {
+    const systems = chunkMeasureSystems(measures);
+
+    expect(systems).toHaveLength(33);
+    expect(systems[0].map((measure) => measure.number)).toEqual([1, 2, 3, 4]);
+    expect(systems.at(-1)?.map((measure) => measure.number)).toEqual([129]);
+  });
+
+  it("finds the system that owns a measure", () => {
+    expect(getSystemIndexForMeasure(measures, 1)).toBe(0);
+    expect(getSystemIndexForMeasure(measures, 65)).toBe(16);
+    expect(getSystemIndexForMeasure(measures, 129)).toBe(32);
+  });
+
+  it("widens rhythmically dense measures while keeping sparse systems compact", () => {
+    const denseMeasure: Measure = {
+      number: 1,
+      events: Array.from({ length: 16 }, (_, index) => ({
+        id: `event-${index}`,
+        type: "fretted" as const,
+        startBeat: index / 4,
+        durationBeats: 0.25,
+        velocity: 0.8,
+        notes: [{ stringNumber: 1, fret: 0 }],
+      })),
+    };
+
+    expect(measureColumnMinWidth(measures[0])).toBe(116);
+    expect(measureColumnMinWidth(denseMeasure)).toBe(248);
+    expect(measureColumnGridTrack(measures[0])).toBe("minmax(116px, 1.00fr)");
+    expect(measureColumnGridTrack(denseMeasure)).toBe("minmax(248px, 2.14fr)");
+    expect(scoreSystemMinWidth([denseMeasure, ...measures.slice(0, 3)])).toBe(634);
+  });
+});

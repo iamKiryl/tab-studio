@@ -1,0 +1,127 @@
+export type InstrumentType = "guitar" | "bass" | "drums" | "piano" | "synth";
+
+export type Technique =
+  | "slide"
+  | "bend"
+  | "hammer-on"
+  | "pull-off"
+  | "palm-mute"
+  | "vibrato";
+
+export type DrumPiece =
+  | "kick"
+  | "snare"
+  | "closed_hat"
+  | "open_hat"
+  | "crash"
+  | "ride"
+  | "tom_low"
+  | "tom_mid"
+  | "tom_high"
+  | "percussion";
+
+export interface TimeSignature {
+  beatsPerMeasure: number;
+  beatUnit: number;
+}
+
+export interface Section {
+  id: string;
+  name: string;
+  startMeasure: number;
+  endMeasure: number;
+  color: string;
+}
+
+export interface BaseEvent {
+  id: string;
+  startBeat: number;
+  durationBeats: number;
+  velocity: number;
+  label?: string;
+}
+
+export interface GuitarNote {
+  stringNumber: number;
+  fret: number;
+  noteName?: string;
+  technique?: Technique;
+}
+
+export interface FrettedNoteEvent extends BaseEvent {
+  type: "fretted";
+  notes: GuitarNote[];
+  technique?: Technique;
+}
+
+export interface DrumHit {
+  piece: DrumPiece;
+  velocity: number;
+}
+
+export interface DrumNoteEvent extends BaseEvent {
+  type: "drums";
+  hits: DrumHit[];
+}
+
+export interface KeyboardNote {
+  note: string;
+  octave: number;
+}
+
+export interface KeyboardNoteEvent extends BaseEvent {
+  type: "keyboard";
+  notes: KeyboardNote[];
+}
+
+export type NoteEvent = FrettedNoteEvent | DrumNoteEvent | KeyboardNoteEvent;
+
+export interface Measure {
+  number: number;
+  timeSignature?: TimeSignature;
+  events: NoteEvent[];
+}
+
+export interface Track {
+  id: string;
+  name: string;
+  instrument: InstrumentType;
+  tuning?: string[];
+  color: string;
+  volume?: number;
+  muted: boolean;
+  solo: boolean;
+  measures: Measure[];
+}
+
+export interface Song {
+  id: string;
+  title: string;
+  artist: string;
+  tempo: number;
+  timeSignature: TimeSignature;
+  tracks: Track[];
+  sections: Section[];
+}
+
+export interface TrackMixState {
+  muted: boolean;
+  solo: boolean;
+  volume: number;
+}
+
+export type TrackMix = Record<string, TrackMixState>;
+
+export interface PlaybackState {
+  isPlaying: boolean;
+  currentBeat: number;
+  speed: number;
+  loopSectionId: string | null;
+  loopMeasureNumber: number | null;
+  countInEnabled: boolean;
+  metronomeEnabled: boolean;
+}
+
+export type FretboardOrientation = "horizontal" | "vertical";
+
+export type FretboardNoteDisplay = "fret" | "note" | "both";

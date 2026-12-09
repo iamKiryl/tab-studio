@@ -1,0 +1,290 @@
+import {
+  AudioLines,
+  ChevronLeft,
+  ChevronRight,
+  Gauge,
+  Pause,
+  Play,
+  Repeat2,
+  Square,
+  Timer,
+} from "lucide-react";
+import type { ReactNode } from "react";
+import type { Section, Song } from "../../types/song";
+import { cn } from "../../utils/classNames";
+import {
+  beatToMeasureNumber,
+  formatBeatTime,
+  getSectionAtBeat,
+  nextMeasureStartBeat,
+  previousMeasureStartBeat,
+  songTotalBeats,
+} from "../../utils/musicTime";
+
+interface PlayerControlsProps {
+  song: Song;
+  currentBeat: number;
+  isPlaying: boolean;
+  isCountingIn: boolean;
+  countInRemaining: number;
+  speed: number;
+  loopSectionId: string | null;
+  loopMeasureNumber: number | null;
+  countInEnabled: boolean;
+  metronomeEnabled: boolean;
+  songImport: ReactNode;
+  onTogglePlay: () => void;
+  onStop: () => void;
+  onSeek: (beat: number) => void;
+  onSpeedChange: (speed: number) => void;
+  onLoopSectionChange: (sectionId: string | null) => void;
+  onLoopMeasureChange: (measureNumber: number | null) => void;
+  onCountInEnabledChange: (enabled: boolean) => void;
+  onMetronomeEnabledChange: (enabled: boolean) => void;
+  onPrepareAudio: () => Promise<void>;
+}
+
+export function PlayerControls({
+  song,
+  currentBeat,
+  isPlaying,
+  isCountingIn,
+  countInRemaining,
+  speed,
+  loopSectionId,
+  loopMeasureNumber,
+  countInEnabled,
+  metronomeEnabled,
+  songImport,
+  onTogglePlay,
+  onStop,
+  onSeek,
+  onSpeedChange,
+  onLoopSectionChange,
+  onLoopMeasureChange,
+  onCountInEnabledChange,
+  onMetronomeEnabledChange,
+  onPrepareAudio,
+}: PlayerControlsProps) {
+  const totalBeats = songTotalBeats(song);
+  const currentSection = getSectionAtBeat(song, currentBeat);
+  const currentMeasure = beatToMeasureNumber(song, currentBeat);
+
+  const handlePlay = async () => {
+    await onPrepareAudio();
+    onTogglePlay();
+  };
+
+  return (
+    <div className="text-zinc-100">
+      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 px-3 py-2 sm:px-4 lg:flex lg:h-[68px] lg:gap-3 lg:overflow-x-auto lg:py-0">
+        <div className="hidden shrink-0 items-center gap-2 border-r border-white/10 pr-3 lg:flex">
+          <span className="grid h-9 w-9 place-items-center rounded bg-[#e59b23] text-sm font-black text-[#20242a]">
+            TS
+          </span>
+          <span className="hidden text-xs font-bold uppercase text-zinc-200 xl:block">Tab Studio</span>
+        </div>
+
+        {songImport}
+
+        <div className="col-span-2 row-start-2 min-w-0 lg:col-auto lg:row-auto lg:min-w-[170px] lg:max-w-[280px] lg:flex-1 lg:border-l lg:border-white/10 lg:pl-3">
+          <h1 className="truncate text-sm font-semibold text-white">{song.title}</h1>
+          <p className="mt-0.5 truncate text-xs text-zinc-400">{song.artist}</p>
+        </div>
+
+        <div className="ml-auto flex shrink-0 items-center gap-1 rounded border border-white/10 bg-black/15 p-1">
+          <IconButton
+            label="Previous measure"
+            onClick={() => onSeek(previousMeasureStartBeat(song, currentBeat))}
+          >
+            <ChevronLeft />
+          </IconButton>
+          <button
+            type="button"
+            onClick={handlePlay}
+            className="grid h-9 min-w-9 place-items-center rounded bg-[#e59b23] px-2 text-[#1f2328] transition hover:bg-[#f0ac3e]"
+            title={isCountingIn ? "Cancel count-in" : isPlaying ? "Pause" : "Play"}
+            aria-label={isCountingIn ? "Cancel count-in" : isPlaying ? "Pause" : "Play"}
+          >
+            {isCountingIn ? (
+              <span className="min-w-5 text-center text-sm font-black tabular-nums">{countInRemaining}</span>
+            ) : isPlaying ? (
+              <Pause aria-hidden="true" className="h-4 w-4 fill-current" />
+            ) : (
+              <Play aria-hidden="true" className="h-4 w-4 fill-current" />
+            )}
+          </button>
+          <IconButton label="Stop" onClick={onStop}>
+            <Square />
+          </IconButton>
+          <IconButton label="Next measure" onClick={() => onSeek(nextMeasureStartBeat(song, currentBeat))}>
+            <ChevronRight />
+          </IconButton>
+        </div>
+
+        <div className="col-span-2 flex shrink-0 flex-wrap items-center gap-1 lg:col-auto lg:flex-nowrap">
+          <label className="relative">
+            <Gauge
+              aria-hidden="true"
+              className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400"
+            />
+            <select
+              aria-label="Playback speed"
+              value={speed}
+              onChange={(event) => onSpeedChange(Number(event.target.value))}
+              className="h-9 rounded border border-white/15 bg-white/10 pl-7 pr-2 text-xs font-semibold text-zinc-100"
+            >
+              <option className="text-zinc-950" value={0.5}>0.5x</option>
+              <option className="text-zinc-950" value={0.75}>0.75x</option>
+              <option className="text-zinc-950" value={1}>1x</option>
+              <option className="text-zinc-950" value={1.25}>1.25x</option>
+            </select>
+          </label>
+          <ToggleButton
+            label={`Loop measure ${currentMeasure}`}
+            active={loopMeasureNumber === currentMeasure}
+            onClick={() => onLoopMeasureChange(loopMeasureNumber === currentMeasure ? null : currentMeasure)}
+          >
+            <Repeat2 />
+            <span>M{currentMeasure}</span>
+          </ToggleButton>
+          <LoopSectionSelect
+            sections={song.sections}
+            value={loopSectionId}
+            currentSection={currentSection}
+            onChange={onLoopSectionChange}
+          />
+          <ToggleButton
+            label="Count-in"
+            active={countInEnabled}
+            onClick={() => onCountInEnabledChange(!countInEnabled)}
+          >
+            <Timer />
+          </ToggleButton>
+          <ToggleButton
+            label="Metronome"
+            active={metronomeEnabled}
+            onClick={() => onMetronomeEnabledChange(!metronomeEnabled)}
+          >
+            <AudioLines />
+          </ToggleButton>
+        </div>
+      </div>
+
+      <div className="grid h-[48px] min-w-0 grid-cols-[92px_minmax(0,1fr)] items-center gap-3 border-t border-black/40 bg-[#191d22] px-3 sm:grid-cols-[170px_minmax(0,1fr)_170px] sm:px-4">
+        <div className="min-w-0">
+          <span className="block truncate text-[10px] font-bold uppercase text-[#e9a32f]">
+            {currentSection?.name ?? "End"}
+          </span>
+          <span data-testid="current-measure" className="block truncate text-xs font-semibold text-zinc-300">
+            Measure {currentMeasure}
+            <span className="hidden text-zinc-500 sm:inline"> · {formatBeatTime(song, currentBeat)}</span>
+          </span>
+        </div>
+        <input
+          aria-label="Timeline"
+          type="range"
+          min={0}
+          max={totalBeats}
+          step={0.01}
+          value={currentBeat}
+          onChange={(event) => onSeek(Number(event.target.value))}
+          className="reader-range h-5 w-full"
+        />
+        <div className="hidden items-center justify-end gap-3 text-xs text-zinc-400 sm:flex">
+          <span><strong className="font-semibold text-zinc-200">{song.tempo}</strong> BPM</span>
+          <span>{song.timeSignature.beatsPerMeasure}/{song.timeSignature.beatUnit}</span>
+          <kbd className="rounded border border-white/15 bg-white/5 px-1.5 py-0.5 font-sans text-[10px] text-zinc-400">
+            Space
+          </kbd>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface IconButtonProps {
+  label: string;
+  onClick: () => void;
+  children: ReactNode;
+}
+
+function IconButton({ label, onClick, children }: IconButtonProps) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="grid h-9 w-9 place-items-center rounded text-zinc-300 transition hover:bg-white/10 hover:text-white"
+      title={label}
+      aria-label={label}
+    >
+      <span className="[&>svg]:h-4 [&>svg]:w-4">{children}</span>
+    </button>
+  );
+}
+
+interface ToggleButtonProps extends IconButtonProps {
+  active: boolean;
+}
+
+function ToggleButton({ label, active, onClick, children }: ToggleButtonProps) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      aria-label={label}
+      title={label}
+      className={cn(
+        "flex h-9 min-w-9 items-center justify-center gap-1 rounded border px-2 text-xs font-bold transition [&>svg]:h-4 [&>svg]:w-4",
+        active
+          ? "border-[#e9a32f] bg-[#e9a32f] text-[#1f2328]"
+          : "border-white/15 bg-white/5 text-zinc-300 hover:bg-white/10 hover:text-white",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+interface LoopSectionSelectProps {
+  sections: Section[];
+  value: string | null;
+  currentSection?: Section;
+  onChange: (sectionId: string | null) => void;
+}
+
+function LoopSectionSelect({ sections, value, currentSection, onChange }: LoopSectionSelectProps) {
+  return (
+    <div
+      className={cn(
+        "flex h-9 overflow-hidden rounded border",
+        value ? "border-[#e9a32f] bg-[#e9a32f] text-[#1f2328]" : "border-white/15 bg-white/5 text-zinc-300",
+      )}
+    >
+      <button
+        type="button"
+        onClick={() => onChange(value ? null : currentSection?.id ?? sections[0]?.id ?? null)}
+        className="grid w-9 place-items-center transition hover:bg-black/10"
+        title="Loop section"
+        aria-label="Loop section"
+        aria-pressed={Boolean(value)}
+      >
+        <Repeat2 aria-hidden="true" className="h-4 w-4" />
+      </button>
+      <select
+        aria-label="Loop section selection"
+        value={value ?? ""}
+        onChange={(event) => onChange(event.target.value || null)}
+        className="max-w-[108px] border-l border-current/20 bg-transparent px-1.5 text-xs font-semibold"
+      >
+        <option className="text-zinc-950" value="">Section</option>
+        {sections.map((section) => (
+          <option className="text-zinc-950" key={section.id} value={section.id}>
+            {section.name} (M{section.startMeasure}-{section.endMeasure})
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}

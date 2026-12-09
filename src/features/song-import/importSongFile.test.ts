@@ -1,0 +1,60 @@
+import { importer } from "@coderline/alphatab";
+import { describe, expect, it, vi } from "vitest";
+import {
+  convertAlphaTabScore,
+  getImportedAlphaTabScore,
+  importSongFile,
+  resolvePercussionMidiNumber,
+} from "./importSongFile";
+
+describe("Guitar Pro score conversion", () => {
+  it("converts fretted notes, tuning, metadata, and sections", () => {
+    const score = importer.ScoreLoader.loadAlphaTex(
+      String.raw`\title "Imported Riff"
+\artist "Test Player"
+\tempo 98
+\track "Lead Guitar"
+\tuning E4 B3 G3 D3 A2 E2
+\section "Verse"
+.
+:4 (0.6 2.5 2.4) (3.6 5.5 5.4) | :8 5.3 7.3 8.2 10.2`,
+    );
+
+    const song = convertAlphaTabScore(score, "riff.gp");
+    const firstEvent = song.tracks[0].measures[0].events[0];
+
+    expect(song.title).toBe("Imported Riff");
+    expect(song.artist).toBe("Test Player");
+    expect(song.tempo).toBe(98);
+    expect(song.tracks[0].instrument).toBe("guitar");
+    expect(song.tracks[0].tuning).toEqual(["E2", "A2", "D3", "G3", "B3", "E4"]);
+    expect(song.tracks[0].volume).toBe(score.tracks[0].playbackInfo.volume / 16);
+    expect(getImportedAlphaTabScore(song)).toBe(score);
+    expect(firstEvent.type).toBe("fretted");
+    if (firstEvent.type === "fretted") {
+      expect(firstEvent.notes).toHaveLength(3);
+    }
+    expect(song.sections[0].name).toBe("Verse");
+  });
+
+  it("explains how to handle unsupported legacy .gtp files", async () => {
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const file = new File([new Uint8Array([0, 1, 2, 3])], "legacy.gtp");
+    try {
+      await expect(importSongFile(file)).rejects.toThrow("Convert it to .gp3 or MusicXML");
+    } finally {
+      errorLog.mockRestore();
+    }
+  });
+
+  it("resolves GP7/8 percussion articulation indexes and keeps legacy MIDI fallback", () => {
+    const articulations = [
+      { outputMidiNumber: 38 },
+      { outputMidiNumber: 42 },
+      { outputMidiNumber: 36 },
+    ];
+
+    expect(resolvePercussionMidiNumber(articulations, 2, 2)).toBe(36);
+    expect(resolvePercussionMidiNumber([], 42, 42)).toBe(42);
+  });
+});

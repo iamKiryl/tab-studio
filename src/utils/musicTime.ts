@@ -1,0 +1,221 @@
+import type { Measure, NoteEvent, Section, Song, Track } from "../types/song";
+
+interface SongTimeline {
+  durations: number[];
+  signatures: Array<Song["timeSignature"]>;
+  starts: number[];
+  totalBeats: number;
+  totalMeasures: number;
+}
+
+const timelineCache = new WeakMap<Song, SongTimeline>();
+
+export function beatsPerMeasure(song: Song) {
+  return song.timeSignature.beatsPerMeasure;
+}
+
+export function songTotalMeasures(song: Song) {
+  return getSongTimeline(song).totalMeasures;
+}
+
+export function songTotalBeats(song: Song) {
+  return getSongTimeline(song).totalBeats;
+}
+
+export function measureStartBeat(song: Song, measureNumber: number) {
+  const targetMeasure = clampMeasureNumber(song, measureNumber);
+  return getSongTimeline(song).starts[targetMeasure - 1];
+}
+
+export function measureEndBeat(song: Song, measureNumber: number) {
+  return measureStartBeat(song, measureNumber) + measureDurationBeats(song, measureNumber);
+}
+
+export function measureBeatRange(song: Song, measureNumber: number) {
+  return {
+    startBeat: measureStartBeat(song, measureNumber),
+    endBeat: measureEndBeat(song, measureNumber),
+  };
+}
+
+export function eventAbsoluteBeat(song: Song, measure: Measure, event: NoteEvent) {
+  return measureStartBeat(song, measure.number) + event.startBeat;
+}
+
+export function beatToMeasureNumber(song: Song, beat: number) {
+  const timeline = getSongTimeline(song);
+  const clampedBeat = clampBeat(song, beat);
+  let low = 0;
+  let high = timeline.totalMeasures - 1;
+
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2);
+    const measureEnd = timeline.starts[middle] + timeline.durations[middle];
+    if (clampedBeat < measureEnd) {
+      high = middle - 1;
+    } else {
+      low = middle + 1;
+    }
+  }
+
+  return Math.min(timeline.totalMeasures, low + 1);
+}
+
+export function clampMeasureNumber(song: Song, measureNumber: number) {
+  return Math.max(1, Math.min(songTotalMeasures(song), Math.round(measureNumber)));
+}
+
+export function previousMeasureStartBeat(song: Song, beat: number) {
+  return measureStartBeat(song, clampMeasureNumber(song, beatToMeasureNumber(song, beat) - 1));
+}
+
+export function nextMeasureStartBeat(song: Song, beat: number) {
+  return measureStartBeat(song, clampMeasureNumber(song, beatToMeasureNumber(song, beat) + 1));
+}
+
+export function beatWithinMeasure(song: Song, beat: number) {
+  const localBeat = beat - measureStartBeat(song, beatToMeasureNumber(song, beat));
+  return Math.max(0, Math.min(measureDurationBeats(song, beatToMeasureNumber(song, beat)), localBeat));
+}
+
+export function formatBeatTime(song: Song, beat: number) {
+  const measure = beatToMeasureNumber(song, beat);
+  const localBeat = beatWithinMeasure(song, beat) + 1;
+  return `${measure}.${localBeat.toFixed(2).padStart(4, "0")}`;
+}
+
+export function beatsToSeconds(song: Song, beats: number, speed = 1) {
+  return beats * (60 / song.tempo) / speed;
+}
+
+export function secondsToBeats(song: Song, seconds: number, speed = 1) {
+  return seconds / (60 / song.tempo) * speed;
+}
+
+export function sectionStartBeat(song: Song, section: Section) {
+  return measureStartBeat(song, section.startMeasure);
+}
+
+export function sectionEndBeat(song: Song, section: Section) {
+  return measureEndBeat(song, section.endMeasure);
+}
+
+export function getSectionAtBeat(song: Song, beat: number) {
+  const measure = beatToMeasureNumber(song, beat);
+  return song.sections.find(
+    (section) => measure >= section.startMeasure && measure <= section.endMeasure,
+  );
+}
+
+export function getTrackMeasure(track: Track, measureNumber: number) {
+  const indexedMeasure = track.measures[measureNumber - 1];
+  if (indexedMeasure?.number === measureNumber) {
+    return indexedMeasure;
+  }
+
+  return track.measures.find((measure) => measure.number === measureNumber);
+}
+
+export function getEventsAtBeat(song: Song, track: Track, beat: number, tolerance = 0.025) {
+  const currentMeasure = beatToMeasureNumber(song, beat);
+  const candidateMeasures = [currentMeasure - 1, currentMeasure]
+    .map((measureNumber) => getTrackMeasure(track, measureNumber))
+    .filter((measure): measure is Measure => Boolean(measure));
+
+  return candidateMeasures.flatMap((measure) =>
+    measure.events.flatMap((event) => {
+      const absoluteBeat = eventAbsoluteBeat(song, measure, event);
+      const eventEnd = absoluteBeat + event.durationBeats;
+      return beat + tolerance >= absoluteBeat && beat < eventEnd - tolerance
+        ? [{ measure, event, absoluteBeat }]
+        : [];
+    }),
+  );
+}
+
+export function getEventsStartingBetween(song: Song, track: Track, fromBeat: number, toBeat: number) {
+  if (toBeat < fromBeat) {
+    return [];
+  }
+
+  const firstMeasure = beatToMeasureNumber(song, fromBeat);
+  const lastMeasure = beatToMeasureNumber(song, toBeat);
+  const events: Array<{ measure: Measure; event: NoteEvent; absoluteBeat: number }> = [];
+
+  for (let measureNumber = firstMeasure; measureNumber <= lastMeasure; measureNumber += 1) {
+    const measure = getTrackMeasure(track, measureNumber);
+    if (!measure) {
+      continue;
+    }
+
+    measure.events.forEach((event) => {
+      const absoluteBeat = eventAbsoluteBeat(song, measure, event);
+      if (absoluteBeat > fromBeat && absoluteBeat <= toBeat) {
+        events.push({ measure, event, absoluteBeat });
+      }
+    });
+  }
+
+  return events;
+}
+
+export function clampBeat(song: Song, beat: number) {
+  return Math.max(0, Math.min(songTotalBeats(song), beat));
+}
+
+export function measureDurationBeats(song: Song, measureNumber: number) {
+  const targetMeasure = clampMeasureNumber(song, measureNumber);
+  return getSongTimeline(song).durations[targetMeasure - 1];
+}
+
+export function getMeasureTimeSignature(song: Song, measureNumber: number) {
+  const targetMeasure = clampMeasureNumber(song, measureNumber);
+  return getSongTimeline(song).signatures[targetMeasure - 1];
+}
+
+export function isMeasureStartBeat(song: Song, beat: number, tolerance = 0.001) {
+  const measureNumber = beatToMeasureNumber(song, beat);
+  return Math.abs(measureStartBeat(song, measureNumber) - beat) <= tolerance;
+}
+
+function getSongTimeline(song: Song) {
+  const cachedTimeline = timelineCache.get(song);
+  if (cachedTimeline) {
+    return cachedTimeline;
+  }
+
+  const totalMeasures = Math.max(
+    1,
+    ...song.tracks.flatMap((track) => track.measures.map((measure) => measure.number)),
+  );
+  const signatures = Array.from({ length: totalMeasures }, (_, index) => {
+    const measureNumber = index + 1;
+    for (const track of song.tracks) {
+      const signature = getTrackMeasure(track, measureNumber)?.timeSignature;
+      if (signature) {
+        return signature;
+      }
+    }
+    return song.timeSignature;
+  });
+  const durations = signatures.map(
+    (signature) => signature.beatsPerMeasure * (4 / signature.beatUnit),
+  );
+  const starts = new Array<number>(totalMeasures);
+  let totalBeats = 0;
+
+  durations.forEach((duration, index) => {
+    starts[index] = totalBeats;
+    totalBeats += duration;
+  });
+
+  const timeline = {
+    durations,
+    signatures,
+    starts,
+    totalBeats,
+    totalMeasures,
+  };
+  timelineCache.set(song, timeline);
+  return timeline;
+}

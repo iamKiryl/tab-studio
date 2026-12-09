@@ -1,0 +1,647 @@
+import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { FileMusic, LayoutGrid, Music2 } from "lucide-react";
+import type {
+  DrumPiece,
+  FrettedNoteEvent,
+  KeyboardNoteEvent,
+  Measure,
+  Song,
+  Track,
+} from "../../types/song";
+import { getActiveEventIds } from "../../features/song-reader/noteSelectors";
+import {
+  chunkMeasureSystems,
+  getSystemIndexForMeasure,
+  measureColumnGridTrack,
+  scoreSystemMinWidth,
+} from "../../features/song-reader/scoreSystems";
+import { cn } from "../../utils/classNames";
+import {
+  DRUM_LANES,
+  drumNotationMark,
+  drumPieceLabel,
+  drumPieceScoreLabel,
+} from "../../utils/drums";
+import { formatTechnique, getDisplayStrings, isFrettedTrack } from "../../utils/guitar";
+import {
+  beatToMeasureNumber,
+  beatWithinMeasure,
+  eventAbsoluteBeat,
+  measureDurationBeats,
+  measureStartBeat,
+} from "../../utils/musicTime";
+import { EmptyState } from "../song/EmptyState";
+import { VirtualScoreList } from "./VirtualScoreList";
+
+interface TabViewerProps {
+  song: Song;
+  track: Track;
+  currentBeat: number;
+  onSeek: (beat: number) => void;
+}
+
+const MEASURES_PER_SYSTEM = 4;
+
+export function TabViewer(props: TabViewerProps) {
+  if (isFrettedTrack(props.track)) {
+    return <FrettedTabView {...props} />;
+  }
+  if (props.track.instrument === "drums") {
+    return <DrumTabView {...props} />;
+  }
+  return <KeyboardRollView {...props} />;
+}
+
+function FrettedTabView({ song, track, currentBeat, onSeek }: TabViewerProps) {
+  const measuresPerSystem = useMeasuresPerSystem();
+  const currentMeasure = beatToMeasureNumber(song, currentBeat);
+  const currentSystemIndex = getSystemIndexForMeasure(track.measures, currentMeasure, measuresPerSystem);
+  const viewerRef = useMeasureAutoScroll(currentMeasure, currentSystemIndex);
+  const strings = useMemo(() => getDisplayStrings(track), [track]);
+  const systems = useMemo(
+    () => chunkMeasureSystems(track.measures, measuresPerSystem),
+    [measuresPerSystem, track.measures],
+  );
+
+  if (!track.tuning?.length) {
+    return (
+      <EmptyState
+        title="No tuning found"
+        detail="This fretted track needs tuning data before the tab and fretboard can map events to strings."
+      />
+    );
+  }
+
+  const activeEventIds = getActiveEventIds(song, track, currentBeat);
+
+  return (
+    <section
+      ref={viewerRef}
+      data-testid="tab-viewer"
+      className="w-full min-w-0 max-w-full overflow-hidden border border-zinc-400 bg-[#f7f7f3] shadow-sm"
+    >
+      <ScoreHeader
+        song={song}
+        track={track}
+        currentMeasure={currentMeasure}
+        systemCount={systems.length}
+        subtitle={track.tuning.join("  ")}
+        totalMeasures={track.measures.length}
+      />
+
+      <div className="min-w-0 max-w-full bg-[#cbcdca] p-1.5 sm:p-2">
+        <div className="mx-auto max-w-[1280px] min-w-0">
+          <VirtualScoreList
+            key={track.id}
+            currentSystemIndex={currentSystemIndex}
+            estimatedSystemHeight={46 + strings.length * 24}
+            systems={systems}
+            renderSystem={(measures) => (
+              <div className="max-w-full overflow-x-auto border border-zinc-300 bg-white shadow-sm">
+                <div className="p-2" style={{ minWidth: scoreSystemMinWidth(measures) }}>
+                  <FrettedSystem
+                    song={song}
+                    measures={measures}
+                    strings={strings}
+                    currentBeat={currentBeat}
+                    currentMeasure={currentMeasure}
+                    activeEventIds={activeEventIds}
+                    onSeek={onSeek}
+                  />
+                </div>
+              </div>
+            )}
+          />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+interface FrettedSystemProps {
+  song: Song;
+  measures: Measure[];
+  strings: Array<{ name: string; stringNumber: number }>;
+  currentBeat: number;
+  currentMeasure: number;
+  activeEventIds: Set<string>;
+  onSeek: (beat: number) => void;
+}
+
+function FrettedSystem({
+  song,
+  measures,
+  strings,
+  currentBeat,
+  currentMeasure,
+  activeEventIds,
+  onSeek,
+}: FrettedSystemProps) {
+  const columns = `38px ${measures
+    .map(measureColumnGridTrack)
+    .join(" ")}`;
+
+  return (
+    <div className="score-system grid min-w-0" style={{ gridTemplateColumns: columns }}>
+      <div className="border-b-2 border-zinc-800 pr-1.5 text-right text-[8px] font-bold uppercase text-zinc-400">
+        TAB
+      </div>
+      {measures.map((measure) => {
+        const section = song.sections.find((candidate) => candidate.startMeasure === measure.number);
+        return (
+          <button
+            key={`header-${measure.number}`}
+            data-measure={measure.number}
+            type="button"
+            onClick={() => onSeek(measureStartBeat(song, measure.number))}
+            className={cn(
+              "relative h-7 min-w-0 border-b-2 border-r border-zinc-500 px-1.5 text-left transition first:border-l-2",
+              measure.number === currentMeasure ? "bg-[#fff3cf]" : "bg-white hover:bg-zinc-50",
+            )}
+          >
+            {section && (
+              <span
+                className="absolute inset-x-0 top-0 h-0.5"
+                style={{ backgroundColor: section.color }}
+                title={section.name}
+              />
+            )}
+            <span className="text-[9px] font-bold tabular-nums text-zinc-700">{measure.number}</span>
+            {section && <span className="ml-1.5 truncate text-[8px] font-semibold uppercase text-zinc-400">{section.name}</span>}
+          </button>
+        );
+      })}
+
+      {strings.flatMap((string, stringIndex) => [
+        <div
+          key={`label-${string.stringNumber}`}
+          className={cn(
+            "flex h-6 items-center justify-end border-r-2 border-zinc-700 pr-1.5 font-mono text-[9px] font-bold text-zinc-500",
+            stringIndex === strings.length - 1 && "border-b-2",
+          )}
+        >
+          {string.name}
+        </div>,
+        ...measures.map((measure) => (
+          <FrettedLane
+            key={`${measure.number}-${string.stringNumber}`}
+            song={song}
+            measure={measure}
+            stringNumber={string.stringNumber}
+            isLastString={stringIndex === strings.length - 1}
+            currentBeat={currentBeat}
+            currentMeasure={currentMeasure}
+            activeEventIds={activeEventIds}
+            onSeek={onSeek}
+          />
+        )),
+      ])}
+    </div>
+  );
+}
+
+interface FrettedLaneProps {
+  song: Song;
+  measure: Measure;
+  stringNumber: number;
+  isLastString: boolean;
+  currentBeat: number;
+  currentMeasure: number;
+  activeEventIds: Set<string>;
+  onSeek: (beat: number) => void;
+}
+
+const FrettedLane = memo(function FrettedLane({
+  song,
+  measure,
+  stringNumber,
+  isLastString,
+  currentBeat,
+  currentMeasure,
+  activeEventIds,
+  onSeek,
+}: FrettedLaneProps) {
+  const duration = measureDurationBeats(song, measure.number);
+  const activeMeasure = measure.number === currentMeasure;
+  const localBeat = activeMeasure ? beatWithinMeasure(song, currentBeat) : 0;
+  const events = measure.events.filter((event): event is FrettedNoteEvent => event.type === "fretted");
+
+  return (
+    <div
+      className={cn(
+        "relative h-6 min-w-0 border-r border-zinc-500",
+        isLastString && "border-b-2 border-b-zinc-700",
+        activeMeasure && "bg-[#fffaf0]",
+      )}
+    >
+      <span className="pointer-events-none absolute inset-x-0 top-1/2 h-px bg-zinc-600" />
+      {activeMeasure && (
+        <span
+          className="pointer-events-none absolute inset-y-0 z-20 w-px bg-[#df352e] shadow-[0_0_0_1px_rgba(223,53,46,0.12)]"
+          style={{ left: `${Math.min(100, localBeat / duration * 100)}%` }}
+        />
+      )}
+      {events.flatMap((event) =>
+        event.notes
+          .filter((note) => note.stringNumber === stringNumber)
+          .map((note) => {
+            const left = Math.max(0, Math.min(100, event.startBeat / duration * 100));
+            const alignToMeasureEnd = left > 96;
+            const active = activeEventIds.has(event.id);
+            const technique = formatTechnique(note.technique ?? event.technique);
+
+            return (
+              <button
+                key={`${event.id}-${note.stringNumber}-${note.fret}`}
+                type="button"
+                onClick={() => onSeek(eventAbsoluteBeat(song, measure, event))}
+                title={[event.label, technique].filter(Boolean).join(" · ")}
+                className={cn(
+                  "absolute top-1/2 z-10 flex h-4 min-w-[14px] -translate-y-1/2 items-center justify-center rounded-sm border bg-white px-0.5 font-mono text-[9px] font-bold leading-none tabular-nums transition-all duration-150",
+                  active && event.notes.length > 1 && "border-[#d58a18] bg-[#e9a32f] text-[#292e35] ring-2 ring-[#f9d891]",
+                  active && event.notes.length === 1 && "border-[#2e79bd] bg-[#2f80c9] text-white ring-2 ring-blue-200",
+                  !active && "border-zinc-300 text-zinc-900 hover:border-zinc-500",
+                )}
+                style={{
+                  left: alignToMeasureEnd ? undefined : `${left}%`,
+                  right: alignToMeasureEnd ? 0 : undefined,
+                  maxWidth: "24px",
+                }}
+              >
+                {note.fret}
+              </button>
+            );
+          }),
+      )}
+      {isLastString && events.some((event) => event.technique) && (
+        <span className="absolute -bottom-2 left-1 text-[7px] font-semibold italic text-zinc-400">
+          {formatTechnique(events.find((event) => event.technique)?.technique)}
+        </span>
+      )}
+    </div>
+  );
+}, areFrettedLanePropsEqual);
+
+function areFrettedLanePropsEqual(previous: FrettedLaneProps, next: FrettedLaneProps) {
+  if (
+    previous.song !== next.song ||
+    previous.measure !== next.measure ||
+    previous.stringNumber !== next.stringNumber ||
+    previous.isLastString !== next.isLastString ||
+    previous.onSeek !== next.onSeek
+  ) {
+    return false;
+  }
+
+  const wasCurrentMeasure = previous.measure.number === previous.currentMeasure;
+  const isCurrentMeasure = next.measure.number === next.currentMeasure;
+  const hadActiveEvent = previous.measure.events.some((event) => previous.activeEventIds.has(event.id));
+  const hasActiveEvent = next.measure.events.some((event) => next.activeEventIds.has(event.id));
+  return !wasCurrentMeasure && !isCurrentMeasure && !hadActiveEvent && !hasActiveEvent;
+}
+
+function DrumTabView({ song, track, currentBeat, onSeek }: TabViewerProps) {
+  const measuresPerSystem = useMeasuresPerSystem();
+  const currentMeasure = beatToMeasureNumber(song, currentBeat);
+  const currentSystemIndex = getSystemIndexForMeasure(track.measures, currentMeasure, measuresPerSystem);
+  const viewerRef = useMeasureAutoScroll(currentMeasure, currentSystemIndex);
+  const systems = useMemo(
+    () => chunkMeasureSystems(track.measures, measuresPerSystem),
+    [measuresPerSystem, track.measures],
+  );
+  const activeEventIds = getActiveEventIds(song, track, currentBeat);
+
+  return (
+    <section
+      ref={viewerRef}
+      data-testid="tab-viewer"
+      className="w-full min-w-0 max-w-full overflow-hidden border border-zinc-400 bg-[#f7f7f3] shadow-sm"
+    >
+      <ScoreHeader
+        song={song}
+        track={track}
+        currentMeasure={currentMeasure}
+        systemCount={systems.length}
+        subtitle="Percussion notation"
+        totalMeasures={track.measures.length}
+      />
+      <div className="min-w-0 max-w-full bg-[#cbcdca] p-1.5 sm:p-2">
+        <div className="mx-auto max-w-[1280px]">
+          <VirtualScoreList
+            key={track.id}
+            currentSystemIndex={currentSystemIndex}
+            estimatedSystemHeight={54 + DRUM_LANES.length * 20}
+            systems={systems}
+            renderSystem={(measures) => (
+              <div className="max-w-full overflow-x-auto border border-zinc-300 bg-white shadow-sm">
+                <div className="p-2" style={{ minWidth: scoreSystemMinWidth(measures, 58) }}>
+                  <LaneSystem
+                    song={song}
+                    measures={measures}
+                    lanes={DRUM_LANES.map((piece) => ({ id: piece, label: drumPieceScoreLabel(piece) }))}
+                    currentBeat={currentBeat}
+                    currentMeasure={currentMeasure}
+                    activeEventIds={activeEventIds}
+                    onSeek={onSeek}
+                    hasEvent={(measure, laneId) => {
+                      const piece = laneId as DrumPiece;
+                      return measure.events
+                        .filter((event) => event.type === "drums")
+                        .flatMap((event) =>
+                          event.hits.some((hit) => hit.piece === piece)
+                            ? [{
+                                event,
+                                startBeat: event.startBeat,
+                                label: drumNotationMark(piece),
+                                ariaLabel: `${drumPieceLabel(piece)}, measure ${measure.number}, beat ${event.startBeat + 1}`,
+                              }]
+                            : [],
+                        );
+                    }}
+                  />
+                </div>
+              </div>
+            )}
+          />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function KeyboardRollView({ song, track, currentBeat, onSeek }: TabViewerProps) {
+  const measuresPerSystem = useMeasuresPerSystem();
+  const keyboardEvents = useMemo(
+    () =>
+      track.measures.flatMap((measure) =>
+        measure.events.filter((event): event is KeyboardNoteEvent => event.type === "keyboard"),
+      ),
+    [track.measures],
+  );
+  const lanes = useMemo(
+    () =>
+      [...new Set(keyboardEvents.flatMap((event) => event.notes.map((note) => `${note.note}${note.octave}`)))]
+        .sort((left, right) => right.localeCompare(left, undefined, { numeric: true }))
+        .slice(0, 16)
+        .map((note) => ({ id: note, label: note })),
+    [keyboardEvents],
+  );
+  const currentMeasure = beatToMeasureNumber(song, currentBeat);
+  const currentSystemIndex = getSystemIndexForMeasure(track.measures, currentMeasure, measuresPerSystem);
+  const viewerRef = useMeasureAutoScroll(currentMeasure, currentSystemIndex);
+  const systems = useMemo(
+    () => chunkMeasureSystems(track.measures, measuresPerSystem),
+    [measuresPerSystem, track.measures],
+  );
+  const activeEventIds = getActiveEventIds(song, track, currentBeat);
+
+  if (lanes.length === 0) {
+    return <EmptyState title="No readable notes" detail="This track does not contain note events that can be shown." />;
+  }
+
+  return (
+    <section
+      ref={viewerRef}
+      data-testid="tab-viewer"
+      className="w-full min-w-0 max-w-full overflow-hidden border border-zinc-400 bg-[#f7f7f3] shadow-sm"
+    >
+      <ScoreHeader
+        song={song}
+        track={track}
+        currentMeasure={currentMeasure}
+        systemCount={systems.length}
+        subtitle="Piano-roll overview"
+        totalMeasures={track.measures.length}
+      />
+      <div className="min-w-0 max-w-full bg-[#cbcdca] p-1.5 sm:p-2">
+        <div className="mx-auto max-w-[1280px]">
+          <VirtualScoreList
+            key={track.id}
+            currentSystemIndex={currentSystemIndex}
+            estimatedSystemHeight={54 + lanes.length * 20}
+            systems={systems}
+            renderSystem={(measures) => (
+              <div className="max-w-full overflow-x-auto border border-zinc-300 bg-white shadow-sm">
+                <div className="p-2" style={{ minWidth: scoreSystemMinWidth(measures, 58) }}>
+                  <LaneSystem
+                    song={song}
+                    measures={measures}
+                    lanes={lanes}
+                    currentBeat={currentBeat}
+                    currentMeasure={currentMeasure}
+                    activeEventIds={activeEventIds}
+                    onSeek={onSeek}
+                    hasEvent={(measure, laneId) =>
+                      measure.events
+                        .filter((event): event is KeyboardNoteEvent => event.type === "keyboard")
+                        .flatMap((event) =>
+                          event.notes.some((note) => `${note.note}${note.octave}` === laneId)
+                            ? [{ event, startBeat: event.startBeat, label: "" }]
+                            : [],
+                        )
+                    }
+                  />
+                </div>
+              </div>
+            )}
+          />
+        </div>
+      </div>
+    </section>
+  );
+}
+
+interface LaneSystemProps {
+  song: Song;
+  measures: Measure[];
+  lanes: Array<{ id: string; label: string }>;
+  currentBeat: number;
+  currentMeasure: number;
+  activeEventIds: Set<string>;
+  onSeek: (beat: number) => void;
+  hasEvent: (
+    measure: Measure,
+    laneId: string,
+  ) => Array<{
+    event: Measure["events"][number];
+    startBeat: number;
+    label: string;
+    ariaLabel?: string;
+  }>;
+}
+
+function LaneSystem({
+  song,
+  measures,
+  lanes,
+  currentBeat,
+  currentMeasure,
+  activeEventIds,
+  onSeek,
+  hasEvent,
+}: LaneSystemProps) {
+  const columns = `58px ${measures
+    .map(measureColumnGridTrack)
+    .join(" ")}`;
+
+  return (
+    <div className="score-system grid" style={{ gridTemplateColumns: columns }}>
+      <div className="border-b-2 border-zinc-800" />
+      {measures.map((measure) => (
+        <button
+          key={`header-${measure.number}`}
+          data-measure={measure.number}
+          type="button"
+          onClick={() => onSeek(measureStartBeat(song, measure.number))}
+          className={cn(
+            "h-7 border-b-2 border-r border-zinc-500 px-1.5 text-left text-[9px] font-bold",
+            measure.number === currentMeasure ? "bg-[#fff3cf]" : "bg-white",
+          )}
+        >
+          {measure.number}
+        </button>
+      ))}
+      {lanes.flatMap((lane, laneIndex) => [
+        <div
+          key={`label-${lane.id}`}
+          className={cn(
+            "flex h-5 items-center justify-end whitespace-nowrap border-r-2 border-zinc-700 pr-1.5 text-[8px] font-semibold text-zinc-500",
+            laneIndex === lanes.length - 1 && "border-b-2",
+          )}
+        >
+          {lane.label}
+        </div>,
+        ...measures.map((measure) => {
+          const duration = measureDurationBeats(song, measure.number);
+          const activeMeasure = measure.number === currentMeasure;
+          return (
+            <div
+              key={`${measure.number}-${lane.id}`}
+              className={cn(
+                "relative h-5 border-r border-zinc-500",
+                laneIndex === lanes.length - 1 && "border-b-2 border-b-zinc-700",
+                activeMeasure && "bg-[#fffaf0]",
+              )}
+            >
+              <span className="absolute inset-x-0 top-1/2 h-px bg-zinc-300" />
+              {activeMeasure && (
+                <span
+                  className="absolute inset-y-0 z-20 w-px bg-[#df352e]"
+                  style={{ left: `${beatWithinMeasure(song, currentBeat) / duration * 100}%` }}
+                />
+              )}
+              {hasEvent(measure, lane.id).map(({ event, startBeat, label, ariaLabel }) => (
+                <button
+                  key={`${event.id}-${lane.id}`}
+                  type="button"
+                  onClick={() => onSeek(eventAbsoluteBeat(song, measure, event))}
+                  className={cn(
+                    "absolute top-1/2 z-10 flex h-3 min-w-3 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-zinc-500 bg-white text-[8px] font-bold leading-none",
+                    activeEventIds.has(event.id) && "border-[#2f80c9] bg-[#2f80c9] text-white ring-2 ring-blue-200",
+                  )}
+                  style={{
+                    left: `${Math.max(2, Math.min(98, startBeat / duration * 100))}%`,
+                    opacity: Math.max(0.62, event.velocity),
+                  }}
+                  aria-label={ariaLabel ?? `Event at beat ${startBeat + 1}`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          );
+        }),
+      ])}
+    </div>
+  );
+}
+
+interface ScoreHeaderProps {
+  song: Song;
+  track: Track;
+  currentMeasure: number;
+  systemCount: number;
+  subtitle: string;
+  totalMeasures: number;
+}
+
+const ScoreHeader = memo(function ScoreHeader({
+  song,
+  track,
+  currentMeasure,
+  systemCount,
+  subtitle,
+  totalMeasures,
+}: ScoreHeaderProps) {
+  return (
+    <header className="flex min-w-0 items-center justify-between gap-2 border-b border-zinc-300 bg-[#f1f1ed] px-2.5 py-1.5 sm:px-3">
+      <div className="flex min-w-0 items-center gap-2">
+        <span className="grid h-7 w-7 shrink-0 place-items-center border border-zinc-300 bg-white text-zinc-600">
+          <FileMusic aria-hidden="true" className="h-3.5 w-3.5" />
+        </span>
+        <div className="min-w-0">
+          <h2 className="truncate text-xs font-semibold text-zinc-900">{track.name}</h2>
+          <p className="truncate font-mono text-[8px] uppercase text-zinc-500">{subtitle}</p>
+        </div>
+      </div>
+      <div className="flex shrink-0 items-center gap-2.5 text-[9px] font-semibold uppercase text-zinc-500">
+        <span className="hidden items-center gap-1 sm:flex">
+          <LayoutGrid aria-hidden="true" className="h-3 w-3" />
+          M1-{totalMeasures} · {systemCount}
+        </span>
+        <span className="flex items-center gap-1 text-zinc-700">
+          <Music2 aria-hidden="true" className="h-3 w-3" />
+          M{currentMeasure}
+        </span>
+        <span className="h-2 w-2 rounded-sm" style={{ backgroundColor: track.color }} />
+        <span className="hidden sm:inline">{song.tempo} bpm</span>
+      </div>
+    </header>
+  );
+});
+
+function useMeasureAutoScroll(currentMeasure: number, currentSystemIndex: number) {
+  const viewerRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    const node =
+      viewerRef.current?.querySelector<HTMLElement>(`[data-measure="${currentMeasure}"]`) ??
+      viewerRef.current?.querySelector<HTMLElement>(`[data-system-index="${currentSystemIndex}"]`);
+    if (!node) {
+      return;
+    }
+
+    const rect = node.getBoundingClientRect();
+    const desktopReader = window.matchMedia("(min-width: 1024px)").matches;
+    const monitorBottom =
+      document.querySelector<HTMLElement>("[data-instrument-monitor]")?.getBoundingClientRect().bottom ?? 116;
+    const topOffset = desktopReader ? Math.max(128, monitorBottom + 10) : 128;
+    const outsideViewport = rect.top < topOffset || rect.bottom > window.innerHeight - 84;
+    if (outsideViewport) {
+      window.scrollTo({
+        behavior: "smooth",
+        top: Math.max(0, window.scrollY + rect.top - topOffset),
+      });
+    }
+  }, [currentMeasure, currentSystemIndex]);
+
+  return viewerRef;
+}
+
+function useMeasuresPerSystem() {
+  const [measuresPerSystem, setMeasuresPerSystem] = useState(() =>
+    typeof window !== "undefined" && window.matchMedia("(max-width: 639px)").matches
+      ? 2
+      : MEASURES_PER_SYSTEM,
+  );
+
+  useEffect(() => {
+    const query = window.matchMedia("(max-width: 639px)");
+    const updateSystemSize = () => setMeasuresPerSystem(query.matches ? 2 : MEASURES_PER_SYSTEM);
+    updateSystemSize();
+    query.addEventListener("change", updateSystemSize);
+    return () => query.removeEventListener("change", updateSystemSize);
+  }, []);
+
+  return measuresPerSystem;
+}

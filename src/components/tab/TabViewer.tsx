@@ -29,6 +29,7 @@ import {
   eventAbsoluteBeat,
   measureDurationBeats,
   measureStartBeat,
+  tempoAtBeat,
 } from "../../utils/musicTime";
 import { EmptyState } from "../song/EmptyState";
 import { VirtualScoreList } from "./VirtualScoreList";
@@ -594,7 +595,9 @@ const ScoreHeader = memo(function ScoreHeader({
           M{currentMeasure}
         </span>
         <span className="h-2 w-2 rounded-sm" style={{ backgroundColor: track.color }} />
-        <span className="hidden sm:inline">{song.tempo} bpm</span>
+        <span className="hidden sm:inline">
+          {Math.round(tempoAtBeat(song, measureStartBeat(song, currentMeasure)))} bpm
+        </span>
       </div>
     </header>
   );

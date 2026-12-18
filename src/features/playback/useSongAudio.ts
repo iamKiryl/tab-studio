@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef } from "react";
 import type { Song, TrackMix } from "../../types/song";
 import {
-  beatsToSeconds,
+  advanceBeatBySeconds,
+  beatSpanToSeconds,
   getEventsStartingBetween,
-  secondsToBeats,
   songTotalBeats,
+  tempoAtBeat,
 } from "../../utils/musicTime";
 import { getTrackVolume, isTrackAudible } from "../song-reader/songSelectors";
 import { playNoteEventWithVolume, resumeAudio, stopSongAudio } from "./audioEngine";
@@ -123,7 +124,6 @@ function useOscillatorSongAudio(
 
     scheduledThroughBeatRef.current = currentBeat - START_BOUNDARY_EPSILON;
     lastObservedBeatRef.current = currentBeat;
-    const secondsPerBeat = 60 / song.tempo / speed;
     const scheduleWindow = () => {
       const liveBeat = readCurrentBeat();
       const previousBeat = lastObservedBeatRef.current;
@@ -149,8 +149,10 @@ function useOscillatorSongAudio(
       const playbackEnd = loopRange
         ? loopRange.endBeat - START_BOUNDARY_EPSILON
         : songTotalBeats(song);
-      const lookaheadBeats = secondsToBeats(song, AUDIO_LOOKAHEAD_SECONDS, speed);
-      const toBeat = Math.min(playbackEnd, liveBeat + lookaheadBeats);
+      const toBeat = Math.min(
+        playbackEnd,
+        advanceBeatBySeconds(song, liveBeat, AUDIO_LOOKAHEAD_SECONDS, speed),
+      );
       let fromBeat = scheduledThroughBeatRef.current;
 
       if (fromBeat < liveBeat - MAX_CLOCK_JUMP_BEATS || fromBeat > playbackEnd) {
@@ -172,11 +174,13 @@ function useOscillatorSongAudio(
               }
 
               scheduledEventKeysRef.current.add(eventKey);
-              const delaySeconds = beatsToSeconds(
+              const delaySeconds = beatSpanToSeconds(
                 song,
-                Math.max(0, absoluteBeat - liveBeat),
+                liveBeat,
+                Math.max(liveBeat, absoluteBeat),
                 speed,
               );
+              const secondsPerBeat = 60 / tempoAtBeat(song, absoluteBeat) / speed;
               playNoteEventWithVolume(
                 track,
                 event,

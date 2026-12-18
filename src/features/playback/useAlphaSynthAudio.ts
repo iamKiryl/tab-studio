@@ -1,6 +1,7 @@
 import type { Settings, midi, model, synth } from "@coderline/alphatab";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Song, TrackMix } from "../../types/song";
+import { advanceBeatBySeconds } from "../../utils/musicTime";
 import { getImportedAlphaTabScore } from "../song-import/importSongFile";
 
 interface AudioLoopRange {
@@ -356,7 +357,8 @@ export function useAlphaSynthAudio(
       const currentTime = performance.now();
       const currentBeat = readCurrentBeat();
       const elapsedSeconds = (currentTime - previousTime) / 1000;
-      const expectedAdvance = elapsedSeconds * (song.tempo / 60) * speed;
+      const expectedAdvance =
+        advanceBeatBySeconds(song, previousBeat, elapsedSeconds, speed) - previousBeat;
       const observedAdvance = currentBeat - previousBeat;
       const positionJumped =
         observedAdvance < -SEEK_DETECTION_TOLERANCE_BEATS ||
@@ -374,7 +376,7 @@ export function useAlphaSynthAudio(
       POSITION_WATCH_INTERVAL_MS,
     );
     return () => window.clearInterval(watchId);
-  }, [isPlaying, readCurrentBeat, ready, song.tempo, speed]);
+  }, [isPlaying, readCurrentBeat, ready, song, speed]);
 
   const prepareAudio = useCallback(async () => {
     const context = sessionRef.current?.output.context;

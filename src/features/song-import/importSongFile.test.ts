@@ -37,6 +37,37 @@ describe("Guitar Pro score conversion", () => {
     expect(song.sections[0].name).toBe("Verse");
   });
 
+  it("keeps tempo changes as absolute beats", () => {
+    const score = importer.ScoreLoader.loadAlphaTex(
+      String.raw`\tempo 120
+.
+:4 0.6 0.6 0.6 0.6 | \tempo 60 :4 0.6 0.6 0.6 0.6 | :4 0.6 0.6 0.6 0.6`,
+    );
+
+    const song = convertAlphaTabScore(score, "tempo.gp");
+
+    expect(song.tempo).toBe(120);
+    expect(song.tempoChanges).toEqual([
+      { beat: 0, bpm: 120 },
+      { beat: 4, bpm: 60 },
+    ]);
+  });
+
+  it("places a tempo change inside a measure at its position in the bar", () => {
+    const score = importer.ScoreLoader.loadAlphaTex(
+      String.raw`\tempo 120
+.
+:4 0.6 0.6 0.6 {tempo 60} 0.6 | :4 0.6 0.6 0.6 0.6`,
+    );
+
+    const song = convertAlphaTabScore(score, "mid-bar.gp");
+
+    expect(song.tempoChanges).toEqual([
+      { beat: 0, bpm: 120 },
+      { beat: 2, bpm: 60 },
+    ]);
+  });
+
   it("explains how to handle unsupported legacy .gtp files", async () => {
     const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const file = new File([new Uint8Array([0, 1, 2, 3])], "legacy.gtp");

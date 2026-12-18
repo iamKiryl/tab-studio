@@ -94,11 +94,20 @@ export interface Track {
   measures: Measure[];
 }
 
+/** A tempo change at an absolute position, in quarter-note beats from the song start. */
+export interface TempoChange {
+  beat: number;
+  bpm: number;
+}
+
 export interface Song {
   id: string;
   title: string;
   artist: string;
+  /** Initial tempo in quarter-note BPM. */
   tempo: number;
+  /** Tempo changes after the start; applied as steps, like alphaTab's MIDI generator. */
+  tempoChanges?: TempoChange[];
   timeSignature: TimeSignature;
   tracks: Track[];
   sections: Section[];

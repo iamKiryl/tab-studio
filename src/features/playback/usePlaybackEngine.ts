@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Song } from "../../types/song";
 import {
-  beatsToSeconds,
+  advanceBeatBySeconds,
   clampBeat,
   clampMeasureNumber,
   isMeasureStartBeat,
@@ -10,6 +10,7 @@ import {
   sectionEndBeat,
   sectionStartBeat,
   songTotalBeats,
+  tempoAtBeat,
 } from "../../utils/musicTime";
 import { playMetronomeClick } from "./audioEngine";
 
@@ -98,6 +99,8 @@ export function usePlaybackEngine(song: Song) {
     setIsCountingIn(true);
 
     let remaining = COUNT_IN_BEATS;
+    // Count in at the tempo where playback will start.
+    const beatMs = () => (60 / tempoAtBeat(song, beatRef.current) / speedRef.current) * 1000;
     const tick = () => {
       setCountInRemaining(remaining);
       playMetronomeClick(remaining === COUNT_IN_BEATS);
@@ -109,11 +112,11 @@ export function usePlaybackEngine(song: Song) {
           setCountInRemaining(0);
           setIsPlaying(true);
           countInTimerRef.current = null;
-        }, beatsToSeconds(song, 1, speedRef.current) * 1000);
+        }, beatMs());
         return;
       }
 
-      countInTimerRef.current = window.setTimeout(tick, beatsToSeconds(song, 1, speedRef.current) * 1000);
+      countInTimerRef.current = window.setTimeout(tick, beatMs());
     };
 
     tick();
@@ -184,8 +187,7 @@ export function usePlaybackEngine(song: Song) {
       lastFrameRef.current = time;
 
       const previousBeat = beatRef.current;
-      const beatsPerSecond = (song.tempo / 60) * speedRef.current;
-      let nextBeat = previousBeat + (elapsedMs / 1000) * beatsPerSecond;
+      let nextBeat = advanceBeatBySeconds(song, previousBeat, elapsedMs / 1000, speedRef.current);
       const totalBeats = songTotalBeats(song);
 
       const loopMeasure = loopMeasureNumberRef.current;

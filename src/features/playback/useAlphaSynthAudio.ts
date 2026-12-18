@@ -1,5 +1,5 @@
 import type { Settings, midi, model, synth } from "@coderline/alphatab";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Song, TrackMix } from "../../types/song";
 import { getImportedAlphaTabScore } from "../song-import/importSongFile";
 import {
@@ -13,6 +13,7 @@ import {
   scoreToPerformanceBeat,
   type PlaybackOrder,
 } from "./playbackOrder";
+import { songToAlphaTex } from "./songToAlphaTex";
 import { songTotalBeats } from "../../utils/musicTime";
 
 interface AudioLoopRange {
@@ -133,7 +134,10 @@ function generateMidi(alphaTab: AlphaTabModule, score: model.Score, settings: Se
   return generated;
 }
 
-async function createSession(score: model.Score) {
+/** An imported score, or alphaTex written from a song that has none (the built-in demo). */
+type ScoreSource = model.Score | string;
+
+async function createSession(source: ScoreSource) {
   const [alphaTab, soundFontBytes] = await Promise.all([
     import("@coderline/alphatab"),
     loadSoundFontBytes(),
@@ -142,6 +146,8 @@ async function createSession(score: model.Score) {
 
   const settings = new alphaTab.Settings();
   settings.player.bufferTimeInMilliseconds = SYNTH_BUFFER_TIME_MS;
+  const score =
+    typeof source === "string" ? alphaTab.importer.ScoreLoader.loadAlphaTex(source, settings) : source;
   const generatedMidi = generateMidi(alphaTab, score, settings);
   const runtime = alphaTab.synth as unknown as InternalSynthRuntime;
   const createRuntimeSession = (
@@ -283,7 +289,11 @@ export function useAlphaSynthAudio(
   speed: number,
   loopRange?: AudioLoopRange,
 ) {
-  const score = getImportedAlphaTabScore(song);
+  const importedScore = getImportedAlphaTabScore(song);
+  const score = useMemo<ScoreSource | null>(
+    () => importedScore ?? songToAlphaTex(song),
+    [importedScore, song],
+  );
   const sessionRef = useRef<AlphaSynthSession | null>(null);
   // Where the synth is on the performance timeline; picks the pass of a repeated measure.
   const performanceBeatRef = useRef(0);

@@ -55,12 +55,13 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(tapAudioOutput);
 });
 
-test("the demo is audible", async ({ page }) => {
+test("the demo is audible through the SoundFont synthesizer", async ({ page }) => {
   await page.goto("/");
+  // The demo has no source file: it is written as alphaTex for the synthesizer.
+  await expect(page.locator('html[data-audio-backend="soundfont"]')).toHaveCount(1, { timeout: 20_000 });
   const peaks = await playAndListen(page);
-  await expect(page.locator('html[data-audio-backend="oscillator"]')).toHaveCount(1);
-  // The demo intro is short muted chords, so only some moments are loud.
-  expect(Math.max(...peaks), `${JSON.stringify(await describeAudio(page))} peaks ${peaks.map((peak) => peak.toFixed(3)).join(" ")}`).toBeGreaterThan(0.05);
+  const audible = peaks.filter((peak) => peak > 0.05).length;
+  expect(audible, `${JSON.stringify(await describeAudio(page))} peaks ${peaks.map((peak) => peak.toFixed(3)).join(" ")}`).toBeGreaterThanOrEqual(10);
 });
 
 test("an imported score is audible through the SoundFont synthesizer", async ({ page }) => {

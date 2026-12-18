@@ -22,6 +22,36 @@ test("the cursor follows the synthesizer through a tempo change", async ({ page 
   }
 });
 
+// The built-in demo, 116 BPM in 4/4, plays through the synthesizer from alphaTex (1.1).
+test("the demo plays through the synthesizer at its tempo, with notes lit", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator('html[data-audio-backend="soundfont"]')).toHaveCount(1, { timeout: 20_000 });
+  await play(page);
+  const samples = await page.evaluate(async () => {
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="Timeline"]');
+    const out: Array<{ t: number; beat: number; tab: boolean; board: boolean }> = [];
+    const start = performance.now();
+    while (performance.now() - start < 6_000) {
+      await new Promise((resolve) => setTimeout(resolve, 150));
+      out.push({
+        t: (performance.now() - start) / 1000,
+        beat: Number(input?.value),
+        tab: Boolean(document.querySelector("button[data-playing]")),
+        board: Boolean(document.querySelector("[data-playing][data-fret]")),
+      });
+    }
+    return out;
+  });
+
+  expect(Math.abs(beatsPerSecond(samples) - 116 / 60)).toBeLessThan(0.1);
+  for (let index = 1; index < samples.length; index += 1) {
+    expect(samples[index].beat, `sample ${index}`).toBeGreaterThan(samples[index - 1].beat);
+  }
+  // The rhythm part rests briefly between chords, so most moments, not all, show a note.
+  expect(samples.filter((sample) => sample.tab).length / samples.length).toBeGreaterThan(0.6);
+  expect(samples.filter((sample) => sample.board).length / samples.length).toBeGreaterThan(0.6);
+});
+
 // repeats.musicxml plays measures 1 2 1 3 4 4 4 5; each measure is one fret on string 5.
 const FRET_OF_MEASURE: Record<number, string> = { 1: "0", 2: "2", 3: "3", 4: "5", 5: "7" };
 

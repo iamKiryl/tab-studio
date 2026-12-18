@@ -149,7 +149,10 @@ export function getTrackMeasure(track: Track, measureNumber: number) {
 
 export function getEventsAtBeat(song: Song, track: Track, beat: number, tolerance = 0.025) {
   const currentMeasure = beatToMeasureNumber(song, beat);
-  const candidateMeasures = [currentMeasure - 1, currentMeasure]
+  // An event counts as playing from `tolerance` before it starts, so near a bar line the
+  // first event of the next measure must be looked up too, or nothing plays for a moment.
+  const lookaheadMeasure = beatToMeasureNumber(song, beat + tolerance);
+  const candidateMeasures = [...new Set([currentMeasure - 1, currentMeasure, lookaheadMeasure])]
     .map((measureNumber) => getTrackMeasure(track, measureNumber))
     .filter((measure): measure is Measure => Boolean(measure));
 

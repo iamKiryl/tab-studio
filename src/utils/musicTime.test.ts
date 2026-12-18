@@ -62,6 +62,39 @@ describe("music time conversions", () => {
     expect(secondsToBeat(variableMeterSong, seconds, 0.75)).toBeCloseTo(8);
   });
 
+  it("always has one playing event across a bar line between back-to-back notes", () => {
+    const note = (id: string, startBeat: number) => ({
+      id,
+      type: "fretted" as const,
+      startBeat,
+      durationBeats: 1,
+      velocity: 0.8,
+      notes: [{ stringNumber: 5, fret: 0 }],
+    });
+    const base = variableMeterSong.tracks[0];
+    const song = {
+      ...variableMeterSong,
+      id: "bar-line-test",
+      tracks: [
+        {
+          ...base,
+          measures: [
+            { ...base.measures[0], events: [note("last", 3)] },
+            { ...base.measures[1], events: [note("next", 0)] },
+            base.measures[2],
+          ],
+        },
+      ],
+    };
+    const gaps: number[] = [];
+    for (let beat = 3.2; beat < 4.8; beat += 0.005) {
+      if (getEventsAtBeat(song, song.tracks[0], beat).length !== 1) {
+        gaps.push(Number(beat.toFixed(3)));
+      }
+    }
+    expect(gaps).toEqual([]);
+  });
+
   it("reads events only from the measures touched by a beat range", () => {
     const firstEvent = {
       id: "first",

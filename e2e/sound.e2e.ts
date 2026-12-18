@@ -28,7 +28,10 @@ function tapAudioOutput() {
 
 /** Peak output level every 250 ms over three seconds of playback. */
 async function playAndListen(page: Page) {
-  await page.getByRole("button", { name: "Play", exact: true }).click();
+  // Space is the app's play shortcut and, like a click, a user gesture that may start audio.
+  // (Playwright's WebKit sometimes refuses to click the header button, reporting it covered.)
+  await page.locator("body").press("Space");
+  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
   const peaks: number[] = [];
   for (let index = 0; index < 12; index += 1) {
     await page.waitForTimeout(250);
@@ -40,6 +43,14 @@ async function playAndListen(page: Page) {
 // Real browsers need a click to start audio; no autoplay flag here, the click is the gesture.
 test.use({ launchOptions: { args: [] } });
 
+function describeAudio(page: Page) {
+  return page.evaluate(() => ({
+    backend: document.documentElement.dataset.audioBackend,
+    output: document.documentElement.dataset.audioOutput,
+    beat: document.querySelector<HTMLInputElement>('input[aria-label="Timeline"]')?.value,
+  }));
+}
+
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(tapAudioOutput);
 });
@@ -49,12 +60,12 @@ test("the demo is audible", async ({ page }) => {
   const peaks = await playAndListen(page);
   await expect(page.locator('html[data-audio-backend="oscillator"]')).toHaveCount(1);
   // The demo intro is short muted chords, so only some moments are loud.
-  expect(Math.max(...peaks), `peaks ${peaks.map((peak) => peak.toFixed(3)).join(" ")}`).toBeGreaterThan(0.05);
+  expect(Math.max(...peaks), `${JSON.stringify(await describeAudio(page))} peaks ${peaks.map((peak) => peak.toFixed(3)).join(" ")}`).toBeGreaterThan(0.05);
 });
 
 test("an imported score is audible through the SoundFont synthesizer", async ({ page }) => {
   await openScore(page, "gp/band.gp", "Band Check");
   const peaks = await playAndListen(page);
   const audible = peaks.filter((peak) => peak > 0.05).length;
-  expect(audible, `peaks ${peaks.map((peak) => peak.toFixed(3)).join(" ")}`).toBeGreaterThanOrEqual(10);
+  expect(audible, `${JSON.stringify(await describeAudio(page))} peaks ${peaks.map((peak) => peak.toFixed(3)).join(" ")}`).toBeGreaterThanOrEqual(10);
 });

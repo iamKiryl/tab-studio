@@ -19,6 +19,7 @@ import {
   nextMeasureStartBeat,
   previousMeasureStartBeat,
   songTotalBeats,
+  tempoAtBeat,
 } from "../../utils/musicTime";
 
 interface PlayerControlsProps {
@@ -192,7 +193,7 @@ export function PlayerControls({
           className="reader-range h-5 w-full"
         />
         <div className="hidden items-center justify-end gap-3 text-xs text-zinc-400 sm:flex">
-          <span><strong className="font-semibold text-zinc-200">{song.tempo}</strong> BPM</span>
+          <span><strong className="font-semibold text-zinc-200">{Math.round(tempoAtBeat(song, currentBeat))}</strong> BPM</span>
           <span>{song.timeSignature.beatsPerMeasure}/{song.timeSignature.beatUnit}</span>
           <kbd className="rounded border border-white/15 bg-white/5 px-1.5 py-0.5 font-sans text-[10px] text-zinc-400">
             Space

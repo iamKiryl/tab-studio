@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef } from "react";
 import type { Song, TrackMix } from "../../types/song";
 import {
-  beatsToSeconds,
+  advanceBeatBySeconds,
+  beatSpanToSeconds,
   getEventsStartingBetween,
-  secondsToBeats,
   songTotalBeats,
+  tempoAtBeat,
 } from "../../utils/musicTime";
 import { getTrackVolume, isTrackAudible } from "../song-reader/songSelectors";
-import { playNoteEventWithVolume, resumeAudio, stopSongAudio } from "./audioEngine";
+import { playNoteEventWithVolume, readAudioClock, resumeAudio, stopSongAudio } from "./audioEngine";
+import type { ExternalPlaybackClock } from "./playbackClock";
 import { useAlphaSynthAudio } from "./useAlphaSynthAudio";
 
 interface AudioLoopRange {
@@ -15,15 +17,29 @@ interface AudioLoopRange {
   endBeat: number;
 }
 
+/** What the song plays through: the SoundFont synthesizer, the oscillator engine, or the
+ * oscillator engine while the SoundFont loads. */
+export type AudioBackend = "soundfont" | "soundfont-loading" | "oscillator";
+
 const START_BOUNDARY_EPSILON = 0.0001;
 const AUDIO_LOOKAHEAD_SECONDS = 0.12;
 const SCHEDULER_INTERVAL_MS = 30;
 const MAX_CLOCK_JUMP_BEATS = 0.75;
 
+/** The parts of the playback engine that audio needs to follow and drive the cursor. */
+export interface PlaybackClockLink {
+  readCurrentBeat: () => number;
+  readBeatAtAudioTime: (audioTime: number) => number;
+  setExternalClock: (clock: ExternalPlaybackClock | null) => void;
+  setSynthClicks: (enabled: boolean) => void;
+  countInEnabled: boolean;
+  metronomeEnabled: boolean;
+}
+
 export function useSongAudio(
   song: Song,
   trackMix: TrackMix,
-  readCurrentBeat: () => number,
+  clock: PlaybackClockLink,
   isPlaying: boolean,
   speed: number,
   loopRange?: AudioLoopRange,
@@ -31,10 +47,13 @@ export function useSongAudio(
   const alphaSynth = useAlphaSynthAudio(
     song,
     trackMix,
-    readCurrentBeat,
+    clock.readCurrentBeat,
+    clock.setExternalClock,
     isPlaying,
     speed,
     loopRange,
+    clock.countInEnabled,
+    clock.metronomeEnabled,
   );
   const {
     available: alphaSynthAvailable,
@@ -43,18 +62,27 @@ export function useSongAudio(
     ready: alphaSynthReady,
   } = alphaSynth;
   const useOscillatorFallback = !alphaSynthReady;
+  const { setSynthClicks } = clock;
+
+  // With the synthesizer, the metronome and count-in are part of its output; else the
+  // engine's click generator plays them.
+  useEffect(() => {
+    setSynthClicks(alphaSynthReady);
+    return () => setSynthClicks(false);
+  }, [alphaSynthReady, setSynthClicks]);
 
   useOscillatorSongAudio(
     song,
     trackMix,
-    readCurrentBeat,
+    clock.readCurrentBeat,
+    clock.readBeatAtAudioTime,
     isPlaying,
     speed,
     loopRange,
     useOscillatorFallback,
   );
 
-  const backend = alphaSynthReady
+  const backend: AudioBackend = alphaSynthReady
     ? "soundfont"
     : alphaSynthAvailable
       ? "soundfont-loading"
@@ -70,13 +98,14 @@ export function useSongAudio(
   }, [backend, outputMode]);
 
   const prepareAudio = useCallback(async () => {
-    // Count-in and metronome still use the lightweight click generator.
-    const activationRequests: Promise<unknown>[] = [
-      prepareAlphaSynthAudio(),
-      resumeAudio(),
-    ];
+    // The oscillator engine has its own audio context: wake it only while it is the one that
+    // plays (the synthesizer is loading or unavailable), so normally one context exists.
+    const activationRequests: Promise<unknown>[] = [prepareAlphaSynthAudio()];
+    if (!alphaSynthReady) {
+      activationRequests.push(resumeAudio());
+    }
     await Promise.allSettled(activationRequests);
-  }, [prepareAlphaSynthAudio]);
+  }, [alphaSynthReady, prepareAlphaSynthAudio]);
 
   return {
     backend,
@@ -88,6 +117,7 @@ function useOscillatorSongAudio(
   song: Song,
   trackMix: TrackMix,
   readCurrentBeat: () => number,
+  readBeatAtAudioTime: (audioTime: number) => number,
   isPlaying: boolean,
   speed: number,
   loopRange: AudioLoopRange | undefined,
@@ -123,9 +153,12 @@ function useOscillatorSongAudio(
 
     scheduledThroughBeatRef.current = currentBeat - START_BOUNDARY_EPSILON;
     lastObservedBeatRef.current = currentBeat;
-    const secondsPerBeat = 60 / song.tempo / speed;
     const scheduleWindow = () => {
-      const liveBeat = readCurrentBeat();
+      // Schedule from the audio output clock the cursor follows, so notes land on the beat
+      // the cursor shows when they are heard.
+      const audioClock = readAudioClock();
+      const liveBeat = audioClock ? readBeatAtAudioTime(audioClock.outputTime) : readCurrentBeat();
+      const outputLatency = audioClock ? audioClock.renderTime - audioClock.outputTime : 0;
       const previousBeat = lastObservedBeatRef.current;
       const clockJumped =
         liveBeat + START_BOUNDARY_EPSILON < previousBeat ||
@@ -149,8 +182,10 @@ function useOscillatorSongAudio(
       const playbackEnd = loopRange
         ? loopRange.endBeat - START_BOUNDARY_EPSILON
         : songTotalBeats(song);
-      const lookaheadBeats = secondsToBeats(song, AUDIO_LOOKAHEAD_SECONDS, speed);
-      const toBeat = Math.min(playbackEnd, liveBeat + lookaheadBeats);
+      const toBeat = Math.min(
+        playbackEnd,
+        advanceBeatBySeconds(song, liveBeat, AUDIO_LOOKAHEAD_SECONDS + outputLatency, speed),
+      );
       let fromBeat = scheduledThroughBeatRef.current;
 
       if (fromBeat < liveBeat - MAX_CLOCK_JUMP_BEATS || fromBeat > playbackEnd) {
@@ -172,18 +207,12 @@ function useOscillatorSongAudio(
               }
 
               scheduledEventKeysRef.current.add(eventKey);
-              const delaySeconds = beatsToSeconds(
-                song,
-                Math.max(0, absoluteBeat - liveBeat),
-                speed,
-              );
-              playNoteEventWithVolume(
-                track,
-                event,
-                secondsPerBeat,
-                volume,
-                delaySeconds,
-              );
+              const startAt = audioClock
+                ? audioClock.outputTime +
+                  beatSpanToSeconds(song, liveBeat, Math.max(liveBeat, absoluteBeat), speed)
+                : undefined;
+              const secondsPerBeat = 60 / tempoAtBeat(song, absoluteBeat) / speed;
+              playNoteEventWithVolume(track, event, secondsPerBeat, volume, startAt);
             },
           );
         });
@@ -202,6 +231,7 @@ function useOscillatorSongAudio(
     isPlaying,
     loopRange?.endBeat,
     loopRange?.startBeat,
+    readBeatAtAudioTime,
     readCurrentBeat,
     song,
     speed,

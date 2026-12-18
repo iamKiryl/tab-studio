@@ -110,7 +110,7 @@ export function DrumMonitor({ song, track, currentBeat, onSeek }: DrumMonitorPro
                 <span
                   key={hit.piece}
                   className={cn(
-                    "drum-hit-pulse rounded px-1.5 py-0.5 text-[9px] font-black text-white",
+                    "rounded px-1.5 py-0.5 text-[9px] font-black text-white",
                     hit.isChordHit ? "bg-[#c77f18]" : "bg-[#2f80c9]",
                   )}
                   title={drumPieceLabel(hit.piece)}
@@ -151,7 +151,7 @@ export function DrumMonitor({ song, track, currentBeat, onSeek }: DrumMonitorPro
                         aria-label={cueAriaLabel(song, cue)}
                         title={cueAriaLabel(song, cue)}
                         className={cn(
-                          "relative flex h-[54px] w-[52px] shrink-0 flex-col items-center justify-center rounded border px-1 transition-all duration-150",
+                          "relative flex h-[54px] w-[52px] shrink-0 flex-col items-center justify-center rounded border px-1",
                           active && "border-[#f1b74c] bg-[#d99124] text-[#20252b] shadow-[0_0_0_2px_rgba(241,183,76,0.2)]",
                           !active && isAnchor && "border-[#438fca] bg-[#283c4d] text-white",
                           !active && !isAnchor && "border-white/10 bg-[#252a30] text-zinc-300 hover:border-white/25 hover:bg-[#30363d]",

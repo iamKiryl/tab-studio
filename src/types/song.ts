@@ -79,6 +79,11 @@ export type NoteEvent = FrettedNoteEvent | DrumNoteEvent | KeyboardNoteEvent;
 export interface Measure {
   number: number;
   timeSignature?: TimeSignature;
+  /**
+   * Played length in quarter-note beats when it differs from the time signature, as in a
+   * pickup (anacrusis) measure.
+   */
+  durationBeats?: number;
   events: NoteEvent[];
 }
 
@@ -94,11 +99,20 @@ export interface Track {
   measures: Measure[];
 }
 
+/** A tempo change at an absolute position, in quarter-note beats from the song start. */
+export interface TempoChange {
+  beat: number;
+  bpm: number;
+}
+
 export interface Song {
   id: string;
   title: string;
   artist: string;
+  /** Initial tempo in quarter-note BPM. */
   tempo: number;
+  /** Tempo changes after the start; applied as steps, like alphaTab's MIDI generator. */
+  tempoChanges?: TempoChange[];
   timeSignature: TimeSignature;
   tracks: Track[];
   sections: Section[];

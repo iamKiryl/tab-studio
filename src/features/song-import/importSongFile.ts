@@ -10,6 +10,7 @@ import type {
   Section,
   Song,
   Technique,
+  TempoChange,
   TimeSignature,
   Track,
 } from "../../types/song";
@@ -64,6 +65,7 @@ export function convertAlphaTabScore(score: model.Score, sourceName = "Imported 
     title,
     artist: score.artist.trim() || score.music.trim() || "Unknown artist",
     tempo: Math.max(20, Math.round(score.tempo || 120)),
+    tempoChanges: convertTempoChanges(score),
     timeSignature: fallbackSignature,
     tracks,
     sections: convertSections(score),
@@ -128,9 +130,14 @@ function convertMeasure(
     .filter((event): event is NoteEvent => event !== null)
     .sort((left, right) => left.startBeat - right.startBeat);
 
+  const signature = masterBarTimeSignature(bar.masterBar);
+  // The synthesizer plays a measure for its actual length, which is shorter in a pickup.
+  const playedBeats = bar.masterBar.calculateDuration() / MIDI_TICKS_PER_QUARTER;
+  const signatureBeats = signature.beatsPerMeasure * (4 / signature.beatUnit);
   return {
     number: barIndex + 1,
-    timeSignature: masterBarTimeSignature(bar.masterBar),
+    timeSignature: signature,
+    ...(Math.abs(playedBeats - signatureBeats) > 1e-9 && playedBeats > 0 ? { durationBeats: playedBeats } : {}),
     events,
   };
 }
@@ -142,7 +149,8 @@ function convertBeat(
   isStringed: boolean,
   percussionArticulations: model.InstrumentArticulation[],
 ): NoteEvent | null {
-  const startBeat = beat.playbackStart / MIDI_TICKS_PER_QUARTER;
+  // A grace note before the beat sounds just before the bar line; show it at the bar start.
+  const startBeat = Math.max(0, beat.playbackStart / MIDI_TICKS_PER_QUARTER);
   const durationBeats = Math.max(1 / 32, beat.playbackDuration / MIDI_TICKS_PER_QUARTER);
   const velocity = dynamicsToVelocity(beat.dynamics);
   const label = beat.text?.trim() || undefined;
@@ -274,6 +282,29 @@ function convertSections(score: model.Score): Section[] {
     endMeasure: starts[index + 1]?.index ?? score.masterBars.length,
     color: SECTION_COLORS[index % SECTION_COLORS.length],
   }));
+}
+
+/**
+ * Reads every tempo automation as an absolute quarter-note beat. alphaTab stores the
+ * value already normalized to quarter-note BPM and applies it as a step in its MIDI.
+ */
+export function convertTempoChanges(score: model.Score): TempoChange[] {
+  const changes: TempoChange[] = [];
+  let measureStart = 0;
+
+  score.masterBars.forEach((masterBar) => {
+    const signature = masterBarTimeSignature(masterBar);
+    const measureDuration = signature.beatsPerMeasure * (4 / signature.beatUnit);
+    masterBar.tempoAutomations.forEach((automation) => {
+      if (Number.isFinite(automation.value) && automation.value > 0) {
+        const ratio = Math.max(0, Math.min(1, automation.ratioPosition));
+        changes.push({ beat: measureStart + ratio * measureDuration, bpm: automation.value });
+      }
+    });
+    measureStart += measureDuration;
+  });
+
+  return changes;
 }
 
 function masterBarTimeSignature(masterBar: model.MasterBar): TimeSignature {

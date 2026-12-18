@@ -1,4 +1,6 @@
 import { memo } from "react";
+import type { AudioBackend } from "../../features/playback/useSongAudio";
+import { AudioSourceBadge } from "../player/AudioSourceBadge";
 import { Drum, Guitar, Music2, Piano, SlidersHorizontal, type LucideIcon } from "lucide-react";
 import type { InstrumentType, Song, Track, TrackMix } from "../../types/song";
 import { cn } from "../../utils/classNames";
@@ -8,6 +10,7 @@ import { isTrackAudible } from "../../features/song-reader/songSelectors";
 interface TrackListProps {
   song: Song;
   sourceName: string;
+  audioBackend: AudioBackend;
   selectedTrackId: string;
   trackMix: TrackMix;
   onSelectTrack: (trackId: string) => void;
@@ -19,6 +22,7 @@ interface TrackListProps {
 export const TrackList = memo(function TrackList({
   song,
   sourceName,
+  audioBackend,
   selectedTrackId,
   trackMix,
   onSelectTrack,
@@ -43,7 +47,10 @@ export const TrackList = memo(function TrackList({
             <p className="truncate text-[10px] text-zinc-500" title={sourceName}>{sourceName}</p>
           </div>
         </div>
-        <span className="rounded bg-black/20 px-2 py-0.5 text-[10px] font-bold text-zinc-400">{song.tracks.length}</span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <AudioSourceBadge backend={audioBackend} />
+          <span className="rounded bg-black/20 px-2 py-0.5 text-[10px] font-bold text-zinc-400">{song.tracks.length}</span>
+        </div>
       </div>
 
       <div

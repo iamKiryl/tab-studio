@@ -47,7 +47,7 @@ export function App() {
   const songAudio = useSongAudio(
     song,
     trackMix,
-    playback.readCurrentBeat,
+    playback,
     playback.isPlaying,
     playback.speed,
     activeLoopRange,
@@ -134,6 +134,7 @@ export function App() {
         <TrackList
           song={song}
           sourceName={sourceName}
+          audioBackend={songAudio.backend}
           selectedTrackId={selectedTrackId}
           trackMix={trackMix}
           onSelectTrack={setSelectedTrackId}
@@ -154,7 +155,7 @@ export function App() {
     >
       <div className="min-w-0 space-y-3">
         {(isFrettedTrack(selectedTrack) || selectedTrack.instrument === "drums") && (
-          <div className="z-20 min-w-0 lg:sticky lg:top-[116px]">
+          <div className="sticky top-[var(--header-height)] z-20 min-w-0">
             {selectedTrack.instrument === "drums" ? (
               <DrumMonitor
                 song={song}

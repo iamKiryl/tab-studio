@@ -1,5 +1,11 @@
 import type { Measure, NoteEvent, Section, Song, Track } from "../types/song";
 
+interface TempoSegment {
+  startBeat: number;
+  startSeconds: number;
+  bpm: number;
+}
+
 interface SongTimeline {
   durations: number[];
   signatures: Array<Song["timeSignature"]>;
@@ -9,6 +15,7 @@ interface SongTimeline {
 }
 
 const timelineCache = new WeakMap<Song, SongTimeline>();
+const tempoMapCache = new WeakMap<Song, TempoSegment[]>();
 
 export function beatsPerMeasure(song: Song) {
   return song.timeSignature.beatsPerMeasure;
@@ -84,12 +91,36 @@ export function formatBeatTime(song: Song, beat: number) {
   return `${measure}.${localBeat.toFixed(2).padStart(4, "0")}`;
 }
 
-export function beatsToSeconds(song: Song, beats: number, speed = 1) {
-  return beats * (60 / song.tempo) / speed;
+/** Tempo in quarter-note BPM at an absolute beat, before the practice speed is applied. */
+export function tempoAtBeat(song: Song, beat: number) {
+  const tempoMap = getTempoMap(song);
+  return tempoMap[findSegmentIndex(tempoMap, beat, "startBeat")].bpm;
 }
 
-export function secondsToBeats(song: Song, seconds: number, speed = 1) {
-  return seconds / (60 / song.tempo) * speed;
+/** Playback time of an absolute beat, in seconds from the song start, at the given speed. */
+export function beatToSeconds(song: Song, beat: number, speed = 1) {
+  const tempoMap = getTempoMap(song);
+  const segment = tempoMap[findSegmentIndex(tempoMap, beat, "startBeat")];
+  const songSeconds = segment.startSeconds + (beat - segment.startBeat) * (60 / segment.bpm);
+  return songSeconds / speed;
+}
+
+/** Absolute beat reached after the given playback time from the song start, at the given speed. */
+export function secondsToBeat(song: Song, seconds: number, speed = 1) {
+  const tempoMap = getTempoMap(song);
+  const songSeconds = seconds * speed;
+  const segment = tempoMap[findSegmentIndex(tempoMap, songSeconds, "startSeconds")];
+  return segment.startBeat + (songSeconds - segment.startSeconds) * (segment.bpm / 60);
+}
+
+/** Playback time between two absolute beats, following every tempo change in between. */
+export function beatSpanToSeconds(song: Song, fromBeat: number, toBeat: number, speed = 1) {
+  return beatToSeconds(song, toBeat, speed) - beatToSeconds(song, fromBeat, speed);
+}
+
+/** The beat reached after playing for the given number of seconds from a beat. */
+export function advanceBeatBySeconds(song: Song, fromBeat: number, seconds: number, speed = 1) {
+  return secondsToBeat(song, beatToSeconds(song, fromBeat, speed) + seconds, speed);
 }
 
 export function sectionStartBeat(song: Song, section: Section) {
@@ -118,7 +149,10 @@ export function getTrackMeasure(track: Track, measureNumber: number) {
 
 export function getEventsAtBeat(song: Song, track: Track, beat: number, tolerance = 0.025) {
   const currentMeasure = beatToMeasureNumber(song, beat);
-  const candidateMeasures = [currentMeasure - 1, currentMeasure]
+  // An event counts as playing from `tolerance` before it starts, so near a bar line the
+  // first event of the next measure must be looked up too, or nothing plays for a moment.
+  const lookaheadMeasure = beatToMeasureNumber(song, beat + tolerance);
+  const candidateMeasures = [...new Set([currentMeasure - 1, currentMeasure, lookaheadMeasure])]
     .map((measureNumber) => getTrackMeasure(track, measureNumber))
     .filter((measure): measure is Measure => Boolean(measure));
 
@@ -198,9 +232,16 @@ function getSongTimeline(song: Song) {
     }
     return song.timeSignature;
   });
-  const durations = signatures.map(
-    (signature) => signature.beatsPerMeasure * (4 / signature.beatUnit),
-  );
+  const durations = signatures.map((signature, index) => {
+    const measureNumber = index + 1;
+    for (const track of song.tracks) {
+      const played = getTrackMeasure(track, measureNumber)?.durationBeats;
+      if (played !== undefined && played > 0) {
+        return played;
+      }
+    }
+    return signature.beatsPerMeasure * (4 / signature.beatUnit);
+  });
   const starts = new Array<number>(totalMeasures);
   let totalBeats = 0;
 
@@ -218,4 +259,56 @@ function getSongTimeline(song: Song) {
   };
   timelineCache.set(song, timeline);
   return timeline;
+}
+
+function getTempoMap(song: Song) {
+  const cachedTempoMap = tempoMapCache.get(song);
+  if (cachedTempoMap) {
+    return cachedTempoMap;
+  }
+
+  const changes = (song.tempoChanges ?? [])
+    .filter((change) => Number.isFinite(change.beat) && Number.isFinite(change.bpm) && change.bpm > 0)
+    .map((change) => ({ beat: Math.max(0, change.beat), bpm: change.bpm }))
+    .sort((left, right) => left.beat - right.beat);
+  const initialBpm = Number.isFinite(song.tempo) && song.tempo > 0 ? song.tempo : 120;
+  const tempoMap: TempoSegment[] = [{ startBeat: 0, startSeconds: 0, bpm: initialBpm }];
+
+  changes.forEach((change) => {
+    const last = tempoMap[tempoMap.length - 1];
+    if (change.beat <= last.startBeat) {
+      // A later change at the same position wins, as it does in the source score.
+      last.bpm = change.bpm;
+      return;
+    }
+    if (change.bpm === last.bpm) {
+      return;
+    }
+    tempoMap.push({
+      startBeat: change.beat,
+      startSeconds: last.startSeconds + (change.beat - last.startBeat) * (60 / last.bpm),
+      bpm: change.bpm,
+    });
+  });
+
+  tempoMapCache.set(song, tempoMap);
+  return tempoMap;
+}
+
+function findSegmentIndex(
+  tempoMap: TempoSegment[],
+  position: number,
+  key: "startBeat" | "startSeconds",
+) {
+  let low = 0;
+  let high = tempoMap.length - 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (tempoMap[middle][key] <= position) {
+      low = middle;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return low;
 }

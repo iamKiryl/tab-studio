@@ -4,3 +4,6 @@ dist
 *.local
 *.log
 node_modules/.tmp
+
+# Local notes: never commit (any case, any folder).
+*[Tt][Rr][Aa][Ii][Nn][Ii][Nn][Gg]*

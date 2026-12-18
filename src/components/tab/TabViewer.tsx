@@ -16,6 +16,8 @@ import {
   scoreSystemMinWidth,
 } from "../../features/song-reader/scoreSystems";
 import { cn } from "../../utils/classNames";
+import { measureScrollTarget, readVisibleBand } from "./autoScroll";
+import { laneHitClassName, tabNoteClassName } from "./tabNoteStyles";
 import {
   DRUM_LANES,
   drumNotationMark,
@@ -257,12 +259,7 @@ const FrettedLane = memo(function FrettedLane({
                 type="button"
                 onClick={() => onSeek(eventAbsoluteBeat(song, measure, event))}
                 title={[event.label, technique].filter(Boolean).join(" · ")}
-                className={cn(
-                  "absolute top-1/2 z-10 flex h-4 min-w-[14px] -translate-y-1/2 items-center justify-center rounded-sm border bg-white px-0.5 font-mono text-[9px] font-bold leading-none tabular-nums transition-all duration-150",
-                  active && event.notes.length > 1 && "border-[#d58a18] bg-[#e9a32f] text-[#292e35] ring-2 ring-[#f9d891]",
-                  active && event.notes.length === 1 && "border-[#2e79bd] bg-[#2f80c9] text-white ring-2 ring-blue-200",
-                  !active && "border-zinc-300 text-zinc-900 hover:border-zinc-500",
-                )}
+                className={tabNoteClassName(active, event.notes.length > 1)}
                 style={{
                   left: alignToMeasureEnd ? undefined : `${left}%`,
                   right: alignToMeasureEnd ? 0 : undefined,
@@ -536,10 +533,7 @@ function LaneSystem({
                   key={`${event.id}-${lane.id}`}
                   type="button"
                   onClick={() => onSeek(eventAbsoluteBeat(song, measure, event))}
-                  className={cn(
-                    "absolute top-1/2 z-10 flex h-3 min-w-3 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-zinc-500 bg-white text-[8px] font-bold leading-none",
-                    activeEventIds.has(event.id) && "border-[#2f80c9] bg-[#2f80c9] text-white ring-2 ring-blue-200",
-                  )}
+                  className={laneHitClassName(activeEventIds.has(event.id))}
                   style={{
                     left: `${Math.max(2, Math.min(98, startBeat / duration * 100))}%`,
                     opacity: Math.max(0.62, event.velocity),
@@ -614,17 +608,17 @@ function useMeasureAutoScroll(currentMeasure: number, currentSystemIndex: number
       return;
     }
 
-    const rect = node.getBoundingClientRect();
-    const desktopReader = window.matchMedia("(min-width: 1024px)").matches;
-    const monitorBottom =
-      document.querySelector<HTMLElement>("[data-instrument-monitor]")?.getBoundingClientRect().bottom ?? 116;
-    const topOffset = desktopReader ? Math.max(128, monitorBottom + 10) : 128;
-    const outsideViewport = rect.top < topOffset || rect.bottom > window.innerHeight - 84;
-    if (outsideViewport) {
-      window.scrollTo({
-        behavior: "smooth",
-        top: Math.max(0, window.scrollY + rect.top - topOffset),
-      });
+    // Keep the measure under the sticky header and instrument monitor, whose heights
+    // change with the window width, instead of a fixed offset.
+    const system = node.closest<HTMLElement>("[data-system-index]") ?? node;
+    const target = measureScrollTarget({
+      measureTop: node.getBoundingClientRect().top,
+      systemBottom: system.getBoundingClientRect().bottom,
+      scrollY: window.scrollY,
+      ...readVisibleBand(),
+    });
+    if (target !== null) {
+      window.scrollTo({ behavior: "smooth", top: target });
     }
   }, [currentMeasure, currentSystemIndex]);
 

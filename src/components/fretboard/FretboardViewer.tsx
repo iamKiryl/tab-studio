@@ -361,8 +361,7 @@ const FretCell = memo(function FretCell({ fret, active, noteDisplay, trackColor,
       className={cn(
         "relative flex items-center justify-center border-b border-r border-zinc-700 transition-colors duration-200",
         orientation === "horizontal" ? "h-6" : "h-10",
-        fret === 0 ? "bg-[#20252b]" : "bg-[#2b3035]",
-        active?.isChordTone && "bg-[#423721]",
+        active?.isChordTone ? "bg-[#423721]" : fret === 0 ? "bg-[#20252b]" : "bg-[#2b3035]",
       )}
     >
       <span
@@ -385,6 +384,8 @@ const FretCell = memo(function FretCell({ fret, active, noteDisplay, trackColor,
       )}
       {active && (
         <span
+          // A new key for every note restarts the entry animation, so a repeated note flashes.
+          key={`${active.eventId}@${active.absoluteBeat}`}
           title={technique || active.eventLabel}
           className={cn(
             "fret-note-enter relative z-10 flex min-h-5 min-w-5 items-center justify-center rounded-full px-1 text-center text-[9px] font-bold leading-tight text-white shadow-md transition-all duration-200 ease-out",

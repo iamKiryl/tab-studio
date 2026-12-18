@@ -3,6 +3,9 @@
 @tailwind utilities;
 
 :root {
+  /* Measured by AppLayout; these are the desktop values before the first measurement. */
+  --header-height: 116px;
+  --footer-height: 58px;
   color: #1f2328;
   background: #d7d9d6;
   font-synthesis: none;
@@ -108,6 +111,23 @@ input[type="range"] {
   animation: drum-hit-pulse 180ms ease-out both;
 }
 
+/* A short flash when a note in the tab starts. Uses the separate `scale` property so it
+   does not replace the translate transforms that position the note. */
+.note-onset {
+  animation: note-onset 200ms ease-out;
+}
+
+@keyframes note-onset {
+  from {
+    scale: 1.45;
+    filter: brightness(1.35);
+  }
+  to {
+    scale: 1;
+    filter: none;
+  }
+}
+
 @keyframes fret-note-enter {
   from {
     opacity: 0;
@@ -132,7 +152,8 @@ input[type="range"] {
 
 @media (prefers-reduced-motion: reduce) {
   .drum-hit-pulse,
-  .fret-note-enter {
+  .fret-note-enter,
+  .note-onset {
     animation: none;
   }
 

@@ -134,6 +134,7 @@ export function App() {
         <TrackList
           song={song}
           sourceName={sourceName}
+          audioBackend={songAudio.backend}
           selectedTrackId={selectedTrackId}
           trackMix={trackMix}
           onSelectTrack={setSelectedTrackId}

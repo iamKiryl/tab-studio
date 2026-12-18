@@ -18,6 +18,7 @@ import {
 } from "./playbackOrder";
 import { songToAlphaTex } from "./songToAlphaTex";
 import { songTotalBeats } from "../../utils/musicTime";
+import { installOutputFader } from "./outputFader";
 
 interface AudioLoopRange {
   startBeat: number;
@@ -164,6 +165,8 @@ async function createSession(source: ScoreSource) {
       type: "module",
     });
     const player = new runtime.AlphaSynthWebWorkerApi(output, settings, worker);
+    // The player has opened the output; fade it on stop, seek and loop jumps.
+    installOutputFader(output);
     return { generatedMidi, output, outputMode, player, score, worker };
   };
 

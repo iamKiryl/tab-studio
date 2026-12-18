@@ -17,6 +17,10 @@ interface AudioLoopRange {
   endBeat: number;
 }
 
+/** What the song plays through: the SoundFont synthesizer, the oscillator engine, or the
+ * oscillator engine while the SoundFont loads. */
+export type AudioBackend = "soundfont" | "soundfont-loading" | "oscillator";
+
 const START_BOUNDARY_EPSILON = 0.0001;
 const AUDIO_LOOKAHEAD_SECONDS = 0.12;
 const SCHEDULER_INTERVAL_MS = 30;
@@ -78,7 +82,7 @@ export function useSongAudio(
     useOscillatorFallback,
   );
 
-  const backend = alphaSynthReady
+  const backend: AudioBackend = alphaSynthReady
     ? "soundfont"
     : alphaSynthAvailable
       ? "soundfont-loading"
@@ -94,13 +98,14 @@ export function useSongAudio(
   }, [backend, outputMode]);
 
   const prepareAudio = useCallback(async () => {
-    // The click generator plays count-in and metronome when the synthesizer is unavailable.
-    const activationRequests: Promise<unknown>[] = [
-      prepareAlphaSynthAudio(),
-      resumeAudio(),
-    ];
+    // The oscillator engine has its own audio context: wake it only while it is the one that
+    // plays (the synthesizer is loading or unavailable), so normally one context exists.
+    const activationRequests: Promise<unknown>[] = [prepareAlphaSynthAudio()];
+    if (!alphaSynthReady) {
+      activationRequests.push(resumeAudio());
+    }
     await Promise.allSettled(activationRequests);
-  }, [prepareAlphaSynthAudio]);
+  }, [alphaSynthReady, prepareAlphaSynthAudio]);
 
   return {
     backend,

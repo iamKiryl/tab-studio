@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { openScore } from "./helpers";
 
 // Taps everything connected to the speakers, so a test can tell sound from silence and
@@ -10,9 +10,20 @@ function tapAudioOutput() {
     __outputPeak: () => number;
     __envelope: typeof envelope;
     __oscillatorStarts: number;
+    __audioContexts: AudioContext[];
+    __silenceSteps: number[];
   };
   page.__envelope = envelope;
   page.__oscillatorStarts = 0;
+  page.__audioContexts = [];
+  page.__silenceSteps = [];
+  const NativeAudioContext = window.AudioContext;
+  window.AudioContext = class extends NativeAudioContext {
+    constructor(...args: ConstructorParameters<typeof AudioContext>) {
+      super(...args);
+      page.__audioContexts.push(this);
+    }
+  };
   const start = OscillatorNode.prototype.start;
   OscillatorNode.prototype.start = function (this: OscillatorNode, ...args: [number?]) {
     page.__oscillatorStarts += 1;
@@ -25,11 +36,18 @@ function tapAudioOutput() {
       connect.call(this, analyser);
       analysers.push(analyser);
       // Peak level per 256 samples, stamped with the audio time those samples play at.
+      // Also, each time the sound falls to exact silence, how far the last sample was from it:
+      // a fade ends near zero, a cut ends wherever the wave was (a click).
       const recorder = this.context.createScriptProcessor(256, 1, 1);
+      let previous = 0;
       recorder.onaudioprocess = (event) => {
         let peak = 0;
         for (const sample of event.inputBuffer.getChannelData(0)) {
           peak = Math.max(peak, Math.abs(sample));
+          if (sample === 0 && previous !== 0) {
+            page.__silenceSteps.push(Math.abs(previous));
+          }
+          previous = sample;
         }
         envelope.push({ t: event.playbackTime, peak });
       };
@@ -107,6 +125,14 @@ async function pressPlayShortcut(page: Page) {
   await page.locator("body").press("Space");
 }
 
+/**
+ * Presses a button with Enter instead of a click: Playwright's WebKit sometimes reports that
+ * <html> covers buttons and never clicks them. Enter is a user gesture too.
+ */
+async function pressButton(button: Locator) {
+  await button.press("Enter");
+}
+
 function oscillatorStarts(page: Page) {
   return page.evaluate(() => (window as unknown as { __oscillatorStarts: number }).__oscillatorStarts);
 }
@@ -134,10 +160,10 @@ test("an imported score is audible through the SoundFont synthesizer", async ({ 
 // tempo-change.musicxml: one guitar, quarter notes, 120 BPM, 60 BPM from beat 16.
 test("the metronome clicks every beat from the synthesizer and follows the tempo change", async ({ page }) => {
   await openScore(page, "tempo-change.musicxml", "Tempo Change Check");
-  await page.getByRole("button", { name: /^Mute / }).first().click();
-  await page.getByRole("button", { name: "Metronome" }).click();
+  await pressButton(page.getByRole("button", { name: /^Mute / }).first());
+  await pressButton(page.getByRole("button", { name: "Metronome" }));
   // Start in measure 4: two seconds at 120 BPM, then 60 BPM.
-  await page.locator('button[data-measure="4"]').first().click();
+  await pressButton(page.locator('button[data-measure="4"]').first());
   await pressPlayShortcut(page);
   await page.waitForTimeout(5_500);
 
@@ -153,7 +179,7 @@ test("the metronome clicks every beat from the synthesizer and follows the tempo
 
 test("the count-in clicks one measure in time with the music while the cursor waits", async ({ page }) => {
   await openScore(page, "tempo-change.musicxml", "Tempo Change Check");
-  await page.getByRole("button", { name: "Count-in" }).click();
+  await pressButton(page.getByRole("button", { name: "Count-in" }));
   await pressPlayShortcut(page);
   const samples = await page.evaluate(async () => {
     const input = document.querySelector<HTMLInputElement>('input[aria-label="Timeline"]');
@@ -192,7 +218,7 @@ test("the count-in clicks one measure in time with the music while the cursor wa
 
 test("cancelling the count-in stops it and leaves the cursor at the start", async ({ page }) => {
   await openScore(page, "tempo-change.musicxml", "Tempo Change Check");
-  await page.getByRole("button", { name: "Count-in" }).click();
+  await pressButton(page.getByRole("button", { name: "Count-in" }));
   await pressPlayShortcut(page);
   await expect(page.getByRole("button", { name: "Cancel count-in" })).toHaveText("3", { timeout: 3_000 });
   await pressPlayShortcut(page);
@@ -201,4 +227,64 @@ test("cancelling the count-in stops it and leaves the cursor at the start", asyn
   await page.waitForTimeout(2_500);
   await expect(page.getByRole("button", { name: "Play", exact: true })).toBeVisible();
   expect(Number(await page.getByRole("slider", { name: "Timeline" }).inputValue())).toBe(0);
+});
+
+/** Plays for a while, pauses, and returns how sharply the sound fell to silence. */
+async function stopAndMeasureSilenceStep(page: Page) {
+  await pressPlayShortcut(page);
+  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+  await page.waitForTimeout(1_500);
+  const before = await page.evaluate(() => (window as unknown as { __outputPeak: () => number }).__outputPeak());
+  await page.evaluate(() => {
+    (window as unknown as { __silenceSteps: number[] }).__silenceSteps = [];
+  });
+  await pressPlayShortcut(page);
+  await expect(page.getByRole("button", { name: "Play", exact: true })).toBeVisible();
+  await page.waitForTimeout(600);
+  const steps = await page.evaluate(() => (window as unknown as { __silenceSteps: number[] }).__silenceSteps);
+  return { before, steps };
+}
+
+test("pausing the synthesizer fades the sound out instead of cutting it", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator('html[data-audio-backend="soundfont"]')).toHaveCount(1, { timeout: 20_000 });
+  const { before, steps } = await stopAndMeasureSilenceStep(page);
+  expect(before, "the demo was sounding when paused").toBeGreaterThan(0.05);
+  expect(steps.length, "the output fell silent").toBeGreaterThan(0);
+  expect(Math.max(...steps), `steps ${steps.map((step) => step.toFixed(4)).join(" ")}`).toBeLessThan(0.01);
+});
+
+test("playing through the synthesizer uses one audio context", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator('html[data-audio-backend="soundfont"]')).toHaveCount(1, { timeout: 20_000 });
+  await playAndListen(page);
+  // (In development React mounts twice, so a first session may have opened one and closed it.)
+  const open = await page.evaluate(() =>
+    (window as unknown as { __audioContexts: AudioContext[] }).__audioContexts.filter(
+      (context) => context.state !== "closed",
+    ).length,
+  );
+  expect(open).toBe(1);
+});
+
+test("the sound source label shows the bank loading, then the SoundFont", async ({ page }) => {
+  let releaseBank: () => void = () => {};
+  const bankHeld = new Promise<void>((resolve) => {
+    releaseBank = resolve;
+  });
+  await page.route("**/sonivox.sf3", async (route) => {
+    await bankHeld;
+    await route.continue();
+  });
+  await page.goto("/");
+  await expect(page.getByRole("status", { name: "Sound: Loading sounds" })).toBeVisible();
+  releaseBank();
+  await expect(page.getByRole("status", { name: "Sound: SoundFont" })).toBeVisible({ timeout: 20_000 });
+});
+
+test("the sound source label says when the basic synth plays instead of the SoundFont", async ({ page }) => {
+  await page.route("**/sonivox.sf3", (route) => route.abort());
+  await page.goto("/");
+  await expect(page.getByRole("status", { name: "Sound: Basic synth" })).toBeVisible({ timeout: 20_000 });
+  await expect(page.locator('html[data-audio-backend="oscillator"]')).toHaveCount(1);
 });

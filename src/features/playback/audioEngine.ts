@@ -4,8 +4,11 @@ import { frettedNoteToFrequency, noteToMidi } from "../../utils/guitar";
 let audioContext: AudioContext | null = null;
 let masterBus: DynamicsCompressorNode | null = null;
 let noiseBuffer: AudioBuffer | null = null;
-const activeSources = new Set<AudioScheduledSourceNode>();
+/** Each playing source and the gain that shapes its volume, so it can be faded out. */
+const activeSources = new Map<AudioScheduledSourceNode, GainNode>();
 const MAX_ACTIVE_SOURCES = 192;
+/** Stopped and stolen sounds fade out over this time instead of being cut (a click). */
+export const STOP_FADE_SECONDS = 0.012;
 
 function getAudioContext() {
   audioContext ??= new AudioContext();
@@ -71,20 +74,35 @@ function getStartTime(context: AudioContext, startAt?: number) {
   return Math.max(context.currentTime, startAt ?? context.currentTime);
 }
 
-function trackSource(source: AudioScheduledSourceNode) {
+/** Fades a source's gain from where it is now to silence, then stops the source. */
+function fadeOutSource(source: AudioScheduledSourceNode, envelope: GainNode) {
+  const now = envelope.context.currentTime;
+  const gain = envelope.gain;
+  if (typeof gain.cancelAndHoldAtTime === "function") {
+    gain.cancelAndHoldAtTime(now);
+  } else {
+    const current = gain.value;
+    gain.cancelScheduledValues(now);
+    gain.setValueAtTime(current, now);
+  }
+  gain.linearRampToValueAtTime(0, now + STOP_FADE_SECONDS);
+  try {
+    source.stop(now + STOP_FADE_SECONDS);
+  } catch {
+    // It may have ended already.
+  }
+}
+
+function trackSource(source: AudioScheduledSourceNode, envelope: GainNode) {
   if (activeSources.size >= MAX_ACTIVE_SOURCES) {
-    const oldestSource = activeSources.values().next().value;
-    if (oldestSource) {
-      activeSources.delete(oldestSource);
-      try {
-        oldestSource.stop();
-      } catch {
-        // It may have ended while the dense passage was being scheduled.
-      }
+    const oldest = activeSources.entries().next().value;
+    if (oldest) {
+      activeSources.delete(oldest[0]);
+      fadeOutSource(oldest[0], oldest[1]);
     }
   }
 
-  activeSources.add(source);
+  activeSources.set(source, envelope);
   source.addEventListener("ended", () => activeSources.delete(source), { once: true });
 }
 
@@ -110,7 +128,7 @@ function playOscillator(
 
   oscillator.connect(gain);
   gain.connect(getMasterBus());
-  trackSource(oscillator);
+  trackSource(oscillator, gain);
   oscillator.start(now);
   oscillator.stop(now + duration + 0.025);
 }
@@ -174,8 +192,8 @@ function playPitchedVoice(
   filter.connect(envelope);
   envelope.connect(getMasterBus());
 
-  trackSource(fundamental);
-  trackSource(harmonic);
+  trackSource(fundamental, envelope);
+  trackSource(harmonic, envelope);
   fundamental.start(now);
   harmonic.start(now);
   fundamental.stop(releaseAt + 0.03);
@@ -221,7 +239,7 @@ function playNoise(
   source.connect(filter);
   filter.connect(gain);
   gain.connect(getMasterBus());
-  trackSource(source);
+  trackSource(source, gain);
   source.start(now, Math.random() * Math.max(0.01, 1 - duration), duration);
 }
 
@@ -238,7 +256,7 @@ function playKick(velocity: number, startAt?: number) {
   gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.19);
   oscillator.connect(gain);
   gain.connect(getMasterBus());
-  trackSource(oscillator);
+  trackSource(oscillator, gain);
   oscillator.start(now);
   oscillator.stop(now + 0.21);
 }
@@ -365,12 +383,6 @@ export function playMetronomeClick(accent = false) {
 }
 
 export function stopSongAudio() {
-  activeSources.forEach((source) => {
-    try {
-      source.stop();
-    } catch {
-      // The source may already have ended between iteration and stop().
-    }
-  });
+  activeSources.forEach((envelope, source) => fadeOutSource(source, envelope));
   activeSources.clear();
 }

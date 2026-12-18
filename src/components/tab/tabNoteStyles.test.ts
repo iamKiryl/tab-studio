@@ -5,6 +5,11 @@ function classes(className: string) {
   return className.split(/\s+/);
 }
 
+/** Classes that animate a change; per-note animation flickers in fast passages. */
+function motionClasses(className: string) {
+  return classes(className).filter((name) => /^(transition|animate-|duration-|ease-)|note-onset|-pulse$|-enter$/.test(name));
+}
+
 function backgrounds(className: string) {
   return classes(className).filter((name) => name.startsWith("bg-"));
 }
@@ -14,7 +19,6 @@ describe("tab note classes", () => {
     const className = tabNoteClassName(true, false);
     expect(backgrounds(className)).toEqual(["bg-[#2f80c9]"]);
     expect(classes(className)).toContain("text-white");
-    expect(classes(className)).toContain("note-onset");
   });
 
   it("gives a playing chord one background, amber with dark text", () => {
@@ -23,11 +27,20 @@ describe("tab note classes", () => {
     expect(classes(className)).not.toContain("text-white");
   });
 
-  it("keeps idle notes white with dark text and no flash", () => {
+  it("keeps idle notes white with dark text", () => {
     const className = tabNoteClassName(false, true);
     expect(backgrounds(className)).toEqual(["bg-white"]);
     expect(classes(className)).toContain("text-zinc-900");
-    expect(classes(className)).not.toContain("note-onset");
+  });
+
+  it("switches the highlight instantly, without animation or transition", () => {
+    [
+      tabNoteClassName(true, false),
+      tabNoteClassName(true, true),
+      tabNoteClassName(false, false),
+      laneHitClassName(true),
+      laneHitClassName(false),
+    ].forEach((className) => expect(motionClasses(className)).toEqual([]));
   });
 
   it("does the same for drum and keyboard hits", () => {

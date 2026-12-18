@@ -158,7 +158,7 @@ function FrettedSystem({
             type="button"
             onClick={() => onSeek(measureStartBeat(song, measure.number))}
             className={cn(
-              "relative h-7 min-w-0 border-b-2 border-r border-zinc-500 px-1.5 text-left transition first:border-l-2",
+              "relative h-7 min-w-0 border-b-2 border-r border-zinc-500 px-1.5 text-left first:border-l-2",
               measure.number === currentMeasure ? "bg-[#fff3cf]" : "bg-white hover:bg-zinc-50",
             )}
           >

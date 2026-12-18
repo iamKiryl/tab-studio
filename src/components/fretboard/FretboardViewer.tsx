@@ -144,7 +144,7 @@ export function FretboardViewer({
               <span
                 key={`${note.eventId}-${note.stringNumber}-${note.fret}`}
                 className={cn(
-                  "rounded px-1.5 py-0.5 text-[9px] font-semibold text-white transition-all duration-200",
+                  "rounded px-1.5 py-0.5 text-[9px] font-semibold text-white",
                   note.isChordTone ? "bg-[#c77f18]" : "bg-[#3b82b8]",
                 )}
               >
@@ -359,7 +359,7 @@ const FretCell = memo(function FretCell({ fret, active, noteDisplay, trackColor,
   return (
     <span
       className={cn(
-        "relative flex items-center justify-center border-b border-r border-zinc-700 transition-colors duration-200",
+        "relative flex items-center justify-center border-b border-r border-zinc-700",
         orientation === "horizontal" ? "h-6" : "h-10",
         active?.isChordTone ? "bg-[#423721]" : fret === 0 ? "bg-[#20252b]" : "bg-[#2b3035]",
       )}
@@ -384,11 +384,9 @@ const FretCell = memo(function FretCell({ fret, active, noteDisplay, trackColor,
       )}
       {active && (
         <span
-          // A new key for every note restarts the entry animation, so a repeated note flashes.
-          key={`${active.eventId}@${active.absoluteBeat}`}
           title={technique || active.eventLabel}
           className={cn(
-            "fret-note-enter relative z-10 flex min-h-5 min-w-5 items-center justify-center rounded-full px-1 text-center text-[9px] font-bold leading-tight text-white shadow-md transition-all duration-200 ease-out",
+            "relative z-10 flex min-h-5 min-w-5 items-center justify-center rounded-full px-1 text-center text-[9px] font-bold leading-tight text-white shadow-md",
             active.isChordTone && "ring-2 ring-[#f2c166]",
           )}
           style={{ backgroundColor: active.isChordTone ? "#c77f18" : trackColor }}

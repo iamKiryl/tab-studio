@@ -229,9 +229,16 @@ function getSongTimeline(song: Song) {
     }
     return song.timeSignature;
   });
-  const durations = signatures.map(
-    (signature) => signature.beatsPerMeasure * (4 / signature.beatUnit),
-  );
+  const durations = signatures.map((signature, index) => {
+    const measureNumber = index + 1;
+    for (const track of song.tracks) {
+      const played = getTrackMeasure(track, measureNumber)?.durationBeats;
+      if (played !== undefined && played > 0) {
+        return played;
+      }
+    }
+    return signature.beatsPerMeasure * (4 / signature.beatUnit);
+  });
   const starts = new Array<number>(totalMeasures);
   let totalBeats = 0;
 

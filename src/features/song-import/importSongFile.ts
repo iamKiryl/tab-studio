@@ -130,9 +130,14 @@ function convertMeasure(
     .filter((event): event is NoteEvent => event !== null)
     .sort((left, right) => left.startBeat - right.startBeat);
 
+  const signature = masterBarTimeSignature(bar.masterBar);
+  // The synthesizer plays a measure for its actual length, which is shorter in a pickup.
+  const playedBeats = bar.masterBar.calculateDuration() / MIDI_TICKS_PER_QUARTER;
+  const signatureBeats = signature.beatsPerMeasure * (4 / signature.beatUnit);
   return {
     number: barIndex + 1,
-    timeSignature: masterBarTimeSignature(bar.masterBar),
+    timeSignature: signature,
+    ...(Math.abs(playedBeats - signatureBeats) > 1e-9 && playedBeats > 0 ? { durationBeats: playedBeats } : {}),
     events,
   };
 }
@@ -144,7 +149,8 @@ function convertBeat(
   isStringed: boolean,
   percussionArticulations: model.InstrumentArticulation[],
 ): NoteEvent | null {
-  const startBeat = beat.playbackStart / MIDI_TICKS_PER_QUARTER;
+  // A grace note before the beat sounds just before the bar line; show it at the bar start.
+  const startBeat = Math.max(0, beat.playbackStart / MIDI_TICKS_PER_QUARTER);
   const durationBeats = Math.max(1 / 32, beat.playbackDuration / MIDI_TICKS_PER_QUARTER);
   const velocity = dynamicsToVelocity(beat.dynamics);
   const label = beat.text?.trim() || undefined;

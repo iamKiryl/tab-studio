@@ -79,6 +79,11 @@ export type NoteEvent = FrettedNoteEvent | DrumNoteEvent | KeyboardNoteEvent;
 export interface Measure {
   number: number;
   timeSignature?: TimeSignature;
+  /**
+   * Played length in quarter-note beats when it differs from the time signature, as in a
+   * pickup (anacrusis) measure.
+   */
+  durationBeats?: number;
   events: NoteEvent[];
 }
 

@@ -11,3 +11,6 @@ node_modules/.tmp
 # Playwright
 test-results/
 playwright-report/
+
+# Scores without a free licence, kept only on this computer
+test-fixtures/local/

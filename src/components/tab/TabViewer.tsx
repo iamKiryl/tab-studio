@@ -259,6 +259,7 @@ const FrettedLane = memo(function FrettedLane({
                 type="button"
                 onClick={() => onSeek(eventAbsoluteBeat(song, measure, event))}
                 title={[event.label, technique].filter(Boolean).join(" · ")}
+                data-playing={active || undefined}
                 className={tabNoteClassName(active, event.notes.length > 1)}
                 style={{
                   left: alignToMeasureEnd ? undefined : `${left}%`,
@@ -533,6 +534,7 @@ function LaneSystem({
                   key={`${event.id}-${lane.id}`}
                   type="button"
                   onClick={() => onSeek(eventAbsoluteBeat(song, measure, event))}
+                  data-playing={activeEventIds.has(event.id) || undefined}
                   className={laneHitClassName(activeEventIds.has(event.id))}
                   style={{
                     left: `${Math.max(2, Math.min(98, startBeat / duration * 100))}%`,

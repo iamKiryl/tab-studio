@@ -384,6 +384,8 @@ const FretCell = memo(function FretCell({ fret, active, noteDisplay, trackColor,
       )}
       {active && (
         <span
+          data-playing
+          data-fret={fret}
           title={technique || active.eventLabel}
           className={cn(
             "relative z-10 flex min-h-5 min-w-5 items-center justify-center rounded-full px-1 text-center text-[9px] font-bold leading-tight text-white shadow-md",

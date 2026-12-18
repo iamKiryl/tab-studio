@@ -39,6 +39,34 @@ export async function resumeAudio() {
   }
 }
 
+/**
+ * The audio clock as heard: the context time that is reaching the speakers right now and the
+ * context time being rendered. Null until the context runs (before the first user gesture).
+ */
+export interface AudioClockReading {
+  outputTime: number;
+  renderTime: number;
+}
+
+export function readAudioClock(): AudioClockReading | null {
+  const context = audioContext;
+  if (!context || context.state !== "running") {
+    return null;
+  }
+
+  const renderTime = context.currentTime;
+  const timestamp = typeof context.getOutputTimestamp === "function" ? context.getOutputTimestamp() : null;
+  let outputTime: number;
+  if (timestamp?.contextTime !== undefined && timestamp.performanceTime) {
+    // The timestamp is refreshed per render quantum; move it on to this moment.
+    outputTime = timestamp.contextTime + (performance.now() - timestamp.performanceTime) / 1000;
+  } else {
+    outputTime = renderTime - (context.baseLatency || 0) - (context.outputLatency || 0);
+  }
+
+  return { outputTime: Math.min(renderTime, Math.max(0, outputTime)), renderTime };
+}
+
 function getStartTime(context: AudioContext, startAt?: number) {
   return Math.max(context.currentTime, startAt ?? context.currentTime);
 }
@@ -286,15 +314,14 @@ export function playNoteEvent(track: Track, event: NoteEvent, secondsPerBeat: nu
   playNoteEventWithVolume(track, event, secondsPerBeat, 1);
 }
 
+/** Plays an event at an absolute audio context time; times already rendered start now. */
 export function playNoteEventWithVolume(
   track: Track,
   event: NoteEvent,
   secondsPerBeat: number,
   volume: number,
-  delaySeconds = 0,
+  startAt?: number,
 ) {
-  const context = getAudioContext();
-  const startAt = context.currentTime + Math.max(0, delaySeconds);
 
   if (event.type === "fretted") {
     playFrettedEvent(

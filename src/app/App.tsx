@@ -47,7 +47,7 @@ export function App() {
   const songAudio = useSongAudio(
     song,
     trackMix,
-    playback.readCurrentBeat,
+    playback,
     playback.isPlaying,
     playback.speed,
     activeLoopRange,

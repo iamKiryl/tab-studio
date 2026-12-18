@@ -1,8 +1,12 @@
 import type { Settings, midi, model, synth } from "@coderline/alphatab";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Song, TrackMix } from "../../types/song";
-import { advanceBeatBySeconds } from "../../utils/musicTime";
 import { getImportedAlphaTabScore } from "../song-import/importSongFile";
+import {
+  interpolateReportedBeat,
+  type ExternalPlaybackClock,
+  type PositionReport,
+} from "./playbackClock";
 
 interface AudioLoopRange {
   startBeat: number;
@@ -42,8 +46,8 @@ interface AlphaSynthSession {
 type AlphaTabModule = typeof import("@coderline/alphatab");
 
 const SYNTH_BUFFER_TIME_MS = 320;
-const POSITION_WATCH_INTERVAL_MS = 80;
-const SEEK_DETECTION_TOLERANCE_BEATS = 0.16;
+/** After a seek, reports from before it are ignored until the synth confirms or this passes. */
+const SEEK_SETTLE_SECONDS = 0.5;
 const assetRoot = `${import.meta.env.BASE_URL}alphatab/`;
 const generatedMidiCache = new WeakMap<model.Score, GeneratedMidi>();
 const workletLoads = new WeakMap<AudioContext, Promise<void>>();
@@ -187,6 +191,18 @@ function beatToMidiTick(session: AlphaSynthSession, beat: number) {
   );
 }
 
+function midiTickToBeat(session: AlphaSynthSession, tick: number) {
+  return Math.max(
+    0,
+    (tick - session.generatedMidi.tickShift) / session.generatedMidi.division,
+  );
+}
+
+function outputLatencySeconds(session: AlphaSynthSession) {
+  const context = session.output.context;
+  return context ? (context.baseLatency || 0) + (context.outputLatency || 0) : 0;
+}
+
 function applyTrackMix(session: AlphaSynthSession, song: Song, trackMix: TrackMix) {
   session.player.resetChannelStates();
   session.score.tracks.forEach((alphaTrack, trackIndex) => {
@@ -231,6 +247,7 @@ export function useAlphaSynthAudio(
   song: Song,
   trackMix: TrackMix,
   readCurrentBeat: () => number,
+  setExternalClock: (clock: ExternalPlaybackClock | null) => void,
   isPlaying: boolean,
   speed: number,
   loopRange?: AudioLoopRange,
@@ -351,32 +368,41 @@ export function useAlphaSynthAudio(
       return;
     }
 
-    let previousBeat = readCurrentBeat();
-    let previousTime = performance.now();
-    const watchPosition = () => {
-      const currentTime = performance.now();
-      const currentBeat = readCurrentBeat();
-      const elapsedSeconds = (currentTime - previousTime) / 1000;
-      const expectedAdvance =
-        advanceBeatBySeconds(song, previousBeat, elapsedSeconds, speed) - previousBeat;
-      const observedAdvance = currentBeat - previousBeat;
-      const positionJumped =
-        observedAdvance < -SEEK_DETECTION_TOLERANCE_BEATS ||
-        Math.abs(observedAdvance - expectedAdvance) > SEEK_DETECTION_TOLERANCE_BEATS;
+    // The synth reports the position of the samples it has handed to the audio output.
+    // That position, less the output latency, is the master clock for the cursor.
+    const nowSeconds = () => performance.now() / 1000;
+    let report: PositionReport | null = null;
+    let seekRequestedAt: number | null = null;
 
-      if (positionJumped) {
-        session.player.tickPosition = beatToMidiTick(session, currentBeat);
+    const unregister = session.player.positionChanged.on((args) => {
+      const receivedAt = nowSeconds();
+      if (seekRequestedAt !== null) {
+        if (!args.isSeek && receivedAt - seekRequestedAt < SEEK_SETTLE_SECONDS) {
+          return;
+        }
+        seekRequestedAt = null;
       }
-      previousBeat = currentBeat;
-      previousTime = currentTime;
+      report = { beat: midiTickToBeat(session, args.currentTick), receivedAt };
+    });
+
+    const clock: ExternalPlaybackClock = {
+      readBeat: () =>
+        report
+          ? interpolateReportedBeat(song, report, nowSeconds(), speed, outputLatencySeconds(session))
+          : null,
+      seek: (beat) => {
+        session.player.tickPosition = beatToMidiTick(session, beat);
+        seekRequestedAt = nowSeconds();
+        report = { beat, receivedAt: seekRequestedAt };
+      },
     };
 
-    const watchId = window.setInterval(
-      watchPosition,
-      POSITION_WATCH_INTERVAL_MS,
-    );
-    return () => window.clearInterval(watchId);
-  }, [isPlaying, readCurrentBeat, ready, song, speed]);
+    setExternalClock(clock);
+    return () => {
+      unregister();
+      setExternalClock(null);
+    };
+  }, [isPlaying, ready, setExternalClock, song, speed]);
 
   const prepareAudio = useCallback(async () => {
     const context = sessionRef.current?.output.context;

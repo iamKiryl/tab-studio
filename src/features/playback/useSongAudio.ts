@@ -8,7 +8,8 @@ import {
   tempoAtBeat,
 } from "../../utils/musicTime";
 import { getTrackVolume, isTrackAudible } from "../song-reader/songSelectors";
-import { playNoteEventWithVolume, resumeAudio, stopSongAudio } from "./audioEngine";
+import { playNoteEventWithVolume, readAudioClock, resumeAudio, stopSongAudio } from "./audioEngine";
+import type { ExternalPlaybackClock } from "./playbackClock";
 import { useAlphaSynthAudio } from "./useAlphaSynthAudio";
 
 interface AudioLoopRange {
@@ -21,10 +22,17 @@ const AUDIO_LOOKAHEAD_SECONDS = 0.12;
 const SCHEDULER_INTERVAL_MS = 30;
 const MAX_CLOCK_JUMP_BEATS = 0.75;
 
+/** The parts of the playback engine that audio needs to follow and drive the cursor. */
+export interface PlaybackClockLink {
+  readCurrentBeat: () => number;
+  readBeatAtAudioTime: (audioTime: number) => number;
+  setExternalClock: (clock: ExternalPlaybackClock | null) => void;
+}
+
 export function useSongAudio(
   song: Song,
   trackMix: TrackMix,
-  readCurrentBeat: () => number,
+  clock: PlaybackClockLink,
   isPlaying: boolean,
   speed: number,
   loopRange?: AudioLoopRange,
@@ -32,7 +40,8 @@ export function useSongAudio(
   const alphaSynth = useAlphaSynthAudio(
     song,
     trackMix,
-    readCurrentBeat,
+    clock.readCurrentBeat,
+    clock.setExternalClock,
     isPlaying,
     speed,
     loopRange,
@@ -48,7 +57,8 @@ export function useSongAudio(
   useOscillatorSongAudio(
     song,
     trackMix,
-    readCurrentBeat,
+    clock.readCurrentBeat,
+    clock.readBeatAtAudioTime,
     isPlaying,
     speed,
     loopRange,
@@ -89,6 +99,7 @@ function useOscillatorSongAudio(
   song: Song,
   trackMix: TrackMix,
   readCurrentBeat: () => number,
+  readBeatAtAudioTime: (audioTime: number) => number,
   isPlaying: boolean,
   speed: number,
   loopRange: AudioLoopRange | undefined,
@@ -125,7 +136,11 @@ function useOscillatorSongAudio(
     scheduledThroughBeatRef.current = currentBeat - START_BOUNDARY_EPSILON;
     lastObservedBeatRef.current = currentBeat;
     const scheduleWindow = () => {
-      const liveBeat = readCurrentBeat();
+      // Schedule from the audio output clock the cursor follows, so notes land on the beat
+      // the cursor shows when they are heard.
+      const audioClock = readAudioClock();
+      const liveBeat = audioClock ? readBeatAtAudioTime(audioClock.outputTime) : readCurrentBeat();
+      const outputLatency = audioClock ? audioClock.renderTime - audioClock.outputTime : 0;
       const previousBeat = lastObservedBeatRef.current;
       const clockJumped =
         liveBeat + START_BOUNDARY_EPSILON < previousBeat ||
@@ -151,7 +166,7 @@ function useOscillatorSongAudio(
         : songTotalBeats(song);
       const toBeat = Math.min(
         playbackEnd,
-        advanceBeatBySeconds(song, liveBeat, AUDIO_LOOKAHEAD_SECONDS, speed),
+        advanceBeatBySeconds(song, liveBeat, AUDIO_LOOKAHEAD_SECONDS + outputLatency, speed),
       );
       let fromBeat = scheduledThroughBeatRef.current;
 
@@ -174,20 +189,12 @@ function useOscillatorSongAudio(
               }
 
               scheduledEventKeysRef.current.add(eventKey);
-              const delaySeconds = beatSpanToSeconds(
-                song,
-                liveBeat,
-                Math.max(liveBeat, absoluteBeat),
-                speed,
-              );
+              const startAt = audioClock
+                ? audioClock.outputTime +
+                  beatSpanToSeconds(song, liveBeat, Math.max(liveBeat, absoluteBeat), speed)
+                : undefined;
               const secondsPerBeat = 60 / tempoAtBeat(song, absoluteBeat) / speed;
-              playNoteEventWithVolume(
-                track,
-                event,
-                secondsPerBeat,
-                volume,
-                delaySeconds,
-              );
+              playNoteEventWithVolume(track, event, secondsPerBeat, volume, startAt);
             },
           );
         });
@@ -206,6 +213,7 @@ function useOscillatorSongAudio(
     isPlaying,
     loopRange?.endBeat,
     loopRange?.startBeat,
+    readBeatAtAudioTime,
     readCurrentBeat,
     song,
     speed,

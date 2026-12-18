@@ -4,6 +4,8 @@ import {
   BACKWARD_JUMP_BEATS,
   MAX_EXTRAPOLATION_SECONDS,
   audioElapsedSeconds,
+  countInClicksLeft,
+  countInPlan,
   interpolateReportedBeat,
   keepBeatMonotonic,
 } from "./playbackClock";
@@ -79,5 +81,30 @@ describe("audio clock elapsed time", () => {
     expect(audioElapsedSeconds(1.25, 1.2)).toBe(0);
     expect(audioElapsedSeconds(null, 1)).toBeNull();
     expect(audioElapsedSeconds(1, null)).toBeNull();
+  });
+});
+
+describe("count-in", () => {
+  it("counts one measure at the tempo and speed where playback starts", () => {
+    expect(countInPlan(song, 0, 1)).toEqual({ clicks: 4, secondsPerClick: 0.5 });
+    expect(countInPlan(song, 4, 1)).toEqual({ clicks: 4, secondsPerClick: 1 });
+    expect(countInPlan(song, 0, 0.5)).toEqual({ clicks: 4, secondsPerClick: 1 });
+    expect(countInPlan(song, 0, 1.25).secondsPerClick).toBeCloseTo(0.4);
+  });
+
+  it("clicks the beat unit of the time signature", () => {
+    const sixEight: Song = {
+      ...song,
+      tempoChanges: [],
+      timeSignature: { beatsPerMeasure: 6, beatUnit: 8 },
+    };
+    expect(countInPlan(sixEight, 0, 1)).toEqual({ clicks: 6, secondsPerClick: 0.25 });
+  });
+
+  it("shows the clicks still to come", () => {
+    const plan = { clicks: 4, secondsPerClick: 0.5 };
+    expect([-0.1, 0, 0.49, 0.5, 1.2, 1.99, 2].map((t) => countInClicksLeft(plan, t))).toEqual([
+      4, 4, 4, 3, 2, 1, 0,
+    ]);
   });
 });

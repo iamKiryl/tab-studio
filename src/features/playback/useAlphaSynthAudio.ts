@@ -3,7 +3,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Song, TrackMix } from "../../types/song";
 import { getImportedAlphaTabScore } from "../song-import/importSongFile";
 import {
+  countInClicksLeft,
+  countInPlan,
   interpolateReportedBeat,
+  type CountInPlan,
   type ExternalPlaybackClock,
 } from "./playbackClock";
 import {
@@ -56,6 +59,8 @@ interface AlphaSynthSession {
 type AlphaTabModule = typeof import("@coderline/alphatab");
 
 const SYNTH_BUFFER_TIME_MS = 320;
+/** Metronome and count-in click volume (alphaSynth range 0–3). */
+const CLICK_VOLUME = 1;
 /** After a seek, reports from before it are ignored until the synth confirms or this passes. */
 const SEEK_SETTLE_SECONDS = 0.5;
 const assetRoot = `${import.meta.env.BASE_URL}alphatab/`;
@@ -287,7 +292,9 @@ export function useAlphaSynthAudio(
   setExternalClock: (clock: ExternalPlaybackClock | null) => void,
   isPlaying: boolean,
   speed: number,
-  loopRange?: AudioLoopRange,
+  loopRange: AudioLoopRange | undefined,
+  countInEnabled: boolean,
+  metronomeEnabled: boolean,
 ) {
   const importedScore = getImportedAlphaTabScore(song);
   const score = useMemo<ScoreSource | null>(
@@ -297,6 +304,17 @@ export function useAlphaSynthAudio(
   const sessionRef = useRef<AlphaSynthSession | null>(null);
   // Where the synth is on the performance timeline; picks the pass of a repeated measure.
   const performanceBeatRef = useRef(0);
+  // The count-in the synth is playing before the music: the cursor waits at `scoreBeat`.
+  const countInRef = useRef<{
+    plan: CountInPlan;
+    startedAt: number;
+    scoreBeat: number;
+    performanceBeat: number;
+  } | null>(null);
+  const countInEnabledRef = useRef(countInEnabled);
+  countInEnabledRef.current = countInEnabled;
+  const speedRef = useRef(speed);
+  speedRef.current = speed;
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   const [outputMode, setOutputMode] = useState<AlphaSynthSession["outputMode"] | null>(null);
@@ -387,6 +405,14 @@ export function useAlphaSynthAudio(
   useEffect(() => {
     const session = sessionRef.current;
     if (ready && session) {
+      // The synth clicks each beat of the time signature, in its own output.
+      session.player.metronomeVolume = metronomeEnabled ? CLICK_VOLUME : 0;
+    }
+  }, [metronomeEnabled, ready]);
+
+  useEffect(() => {
+    const session = sessionRef.current;
+    if (ready && session) {
       applyLoopRange(session, song, performanceBeatRef.current, loopRange);
     }
   }, [loopRange?.endBeat, loopRange?.startBeat, ready, song]);
@@ -398,13 +424,25 @@ export function useAlphaSynthAudio(
     }
 
     if (!isPlaying) {
+      countInRef.current = null;
       session.player.pause();
       return;
     }
 
-    const startBeat = toPerformanceBeat(session, song, readCurrentBeat(), performanceBeatRef.current);
+    const scoreBeat = readCurrentBeat();
+    const startBeat = toPerformanceBeat(session, song, scoreBeat, performanceBeatRef.current);
     performanceBeatRef.current = startBeat;
     session.player.tickPosition = performanceBeatToMidiTick(session, startBeat);
+    // The synth plays one measure of clicks first, at the tempo and speed where it starts.
+    countInRef.current = countInEnabledRef.current
+      ? {
+          plan: countInPlan(song, scoreBeat, speedRef.current),
+          startedAt: performance.now() / 1000,
+          scoreBeat,
+          performanceBeat: startBeat,
+        }
+      : null;
+    session.player.countInVolume = countInRef.current ? CLICK_VOLUME : 0;
     session.player.play();
   }, [isPlaying, readCurrentBeat, ready, song]);
 
@@ -446,10 +484,30 @@ export function useAlphaSynthAudio(
       report = { performanceBeat, receivedAt };
     });
 
+    const clicksLeft = () => {
+      const countIn = countInRef.current;
+      if (!countIn) {
+        return 0;
+      }
+      const heardFor = nowSeconds() - countIn.startedAt - outputLatencySeconds(session);
+      const left = countInClicksLeft(countIn.plan, heardFor);
+      if (left === 0) {
+        // The music starts now: follow the synth from the start beat.
+        countInRef.current = null;
+        report = { performanceBeat: countIn.performanceBeat, receivedAt: nowSeconds() };
+      }
+      return left;
+    };
+
     const clock: ExternalPlaybackClock = {
+      countInClicksLeft: clicksLeft,
       readBeat: () => {
         if (ended) {
           return songTotalBeats(song);
+        }
+        const countIn = countInRef.current;
+        if (countIn && clicksLeft() > 0) {
+          return countIn.scoreBeat;
         }
         if (!report) {
           return null;
@@ -468,6 +526,10 @@ export function useAlphaSynthAudio(
       },
       seek: (beat) => {
         const performanceBeat = toPerformanceBeat(session, song, beat, performanceBeatRef.current);
+        if (countInRef.current) {
+          // The synth finishes the count-in, then starts from the new position.
+          countInRef.current = { ...countInRef.current, scoreBeat: beat, performanceBeat };
+        }
         performanceBeatRef.current = performanceBeat;
         session.player.tickPosition = performanceBeatToMidiTick(session, performanceBeat);
         seekRequestedAt = nowSeconds();

@@ -44,6 +44,9 @@ export function usePlaybackEngine(song: Song) {
   const loopMeasureNumberRef = useRef(loopMeasureNumber);
   const metronomeEnabledRef = useRef(metronomeEnabled);
   const externalClockRef = useRef<ExternalPlaybackClock | null>(null);
+  // True while the synthesizer plays the metronome and count-in itself, in time with the music.
+  const synthClicksRef = useRef(false);
+  const shownCountInRef = useRef(0);
   const lastAudioTimeRef = useRef<number | null>(null);
   // The beat computed at an audio output time, so audio can be scheduled from the same clock.
   const audioAnchorRef = useRef<{ beat: number; audioTime: number } | null>(null);
@@ -73,6 +76,7 @@ export function usePlaybackEngine(song: Song) {
       window.clearTimeout(countInTimerRef.current);
       countInTimerRef.current = null;
     }
+    shownCountInRef.current = 0;
     setIsCountingIn(false);
     setCountInRemaining(0);
   }, []);
@@ -100,6 +104,11 @@ export function usePlaybackEngine(song: Song) {
   /** Lets an audio source drive the cursor while it plays; pass null to fall back. */
   const setExternalClock = useCallback((clock: ExternalPlaybackClock | null) => {
     externalClockRef.current = clock;
+  }, []);
+
+  /** Tells the engine the synthesizer plays the clicks, so the click generator stays quiet. */
+  const setSynthClicks = useCallback((enabled: boolean) => {
+    synthClicksRef.current = enabled;
   }, []);
 
   const readCurrentBeat = useCallback(() => beatRef.current, []);
@@ -154,7 +163,9 @@ export function usePlaybackEngine(song: Song) {
 
   const togglePlay = useCallback(() => {
     if (isCountingIn) {
+      // Cancels either count-in: the engine's timers or the synthesizer's, which plays it.
       clearCountIn();
+      setIsPlaying(false);
       return;
     }
 
@@ -168,12 +179,12 @@ export function usePlaybackEngine(song: Song) {
       seek(0);
     }
 
-    if (countInEnabled) {
+    if (countInEnabled && !synthClicksRef.current) {
       startCountIn();
       return;
     }
 
-    if (metronomeEnabled) {
+    if (metronomeEnabled && !synthClicksRef.current) {
       playMetronomeClick(isMeasureStartBeat(song, beatRef.current));
     }
     setIsPlaying(true);
@@ -199,6 +210,12 @@ export function usePlaybackEngine(song: Song) {
 
   useEffect(() => {
     if (!isPlaying) {
+      // A last frame may have shown the synthesizer's count-in after it was cancelled.
+      if (shownCountInRef.current > 0) {
+        shownCountInRef.current = 0;
+        setIsCountingIn(false);
+        setCountInRemaining(0);
+      }
       lastFrameRef.current = null;
       lastPublishedFrameRef.current = null;
       lastAudioTimeRef.current = null;
@@ -221,6 +238,13 @@ export function usePlaybackEngine(song: Song) {
       const previousBeat = beatRef.current;
       const externalClock = externalClockRef.current;
       const externalBeat = externalClock?.readBeat() ?? null;
+      // The synthesizer's count-in: the cursor waits while the clicks are shown on Play.
+      const countInLeft = externalClock?.countInClicksLeft?.() ?? 0;
+      if (countInLeft !== shownCountInRef.current) {
+        shownCountInRef.current = countInLeft;
+        setIsCountingIn(countInLeft > 0);
+        setCountInRemaining(countInLeft);
+      }
       let nextBeat: number;
       let audioTime: number | null = null;
       if (externalBeat !== null) {
@@ -249,7 +273,7 @@ export function usePlaybackEngine(song: Song) {
         }
       }
 
-      if (metronomeEnabledRef.current) {
+      if (metronomeEnabledRef.current && !synthClicksRef.current) {
         const firstCrossedBeat = Math.floor(previousBeat) + 1;
         const lastCrossedBeat = Math.floor(nextBeat);
         if (nextBeat < previousBeat) {
@@ -310,6 +334,7 @@ export function usePlaybackEngine(song: Song) {
     setMetronomeEnabled,
     seek,
     setExternalClock,
+    setSynthClicks,
     stop,
     togglePlay,
   };

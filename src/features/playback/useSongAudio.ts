@@ -27,6 +27,9 @@ export interface PlaybackClockLink {
   readCurrentBeat: () => number;
   readBeatAtAudioTime: (audioTime: number) => number;
   setExternalClock: (clock: ExternalPlaybackClock | null) => void;
+  setSynthClicks: (enabled: boolean) => void;
+  countInEnabled: boolean;
+  metronomeEnabled: boolean;
 }
 
 export function useSongAudio(
@@ -45,6 +48,8 @@ export function useSongAudio(
     isPlaying,
     speed,
     loopRange,
+    clock.countInEnabled,
+    clock.metronomeEnabled,
   );
   const {
     available: alphaSynthAvailable,
@@ -53,6 +58,14 @@ export function useSongAudio(
     ready: alphaSynthReady,
   } = alphaSynth;
   const useOscillatorFallback = !alphaSynthReady;
+  const { setSynthClicks } = clock;
+
+  // With the synthesizer, the metronome and count-in are part of its output; else the
+  // engine's click generator plays them.
+  useEffect(() => {
+    setSynthClicks(alphaSynthReady);
+    return () => setSynthClicks(false);
+  }, [alphaSynthReady, setSynthClicks]);
 
   useOscillatorSongAudio(
     song,
@@ -81,7 +94,7 @@ export function useSongAudio(
   }, [backend, outputMode]);
 
   const prepareAudio = useCallback(async () => {
-    // Count-in and metronome still use the lightweight click generator.
+    // The click generator plays count-in and metronome when the synthesizer is unavailable.
     const activationRequests: Promise<unknown>[] = [
       prepareAlphaSynthAudio(),
       resumeAudio(),

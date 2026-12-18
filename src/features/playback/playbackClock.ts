@@ -1,5 +1,10 @@
 import type { Song } from "../../types/song";
-import { advanceBeatBySeconds } from "../../utils/musicTime";
+import {
+  advanceBeatBySeconds,
+  beatToMeasureNumber,
+  getMeasureTimeSignature,
+  tempoAtBeat,
+} from "../../utils/musicTime";
 
 /**
  * A playback position source driven by audio output. When one is registered, the playback
@@ -10,6 +15,35 @@ export interface ExternalPlaybackClock {
   readBeat(): number | null;
   /** Moves the source to a beat after a seek or a loop jump made by the engine. */
   seek(beat: number): void;
+  /** Count-in clicks still to come before the music starts; 0 when none is playing. */
+  countInClicksLeft?(): number;
+}
+
+/** The count-in the synthesizer plays before `beat`: one measure of clicks. */
+export interface CountInPlan {
+  clicks: number;
+  secondsPerClick: number;
+}
+
+/**
+ * Mirrors alphaSynth's count-in: one click per beat of the time signature at the start
+ * position (6/8 gives six eighth-note clicks), at the tempo there, scaled by the speed.
+ */
+export function countInPlan(song: Song, beat: number, speed: number): CountInPlan {
+  const signature = getMeasureTimeSignature(song, beatToMeasureNumber(song, beat));
+  const quarterSeconds = 60 / tempoAtBeat(song, beat);
+  return {
+    clicks: signature.beatsPerMeasure,
+    secondsPerClick: (quarterSeconds * (4 / signature.beatUnit)) / speed,
+  };
+}
+
+/** Clicks still to come `elapsedSeconds` after the first count-in click is heard. */
+export function countInClicksLeft(plan: CountInPlan, elapsedSeconds: number) {
+  if (elapsedSeconds >= plan.clicks * plan.secondsPerClick) {
+    return 0;
+  }
+  return plan.clicks - Math.floor(Math.max(0, elapsedSeconds) / plan.secondsPerClick);
 }
 
 /** A position the audio source reported, with the performance time (seconds) it arrived at. */

@@ -1,7 +1,13 @@
 import { Cable, Headphones, Plug, Timer } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { useGuitarInput } from "../../features/guitar-input/useGuitarInput";
-import { isClipping, meterFill, reportedRoundTripMs } from "../../features/guitar-input/inputSignal";
+import {
+  formatDb,
+  GUITAR_GAIN_DB,
+  isClipping,
+  meterFill,
+  reportedRoundTripMs,
+} from "../../features/guitar-input/inputSignal";
 import { cn } from "../../utils/classNames";
 
 type GuitarInput = ReturnType<typeof useGuitarInput>;
@@ -84,14 +90,18 @@ export function GuitarInputPanel({ input }: { input: GuitarInput }) {
             </button>
             <input
               aria-label="Guitar volume"
+              aria-valuetext={formatDb(input.monitorGainDb)}
               type="range"
-              min={0}
-              max={1.5}
-              step={0.01}
-              value={input.monitorVolume}
-              onChange={(event) => input.setMonitorVolume(Number(event.target.value))}
+              min={GUITAR_GAIN_DB.min}
+              max={GUITAR_GAIN_DB.max}
+              step={1}
+              value={input.monitorGainDb}
+              onChange={(event) => input.setMonitorGainDb(Number(event.target.value))}
               className="reader-range h-4 min-w-0 flex-1"
             />
+            <span className="w-11 shrink-0 text-right text-[10px] font-semibold tabular-nums text-zinc-300">
+              {formatDb(input.monitorGainDb)}
+            </span>
           </div>
 
           <div className="space-y-1 text-[10px] text-zinc-400" data-testid="guitar-latency">
@@ -185,6 +195,10 @@ function ChannelMeters({ input }: { input: GuitarInput }) {
           </div>
         ))}
       </div>
+      <p className="text-[10px] leading-snug text-zinc-500">
+        Playing hard, the meter should reach about two thirds; if it stays low, turn up the gain
+        knob on the interface.
+      </p>
       {isClipping(levels[channel] ?? -Infinity) && (
         <p role="alert" className="text-[10px] font-semibold text-rose-300">
           Clipping: turn the gain down on the interface.

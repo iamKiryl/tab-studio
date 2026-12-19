@@ -18,6 +18,21 @@ export function meterFill(db: number) {
   return Math.min(1, Math.max(0, (db - METER_FLOOR_DB) / -METER_FLOOR_DB));
 }
 
+/**
+ * Guitar volume in dB. A guitar straight from an interface is much quieter than a mixed song,
+ * so the default boosts it; the limiter after it keeps the boost from clipping.
+ */
+export const GUITAR_GAIN_DB = { min: -24, max: 24, default: 12 } as const;
+
+export function dbToGain(db: number) {
+  return 10 ** (db / 20);
+}
+
+export function formatDb(db: number) {
+  const rounded = Math.round(db);
+  return `${rounded > 0 ? "+" : ""}${rounded} dB`;
+}
+
 export function isClipping(db: number) {
   return db >= CLIP_DB;
 }

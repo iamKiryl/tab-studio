@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { speakersOf } from "../playback/outputFader";
 import {
+  dbToGain,
+  GUITAR_GAIN_DB,
   inputConstraints,
   peakOf,
   peakToDb,
@@ -68,6 +70,7 @@ interface InputGraph {
   analysers: AnalyserNode[];
   selected: GainNode;
   monitor: GainNode;
+  limiter: DynamicsCompressorNode;
   /** The channel feeding `selected`, or null before the first routing. */
   routedChannel: number | null;
 }
@@ -85,9 +88,18 @@ function buildGraph(context: AudioContext, stream: MediaStream, channelCount: nu
   // One channel, played to both ears.
   const selected = new GainNode(context, { channelCount: 1, channelCountMode: "explicit" });
   const monitor = new GainNode(context, { gain: 0 });
+  // A fast limiter just below full scale: the boosted guitar may be loud, never distorted.
+  const limiter = new DynamicsCompressorNode(context, {
+    threshold: -3,
+    knee: 0,
+    ratio: 20,
+    attack: 0.002,
+    release: 0.12,
+  });
   selected.connect(monitor);
-  monitor.connect(speakersOf(context));
-  return { context, source, splitter, analysers, selected, monitor, routedChannel: null };
+  monitor.connect(limiter);
+  limiter.connect(speakersOf(context));
+  return { context, source, splitter, analysers, selected, monitor, limiter, routedChannel: null };
 }
 
 function routeChannel(graph: InputGraph, channel: number) {
@@ -108,6 +120,7 @@ function teardown(graph: InputGraph) {
   graph.splitter.disconnect();
   graph.selected.disconnect();
   graph.monitor.disconnect();
+  graph.limiter.disconnect();
 }
 
 /**
@@ -124,13 +137,13 @@ export function useGuitarInput(context: AudioContext | null) {
   const [channelCount, setChannelCount] = useState(0);
   const [channel, setChannel] = useState(0);
   const [listening, setListening] = useState(false);
-  const [monitorVolume, setMonitorVolume] = useState(1);
+  const [monitorGainDb, setMonitorGainDb] = useState<number>(GUITAR_GAIN_DB.default);
   const [latency, setLatency] = useState<LatencyReport | null>(null);
   const [measuredMs, setMeasuredMs] = useState<number | null>(null);
   const [measuring, setMeasuring] = useState(false);
   const streamRef = useRef<MediaStream | null>(null);
   const graphRef = useRef<InputGraph | null>(null);
-  const settingsRef = useRef({ channel, listening, monitorVolume });
+  const settingsRef = useRef({ channel, listening, monitorGainDb });
 
   const refreshDevices = useCallback(async () => {
     const all = await navigator.mediaDevices.enumerateDevices();
@@ -199,9 +212,9 @@ export function useGuitarInput(context: AudioContext | null) {
     }
     const graph = buildGraph(context, stream, channelCount);
     graphRef.current = graph;
-    const { channel: selected, listening: on, monitorVolume: volume } = settingsRef.current;
+    const { channel: selected, listening: on, monitorGainDb: gainDb } = settingsRef.current;
     routeChannel(graph, selected);
-    graph.monitor.gain.value = on ? volume : 0;
+    graph.monitor.gain.value = on ? dbToGain(gainDb) : 0;
     const settings = stream.getAudioTracks()[0]?.getSettings() as MediaTrackSettings & { latency?: number };
     setLatency({
       sampleRate: context.sampleRate,
@@ -219,15 +232,15 @@ export function useGuitarInput(context: AudioContext | null) {
   }, [channelCount, context, status, deviceId]);
 
   useEffect(() => {
-    settingsRef.current = { channel, listening, monitorVolume };
+    settingsRef.current = { channel, listening, monitorGainDb };
     const graph = graphRef.current;
     if (!graph) {
       return;
     }
     routeChannel(graph, channel);
     const now = graph.context.currentTime;
-    graph.monitor.gain.setTargetAtTime(listening ? monitorVolume : 0, now, 0.01);
-  }, [channel, listening, monitorVolume]);
+    graph.monitor.gain.setTargetAtTime(listening ? dbToGain(monitorGainDb) : 0, now, 0.01);
+  }, [channel, listening, monitorGainDb]);
 
   useEffect(() => {
     if (status !== "on") {
@@ -304,8 +317,8 @@ export function useGuitarInput(context: AudioContext | null) {
     } finally {
       detector?.disconnect();
       sink.disconnect();
-      const { listening: on, monitorVolume: volume } = settingsRef.current;
-      monitor.gain.setValueAtTime(on ? volume : 0, audio.currentTime);
+      const { listening: on, monitorGainDb: gainDb } = settingsRef.current;
+      monitor.gain.setValueAtTime(on ? dbToGain(gainDb) : 0, audio.currentTime);
       setMeasuring(false);
     }
   }, []);
@@ -318,7 +331,7 @@ export function useGuitarInput(context: AudioContext | null) {
     channelCount,
     channel,
     listening,
-    monitorVolume,
+    monitorGainDb,
     readLevels,
     latency,
     measuredMs,
@@ -329,7 +342,7 @@ export function useGuitarInput(context: AudioContext | null) {
     chooseDevice,
     setChannel,
     setListening,
-    setMonitorVolume,
+    setMonitorGainDb,
     measureLoopback,
   } as const;
 }

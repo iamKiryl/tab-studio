@@ -2,6 +2,9 @@ import { describe, expect, it } from "vitest";
 import {
   CLIP_DB,
   METER_FLOOR_DB,
+  dbToGain,
+  formatDb,
+  GUITAR_GAIN_DB,
   inputConstraints,
   isClipping,
   meterFill,
@@ -37,6 +40,22 @@ describe("guitar input levels", () => {
   it("finds the peak magnitude, negative samples included", () => {
     expect(peakOf(new Float32Array([0.1, -0.7, 0.3]))).toBeCloseTo(0.7);
     expect(peakOf(new Float32Array(4))).toBe(0);
+  });
+});
+
+describe("guitar volume", () => {
+  it("converts dB to gain and boosts the guitar by default", () => {
+    expect(dbToGain(0)).toBe(1);
+    expect(dbToGain(-6)).toBeCloseTo(0.501, 3);
+    expect(dbToGain(12)).toBeCloseTo(3.98, 2);
+    expect(GUITAR_GAIN_DB.default).toBeGreaterThan(0);
+    expect(GUITAR_GAIN_DB.default).toBeLessThanOrEqual(GUITAR_GAIN_DB.max);
+  });
+
+  it("shows the volume with its sign", () => {
+    expect(formatDb(12)).toBe("+12 dB");
+    expect(formatDb(0)).toBe("0 dB");
+    expect(formatDb(-6.4)).toBe("-6 dB");
   });
 });
 

@@ -5,7 +5,7 @@ import type { Song } from "../../types/song";
 import { cn } from "../../utils/classNames";
 
 interface SongImportButtonProps {
-  onSongLoaded: (song: Song, fileName: string) => void;
+  onSongLoaded: (song: Song, fileName: string, file: File) => void;
 }
 
 type ImportState =
@@ -27,7 +27,7 @@ export function SongImportButton({ onSongLoaded }: SongImportButtonProps) {
     setImportState({ status: "loading", fileName: file.name });
     try {
       const song = await importSongFile(file);
-      onSongLoaded(song, file.name);
+      onSongLoaded(song, file.name, file);
       setImportState({ status: "success", fileName: file.name });
     } catch (error: unknown) {
       setImportState({

@@ -22,3 +22,16 @@ describe("track mix selectors", () => {
     expect(isTrackAudible(demoSong.tracks[0], mix)).toBe(false);
   });
 });
+
+describe("withPlayAlong", () => {
+  it("silences the track the player plays, and takes its solo off", async () => {
+    const { withPlayAlong } = await import("./songSelectors");
+    const mix = { lead: { muted: false, solo: true, volume: 0.7 }, bass: { muted: false, solo: false, volume: 0.9 } };
+    expect(withPlayAlong(mix, null)).toBe(mix);
+    expect(withPlayAlong(mix, "lead")).toEqual({
+      lead: { muted: true, solo: false, volume: 0.7 },
+      bass: { muted: false, solo: false, volume: 0.9 },
+    });
+    expect(withPlayAlong({}, "keys").keys).toEqual({ muted: true, solo: false, volume: 0.9 });
+  });
+});

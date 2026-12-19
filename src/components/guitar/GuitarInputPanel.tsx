@@ -1,4 +1,4 @@
-import { Cable, Gauge, Headphones, Plug, Timer } from "lucide-react";
+import { Cable, Gauge, Headphones, Mic2, Music2, Plug, Timer } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { Track } from "../../types/song";
 import type { useGuitarInput } from "../../features/guitar-input/useGuitarInput";
@@ -9,14 +9,58 @@ import {
   isClipping,
   meterFill,
   reportedRoundTripMs,
+  SONG_LEVEL_DB,
 } from "../../features/guitar-input/inputSignal";
 import { cn } from "../../utils/classNames";
 
 type GuitarInput = ReturnType<typeof useGuitarInput>;
 
-/** Connects an instrument through an audio interface: device, channel, level, listening, latency. */
-export function GuitarInputPanel({ input, track }: { input: GuitarInput; track: Track | undefined }) {
+interface GuitarInputPanelProps {
+  input: GuitarInput;
+  /** The selected track. */
+  track: Track | undefined;
+  /** The track the player plays themself (silenced in the song), or null. */
+  playAlongTrack: Track | undefined;
+  onPlayAlongChange: (trackId: string | null) => void;
+  songLevelDb: number;
+  onSongLevelChange: (db: number) => void;
+  tunerPresetId: string;
+  onTunerPresetChange: (presetId: string) => void;
+}
+
+/**
+ * Connects an instrument through an audio interface: device, channel, level, listening,
+ * the guitar against the song, the tuner, latency.
+ */
+export function GuitarInputPanel({
+  input,
+  track,
+  playAlongTrack,
+  onPlayAlongChange,
+  songLevelDb,
+  onSongLevelChange,
+  tunerPresetId,
+  onTunerPresetChange,
+}: GuitarInputPanelProps) {
   const [tunerOpen, setTunerOpen] = useState(false);
+  const playingAlong = playAlongTrack !== undefined;
+  const playAlongTarget = playingAlong ? playAlongTrack : track;
+
+  const togglePlayAlong = () => {
+    if (playingAlong) {
+      onPlayAlongChange(null);
+      return;
+    }
+    if (!playAlongTarget) {
+      return;
+    }
+    onPlayAlongChange(playAlongTarget.id);
+    input.setListening(true);
+    if (input.status !== "on") {
+      void input.connect();
+    }
+  };
+
   return (
     <section aria-label="Guitar input" className="border-b border-black/40 px-3 py-2.5 text-zinc-100">
       <div className="flex items-center justify-between gap-2">
@@ -27,13 +71,37 @@ export function GuitarInputPanel({ input, track }: { input: GuitarInput; track: 
         {input.status === "on" && (
           <button
             type="button"
-            onClick={input.disconnect}
+            onClick={() => {
+              onPlayAlongChange(null);
+              input.disconnect();
+            }}
             className="rounded px-1.5 py-0.5 text-[10px] font-semibold text-zinc-400 hover:bg-white/10 hover:text-white"
           >
             Disconnect
           </button>
         )}
       </div>
+
+      {playAlongTarget && (
+        <button
+          type="button"
+          aria-pressed={playingAlong}
+          onClick={togglePlayAlong}
+          disabled={!input.ready || input.status === "connecting"}
+          title="Silence this track in the song, and play it yourself through the guitar input"
+          className={cn(
+            "mt-2 flex h-8 w-full min-w-0 items-center justify-center gap-2 rounded border px-2 text-xs font-bold transition disabled:opacity-50",
+            playingAlong
+              ? "border-[#e9a32f] bg-[#e9a32f] text-[#1f2328]"
+              : "border-white/15 bg-white/10 text-white hover:bg-white/15",
+          )}
+        >
+          <Mic2 aria-hidden="true" className="h-4 w-4 shrink-0" />
+          <span className="truncate">
+            {playingAlong ? `Playing ${playAlongTarget.name} myself` : `Play ${playAlongTarget.name} myself`}
+          </span>
+        </button>
+      )}
 
       {input.status !== "on" ? (
         <div className="mt-2 space-y-2">
@@ -76,7 +144,7 @@ export function GuitarInputPanel({ input, track }: { input: GuitarInput; track: 
 
           <ChannelMeters input={input} />
 
-          <div className="flex items-center gap-2">
+          <div className="grid grid-cols-[64px_minmax(0,1fr)_44px] items-center gap-2">
             <button
               type="button"
               aria-pressed={input.listening}
@@ -100,10 +168,29 @@ export function GuitarInputPanel({ input, track }: { input: GuitarInput; track: 
               step={1}
               value={input.monitorGainDb}
               onChange={(event) => input.setMonitorGainDb(Number(event.target.value))}
-              className="reader-range h-4 min-w-0 flex-1"
+              className="reader-range h-4 min-w-0"
             />
-            <span className="w-11 shrink-0 text-right text-[10px] font-semibold tabular-nums text-zinc-300">
+            <span className="text-right text-[10px] font-semibold tabular-nums text-zinc-300">
               {formatDb(input.monitorGainDb)}
+            </span>
+
+            <span className="flex items-center gap-1.5 px-2 text-[10px] font-bold text-zinc-300">
+              <Music2 aria-hidden="true" className="h-3.5 w-3.5" />
+              Song
+            </span>
+            <input
+              aria-label="Song volume"
+              aria-valuetext={formatDb(songLevelDb)}
+              type="range"
+              min={SONG_LEVEL_DB.min}
+              max={SONG_LEVEL_DB.max}
+              step={1}
+              value={songLevelDb}
+              onChange={(event) => onSongLevelChange(Number(event.target.value))}
+              className="reader-range h-4 min-w-0"
+            />
+            <span className="text-right text-[10px] font-semibold tabular-nums text-zinc-300">
+              {formatDb(songLevelDb)}
             </span>
           </div>
 
@@ -121,7 +208,14 @@ export function GuitarInputPanel({ input, track }: { input: GuitarInput; track: 
             <Gauge aria-hidden="true" className="h-3.5 w-3.5" />
             Tuner
           </button>
-          {tunerOpen && <GuitarTuner readSignal={input.readSignal} track={track} />}
+          {tunerOpen && (
+            <GuitarTuner
+              readSignal={input.readSignal}
+              track={track}
+              presetId={tunerPresetId}
+              onPresetChange={onTunerPresetChange}
+            />
+          )}
 
           <div className="space-y-1 text-[10px] text-zinc-400" data-testid="guitar-latency">
             {input.latency && (

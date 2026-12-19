@@ -1,5 +1,6 @@
 import type { DrumPiece, FrettedNoteEvent, NoteEvent, Track } from "../../types/song";
 import { frettedNoteToFrequency, noteToMidi } from "../../utils/guitar";
+import { songBusFor } from "./songLevel";
 
 let audioContext: AudioContext | null = null;
 let masterBus: DynamicsCompressorNode | null = null;
@@ -35,7 +36,7 @@ function getMasterBus() {
   input.release.setValueAtTime(0.18, context.currentTime);
   output.gain.setValueAtTime(0.78, context.currentTime);
   input.connect(output);
-  output.connect(context.destination);
+  output.connect(songBusFor(context, context.destination));
   masterBus = input;
   return masterBus;
 }

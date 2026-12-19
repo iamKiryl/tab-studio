@@ -5,7 +5,7 @@ import { Drum, Guitar, Music2, Piano, SlidersHorizontal, type LucideIcon } from 
 import type { InstrumentType, Song, Track, TrackMix } from "../../types/song";
 import { cn } from "../../utils/classNames";
 import { getStringCount, isFrettedTrack } from "../../utils/guitar";
-import { isTrackAudible } from "../../features/song-reader/songSelectors";
+import { isTrackAudible, withPlayAlong } from "../../features/song-reader/songSelectors";
 
 interface TrackListProps {
   song: Song;
@@ -13,6 +13,8 @@ interface TrackListProps {
   audioBackend: AudioBackend;
   selectedTrackId: string;
   trackMix: TrackMix;
+  /** The track the player plays themself: silent in the song. */
+  playAlongTrackId?: string | null;
   onSelectTrack: (trackId: string) => void;
   onToggleMute: (trackId: string) => void;
   onToggleSolo: (trackId: string) => void;
@@ -25,11 +27,13 @@ export const TrackList = memo(function TrackList({
   audioBackend,
   selectedTrackId,
   trackMix,
+  playAlongTrackId = null,
   onSelectTrack,
   onToggleMute,
   onToggleSolo,
   onVolumeChange,
 }: TrackListProps) {
+  const heardMix = withPlayAlong(trackMix, playAlongTrackId);
   const trackNameCounts = song.tracks.reduce((counts, track) => {
     const name = track.name.trim().toLowerCase();
     counts.set(name, (counts.get(name) ?? 0) + 1);
@@ -74,7 +78,8 @@ export const TrackList = memo(function TrackList({
               muted={trackMix[track.id]?.muted ?? track.muted}
               solo={trackMix[track.id]?.solo ?? track.solo}
               volume={trackMix[track.id]?.volume ?? track.volume ?? 0.9}
-              audible={isTrackAudible(track, trackMix)}
+              audible={isTrackAudible(track, heardMix)}
+              playedByYou={track.id === playAlongTrackId}
               onSelect={() => onSelectTrack(track.id)}
               onToggleMute={() => onToggleMute(track.id)}
               onToggleSolo={() => onToggleSolo(track.id)}
@@ -95,6 +100,7 @@ interface TrackRowProps {
   solo: boolean;
   volume: number;
   audible: boolean;
+  playedByYou: boolean;
   onSelect: () => void;
   onToggleMute: () => void;
   onToggleSolo: () => void;
@@ -109,6 +115,7 @@ function TrackRow({
   solo,
   volume,
   audible,
+  playedByYou,
   onSelect,
   onToggleMute,
   onToggleSolo,
@@ -141,10 +148,14 @@ function TrackRow({
           </span>
           <span className="min-w-0">
             <span className="block truncate text-xs font-semibold text-zinc-100">{track.name}</span>
-            <span className="block truncate text-[10px] capitalize text-zinc-500">
-              {track.instrument}
-              {isFrettedTrack(track) ? ` · ${getStringCount(track)} strings` : ""}
-            </span>
+            {playedByYou ? (
+              <span className="block truncate text-[10px] font-bold text-[#e9a32f]">You play this part</span>
+            ) : (
+              <span className="block truncate text-[10px] capitalize text-zinc-500">
+                {track.instrument}
+                {isFrettedTrack(track) ? ` · ${getStringCount(track)} strings` : ""}
+              </span>
+            )}
           </span>
         </button>
 

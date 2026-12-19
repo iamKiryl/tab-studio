@@ -38,6 +38,9 @@ interface GuitarTunerProps {
   readSignal: () => { samples: Float32Array; sampleRate: number } | null;
   /** The selected track: its tuning is offered first. */
   track: Track | undefined;
+  /** A preset id, or TRACK_TUNING. */
+  presetId: string;
+  onPresetChange: (presetId: string) => void;
 }
 
 /**
@@ -45,8 +48,7 @@ interface GuitarTunerProps {
  * found automatically, or chosen — needed when retuning far, where the nearest string of the
  * new tuning is not the one being tuned. Says which way to turn the peg.
  */
-export function GuitarTuner({ readSignal, track }: GuitarTunerProps) {
-  const [presetId, setPresetId] = useState(TRACK_TUNING);
+export function GuitarTuner({ readSignal, track, presetId, onPresetChange }: GuitarTunerProps) {
   const [chosenString, setChosenString] = useState<number | null>(null);
   const [latest, setLatest] = useState<Reading | null>(null);
   const history = useRef<number[]>([]);
@@ -116,7 +118,7 @@ export function GuitarTuner({ readSignal, track }: GuitarTunerProps) {
         aria-label="Tuning"
         value={presetId}
         onChange={(event) => {
-          setPresetId(event.target.value);
+          onPresetChange(event.target.value);
           setChosenString(null);
         }}
         className="h-7 w-full rounded border border-white/15 bg-white/10 px-1.5 text-[11px] font-semibold text-zinc-100"

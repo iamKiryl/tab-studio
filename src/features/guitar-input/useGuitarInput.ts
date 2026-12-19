@@ -133,15 +133,33 @@ function teardown(graph: InputGraph) {
  * (the synthesizer's), so live sound and the song share one clock; when the context changes
  * (a new song), the same stream is connected again.
  */
-export function useGuitarInput(context: AudioContext | null) {
+/** What is kept between visits; the device is asked for again on the next connect. */
+export interface GuitarInputSettings {
+  deviceId: string | null;
+  channel: number;
+  monitorGainDb: number;
+}
+
+export const DEFAULT_GUITAR_INPUT_SETTINGS: GuitarInputSettings = {
+  deviceId: null,
+  channel: 0,
+  monitorGainDb: GUITAR_GAIN_DB.default,
+};
+
+/** A saved device that is gone (unplugged, or a new id after a browser reset). */
+function isMissingDevice(caught: unknown) {
+  return caught instanceof DOMException && (caught.name === "OverconstrainedError" || caught.name === "NotFoundError");
+}
+
+export function useGuitarInput(context: AudioContext | null, saved: GuitarInputSettings = DEFAULT_GUITAR_INPUT_SETTINGS) {
   const [status, setStatus] = useState<GuitarInputStatus>("off");
   const [error, setError] = useState<string | null>(null);
   const [devices, setDevices] = useState<InputDevice[]>([]);
-  const [deviceId, setDeviceId] = useState<string | null>(null);
+  const [deviceId, setDeviceId] = useState<string | null>(saved.deviceId);
   const [channelCount, setChannelCount] = useState(0);
-  const [channel, setChannel] = useState(0);
+  const [channel, setChannel] = useState(saved.channel);
   const [listening, setListening] = useState(false);
-  const [monitorGainDb, setMonitorGainDb] = useState<number>(GUITAR_GAIN_DB.default);
+  const [monitorGainDb, setMonitorGainDb] = useState<number>(saved.monitorGainDb);
   const [latency, setLatency] = useState<LatencyReport | null>(null);
   const [measuredMs, setMeasuredMs] = useState<number | null>(null);
   const [measuring, setMeasuring] = useState(false);
@@ -168,7 +186,16 @@ export function useGuitarInput(context: AudioContext | null) {
       setStatus("connecting");
       setError(null);
       try {
-        let stream = await navigator.mediaDevices.getUserMedia(inputConstraints(wantedDevice));
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia(inputConstraints(wantedDevice));
+        } catch (caught) {
+          if (!wantedDevice || !isMissingDevice(caught)) {
+            throw caught;
+          }
+          wantedDevice = null;
+          stream = await navigator.mediaDevices.getUserMedia(inputConstraints(null));
+        }
         // Labels are known once access is granted: switch to an interface if one is connected.
         const inputs = await refreshDevices();
         const current = stream.getAudioTracks()[0]?.getSettings().deviceId ?? null;

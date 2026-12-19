@@ -34,3 +34,15 @@ export function isTrackAudible(track: Track, trackMix: TrackMix) {
 export function getTrackVolume(track: Track, trackMix: TrackMix) {
   return trackMix[track.id]?.volume ?? track.volume ?? 0.9;
 }
+
+/**
+ * The mix with the track the player plays themself silenced. Its solo is taken off as well:
+ * playing a soloed part yourself means hearing the rest of the band.
+ */
+export function withPlayAlong(trackMix: TrackMix, trackId: string | null): TrackMix {
+  if (!trackId) {
+    return trackMix;
+  }
+  const state = trackMix[trackId] ?? { muted: false, solo: false, volume: 0.9 };
+  return { ...trackMix, [trackId]: { ...state, muted: true, solo: false } };
+}

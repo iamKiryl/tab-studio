@@ -88,6 +88,18 @@ export function openAudioContexts() {
   ).length;
 }
 
+/**
+ * Contexts the app left open without asking to close them. Playwright's WebKit sometimes keeps
+ * a context "running" long after close() was called on it (seen with a microphone open), so a
+ * test of the app's own clean-up counts these, not the state alone.
+ */
+export function unclosedAudioContexts() {
+  return (window as unknown as { __audioContexts: AudioContext[] }).__audioContexts.filter(
+    (context) =>
+      context.state !== "closed" && !(context as unknown as { __closeCalls?: number }).__closeCalls,
+  ).length;
+}
+
 /** Where each open audio context was created: for a failure message. */
 export function openAudioContextOrigins() {
   return (window as unknown as { __audioContexts: AudioContext[] }).__audioContexts

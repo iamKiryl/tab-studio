@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { openAudioContextOrigins, openAudioContexts, outputPeak, tapAudioOutput } from "./audioTap";
+import { openAudioContextOrigins, outputPeak, tapAudioOutput, unclosedAudioContexts } from "./audioTap";
 
 // Runs in WebKit (see playwright.config.ts): its mock input device stands in for the guitar.
 test.use({ permissions: ["microphone"] });
@@ -85,8 +85,8 @@ test("the guitar input opens the raw signal, shows its level and plays it only w
   await expect(panel.getByTestId("guitar-latency")).toContainText("Reported round trip");
 
   // The input joined the synthesizer's context instead of opening another.
-  // Closing a context is asynchronous: the one a discarded session opened may take a moment.
-  await expect.poll(() => page.evaluate(openAudioContexts), { timeout: 3_000 }).toBe(1).catch(async (error) => {
+  // The one a discarded session opened must have been closed.
+  await expect.poll(() => page.evaluate(unclosedAudioContexts), { timeout: 3_000 }).toBe(1).catch(async (error) => {
     throw new Error(`${error.message}\n${await page.evaluate(openAudioContextOrigins)}`);
   });
 });

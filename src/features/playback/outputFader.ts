@@ -1,3 +1,5 @@
+import { songBusFor } from "./songLevel";
+
 /** How long the output takes to fade out before a stop or a jump, and back in after a jump. */
 export const OUTPUT_FADE_SECONDS = 0.012;
 
@@ -71,7 +73,7 @@ export function installOutputFader(output: FadeableOutput, timers: Timers = brow
   const speakers = context.destination;
   speakersByContext.set(context, speakers);
   const fader = context.createGain();
-  fader.connect(speakers);
+  fader.connect(songBusFor(context, speakers));
   // The output connects its node to context.destination when it plays.
   Object.defineProperty(context, "destination", { configurable: true, get: () => fader });
 

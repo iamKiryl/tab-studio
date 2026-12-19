@@ -24,6 +24,13 @@ class FakeParam {
 function setup() {
   const speakers = { name: "speakers" };
   const gain = new FakeParam();
+  const songBus = {
+    gain: new FakeParam(),
+    connectedTo: null as unknown,
+    connect(node: unknown) {
+      this.connectedTo = node;
+    },
+  };
   const fader = {
     gain,
     connectedTo: null as unknown,
@@ -35,7 +42,11 @@ function setup() {
   const context = {
     currentTime: 10,
     destination: speakers,
-    createGain: () => fader,
+    // The fader is made first, then the song bus.
+    createGain: (() => {
+      const made = [fader, songBus];
+      return () => made.shift();
+    })(),
   };
   const calls: string[] = [];
   const added: Float32Array[] = [];
@@ -64,7 +75,7 @@ function setup() {
   const runTimers = () => {
     timers.splice(0).filter((timer) => !timer.cleared).forEach((timer) => timer.callback());
   };
-  return { added, calls, context, fader, gain, output, runTimers, speakers, timers };
+  return { added, calls, context, fader, gain, output, runTimers, songBus, speakers, timers };
 }
 
 const loud = () => new Float32Array([0, 0.4, -0.3]);
@@ -72,8 +83,9 @@ const silent = () => new Float32Array(3);
 
 describe("installOutputFader", () => {
   it("routes the output through a gain to the speakers", () => {
-    const { context, fader, speakers } = setup();
-    expect(fader.connectedTo).toBe(speakers);
+    const { context, fader, songBus, speakers } = setup();
+    expect(fader.connectedTo).toBe(songBus);
+    expect(songBus.connectedTo).toBe(speakers);
     expect(context.destination).toBe(fader);
   });
 

@@ -23,6 +23,8 @@ export function meterFill(db: number) {
  * so the default boosts it; the limiter after it keeps the boost from clipping.
  */
 export const GUITAR_GAIN_DB = { min: -24, max: 24, default: 12 } as const;
+/** The song against the guitar while it is connected: quieter by default, so you hear yourself. */
+export const SONG_LEVEL_DB = { min: -30, max: 0, default: -6 } as const;
 
 export function dbToGain(db: number) {
   return 10 ** (db / 20);

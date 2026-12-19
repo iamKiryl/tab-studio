@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { DrumMonitor } from "../components/drums/DrumMonitor";
 import { GuitarInputPanel } from "../components/guitar/GuitarInputPanel";
+import { tunerTuning } from "../features/guitar-input/tunerTarget";
 import { useGuitarInput } from "../features/guitar-input/useGuitarInput";
 import { AppLayout } from "../components/layout/AppLayout";
 import { PlayerControls } from "../components/player/PlayerControls";
@@ -135,7 +136,7 @@ export function App() {
       }
       sidebar={
         <>
-          <GuitarInputPanel input={guitarInput} />
+          <GuitarInputPanel input={guitarInput} tuning={tunerTuning(selectedTrack)} />
           <TrackList
             song={song}
             sourceName={sourceName}

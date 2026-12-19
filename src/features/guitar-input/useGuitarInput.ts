@@ -71,6 +71,8 @@ interface InputGraph {
   selected: GainNode;
   monitor: GainNode;
   limiter: DynamicsCompressorNode;
+  /** The selected channel, for the tuner: long enough for two periods of a low B. */
+  pitchAnalyser: AnalyserNode;
   /** The channel feeding `selected`, or null before the first routing. */
   routedChannel: number | null;
 }
@@ -96,10 +98,12 @@ function buildGraph(context: AudioContext, stream: MediaStream, channelCount: nu
     attack: 0.002,
     release: 0.12,
   });
+  const pitchAnalyser = new AnalyserNode(context, { fftSize: 4096 });
+  selected.connect(pitchAnalyser);
   selected.connect(monitor);
   monitor.connect(limiter);
   limiter.connect(speakersOf(context));
-  return { context, source, splitter, analysers, selected, monitor, limiter, routedChannel: null };
+  return { context, source, splitter, analysers, selected, monitor, limiter, pitchAnalyser, routedChannel: null };
 }
 
 function routeChannel(graph: InputGraph, channel: number) {
@@ -253,6 +257,17 @@ export function useGuitarInput(context: AudioContext | null) {
 
   useEffect(() => stopStream, [stopStream]);
 
+  /** The latest samples of the selected channel and their rate, for the tuner. */
+  const readSignal = useCallback(() => {
+    const graph = graphRef.current;
+    if (!graph) {
+      return null;
+    }
+    const samples = new Float32Array(graph.pitchAnalyser.fftSize);
+    graph.pitchAnalyser.getFloatTimeDomainData(samples);
+    return { samples, sampleRate: graph.context.sampleRate };
+  }, []);
+
   /** Peak level of each input channel right now, in dBFS (read by the meters, not stored). */
   const readLevels = useCallback(() => {
     const graph = graphRef.current;
@@ -333,6 +348,7 @@ export function useGuitarInput(context: AudioContext | null) {
     listening,
     monitorGainDb,
     readLevels,
+    readSignal,
     latency,
     measuredMs,
     measuring,

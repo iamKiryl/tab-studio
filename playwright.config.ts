@@ -37,7 +37,7 @@ export default defineConfig({
       // Safari's engine (npx playwright install webkit): Web Audio differs from Chrome there.
       name: "webkit",
       use: { browserName: "webkit" },
-      testMatch: ["**/sound.e2e.ts", "**/guitarInput.e2e.ts"],
+      testMatch: ["**/sound.e2e.ts", "**/guitarInput.e2e.ts", "**/tuner.e2e.ts"],
     },
   ],
   webServer: {

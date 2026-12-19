@@ -1,6 +1,8 @@
-import { Cable, Headphones, Plug, Timer } from "lucide-react";
+import { Cable, Gauge, Headphones, Plug, Timer } from "lucide-react";
 import { useEffect, useState } from "react";
+import type { TunerTuning } from "../../features/guitar-input/tunerTarget";
 import type { useGuitarInput } from "../../features/guitar-input/useGuitarInput";
+import { GuitarTuner } from "./GuitarTuner";
 import {
   formatDb,
   GUITAR_GAIN_DB,
@@ -13,7 +15,8 @@ import { cn } from "../../utils/classNames";
 type GuitarInput = ReturnType<typeof useGuitarInput>;
 
 /** Connects an instrument through an audio interface: device, channel, level, listening, latency. */
-export function GuitarInputPanel({ input }: { input: GuitarInput }) {
+export function GuitarInputPanel({ input, tuning }: { input: GuitarInput; tuning: TunerTuning }) {
+  const [tunerOpen, setTunerOpen] = useState(false);
   return (
     <section aria-label="Guitar input" className="border-b border-black/40 px-3 py-2.5 text-zinc-100">
       <div className="flex items-center justify-between gap-2">
@@ -103,6 +106,22 @@ export function GuitarInputPanel({ input }: { input: GuitarInput }) {
               {formatDb(input.monitorGainDb)}
             </span>
           </div>
+
+          <button
+            type="button"
+            aria-pressed={tunerOpen}
+            onClick={() => setTunerOpen(!tunerOpen)}
+            className={cn(
+              "flex h-7 items-center gap-1.5 rounded border px-2 text-[10px] font-bold",
+              tunerOpen
+                ? "border-[#e9a32f] bg-[#e9a32f] text-[#1f2328]"
+                : "border-white/15 bg-white/5 text-zinc-300 hover:bg-white/10",
+            )}
+          >
+            <Gauge aria-hidden="true" className="h-3.5 w-3.5" />
+            Tuner
+          </button>
+          {tunerOpen && <GuitarTuner readSignal={input.readSignal} tuning={tuning} />}
 
           <div className="space-y-1 text-[10px] text-zinc-400" data-testid="guitar-latency">
             {input.latency && (

@@ -101,6 +101,8 @@ function convertTrack(alphaTrack: model.Track, trackIndex: number): Track {
     tuning,
     color: `rgb(${alphaTrack.color.r}, ${alphaTrack.color.g}, ${alphaTrack.color.b})`,
     volume: Math.max(0, Math.min(1, alphaTrack.playbackInfo.volume / 16)),
+    // Balance runs 0–16 with 8 in the middle.
+    pan: Math.max(-1, Math.min(1, (alphaTrack.playbackInfo.balance - 8) / 8)),
     muted: alphaTrack.playbackInfo.isMute,
     solo: alphaTrack.playbackInfo.isSolo,
     measures,

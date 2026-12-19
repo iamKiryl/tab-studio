@@ -5,7 +5,18 @@ import { Drum, Guitar, Music2, Piano, SlidersHorizontal, type LucideIcon } from 
 import type { InstrumentType, Song, Track, TrackMix } from "../../types/song";
 import { cn } from "../../utils/classNames";
 import { getStringCount, isFrettedTrack } from "../../utils/guitar";
-import { isTrackAudible, withPlayAlong } from "../../features/song-reader/songSelectors";
+import { getTrackPan, isTrackAudible, withPlayAlong } from "../../features/song-reader/songSelectors";
+import {
+  MASTER_DB,
+  MASTER_ROOM,
+  TRACK_DB,
+  formatLevelDb,
+  formatPan,
+  panFromSlider,
+  panToSlider,
+  trackDbFromGain,
+  trackGainFromDb,
+} from "../../features/playback/mixLevels";
 
 interface TrackListProps {
   song: Song;
@@ -19,6 +30,13 @@ interface TrackListProps {
   onToggleMute: (trackId: string) => void;
   onToggleSolo: (trackId: string) => void;
   onVolumeChange: (trackId: string, volume: number) => void;
+  onPanChange: (trackId: string, pan: number) => void;
+  /** The song's master volume, in dB. */
+  masterDb: number;
+  /** The song's room, in percent. */
+  roomPercent: number;
+  onMasterDbChange: (db: number) => void;
+  onRoomChange: (percent: number) => void;
 }
 
 export const TrackList = memo(function TrackList({
@@ -32,6 +50,11 @@ export const TrackList = memo(function TrackList({
   onToggleMute,
   onToggleSolo,
   onVolumeChange,
+  onPanChange,
+  masterDb,
+  roomPercent,
+  onMasterDbChange,
+  onRoomChange,
 }: TrackListProps) {
   const heardMix = withPlayAlong(trackMix, playAlongTrackId);
   const trackNameCounts = song.tracks.reduce((counts, track) => {
@@ -57,6 +80,39 @@ export const TrackList = memo(function TrackList({
         <span className="rounded bg-black/20 px-2 py-0.5 text-[10px] font-bold text-zinc-400">{song.tracks.length}</span>
       </div>
 
+      <div className="grid gap-1.5 border-b border-black/40 bg-black/10 px-3 py-2" role="group" aria-label="Master">
+        <label className="grid grid-cols-[42px_minmax(0,1fr)_48px] items-center gap-1.5">
+          <span className="text-[9px] font-bold uppercase text-zinc-400">Master</span>
+          <input
+            aria-label="Master volume"
+            type="range"
+            min={MASTER_DB.min}
+            max={MASTER_DB.max}
+            step={MASTER_DB.step}
+            value={masterDb}
+            onChange={(event) => onMasterDbChange(Number(event.target.value))}
+            onDoubleClick={() => onMasterDbChange(MASTER_DB.default)}
+            className="mixer-range h-4 min-w-0 w-full"
+          />
+          <span className="text-right text-[9px] font-semibold tabular-nums text-zinc-400">{formatLevelDb(masterDb)}</span>
+        </label>
+        <label className="grid grid-cols-[42px_minmax(0,1fr)_48px] items-center gap-1.5">
+          <span className="text-[9px] font-bold uppercase text-zinc-400">Room</span>
+          <input
+            aria-label="Room"
+            type="range"
+            min={MASTER_ROOM.min}
+            max={MASTER_ROOM.max}
+            step={1}
+            value={roomPercent}
+            onChange={(event) => onRoomChange(Number(event.target.value))}
+            onDoubleClick={() => onRoomChange(MASTER_ROOM.default)}
+            className="mixer-range h-4 min-w-0 w-full"
+          />
+          <span className="text-right text-[9px] font-semibold tabular-nums text-zinc-400">{roomPercent}%</span>
+        </label>
+      </div>
+
       <div
         className="flex min-w-0 snap-x overflow-x-auto overscroll-x-contain lg:grid lg:grid-cols-1 lg:overflow-visible"
         aria-label="Tracks"
@@ -77,13 +133,15 @@ export const TrackList = memo(function TrackList({
               selected={track.id === selectedTrackId}
               muted={trackMix[track.id]?.muted ?? track.muted}
               solo={trackMix[track.id]?.solo ?? track.solo}
-              volume={trackMix[track.id]?.volume ?? track.volume ?? 0.9}
+              volume={trackMix[track.id]?.volume ?? 1}
+              pan={getTrackPan(track, trackMix)}
               audible={isTrackAudible(track, heardMix)}
               playedByYou={track.id === playAlongTrackId}
               onSelect={() => onSelectTrack(track.id)}
               onToggleMute={() => onToggleMute(track.id)}
               onToggleSolo={() => onToggleSolo(track.id)}
               onVolumeChange={(volume) => onVolumeChange(track.id, volume)}
+              onPanChange={(pan) => onPanChange(track.id, pan)}
             />
           );
         })}
@@ -98,13 +156,16 @@ interface TrackRowProps {
   selected: boolean;
   muted: boolean;
   solo: boolean;
+  /** Gain on top of the file's volume. */
   volume: number;
+  pan: number;
   audible: boolean;
   playedByYou: boolean;
   onSelect: () => void;
   onToggleMute: () => void;
   onToggleSolo: () => void;
   onVolumeChange: (volume: number) => void;
+  onPanChange: (pan: number) => void;
 }
 
 function TrackRow({
@@ -114,14 +175,17 @@ function TrackRow({
   muted,
   solo,
   volume,
+  pan,
   audible,
   playedByYou,
   onSelect,
   onToggleMute,
   onToggleSolo,
   onVolumeChange,
+  onPanChange,
 }: TrackRowProps) {
   const InstrumentIcon = INSTRUMENT_ICONS[track.instrument];
+  const volumeDb = trackDbFromGain(volume);
 
   return (
     <div
@@ -167,21 +231,41 @@ function TrackRow({
         </MixerButton>
       </div>
 
-      <label className="mt-2 grid grid-cols-[22px_minmax(0,1fr)_34px] items-center gap-1.5 px-1">
+      <label className="mt-2 grid grid-cols-[22px_minmax(0,1fr)_44px] items-center gap-1.5 px-1">
         <span className="text-[9px] font-bold uppercase text-zinc-500">Vol</span>
         <input
           aria-label={`${accessibleName} volume`}
+          aria-valuetext={formatLevelDb(volumeDb, TRACK_DB.min)}
+          title="Double-click: 0 dB"
           type="range"
-          min={0}
-          max={1}
-          step={0.01}
-          value={volume}
-          onChange={(event) => onVolumeChange(Number(event.target.value))}
+          min={TRACK_DB.min}
+          max={TRACK_DB.max}
+          step={TRACK_DB.step}
+          value={volumeDb}
+          onChange={(event) => onVolumeChange(trackGainFromDb(Number(event.target.value)))}
+          onDoubleClick={() => onVolumeChange(trackGainFromDb(TRACK_DB.default))}
           className="mixer-range h-4 min-w-0 w-full"
         />
         <span className="text-right text-[9px] font-semibold tabular-nums text-zinc-500">
-          {Math.round(volume * 100)}
+          {formatLevelDb(volumeDb, TRACK_DB.min)}
         </span>
+      </label>
+      <label className="mt-1 grid grid-cols-[22px_minmax(0,1fr)_44px] items-center gap-1.5 px-1">
+        <span className="text-[9px] font-bold uppercase text-zinc-500">Pan</span>
+        <input
+          aria-label={`${accessibleName} pan`}
+          aria-valuetext={formatPan(pan)}
+          title="Double-click: centre"
+          type="range"
+          min={-100}
+          max={100}
+          step={5}
+          value={panToSlider(pan)}
+          onChange={(event) => onPanChange(panFromSlider(Number(event.target.value)))}
+          onDoubleClick={() => onPanChange(0)}
+          className="mixer-range h-4 min-w-0 w-full"
+        />
+        <span className="text-right text-[9px] font-semibold tabular-nums text-zinc-500">{formatPan(pan)}</span>
       </label>
     </div>
   );

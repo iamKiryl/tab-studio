@@ -19,6 +19,8 @@ import {
 import { songToAlphaTex } from "./songToAlphaTex";
 import { songTotalBeats } from "../../utils/musicTime";
 import { installOutputFader } from "./outputFader";
+import { getTrackMixState } from "../song-reader/songSelectors";
+import { applyPanOverrides, panOverrides, panOverridesKey } from "./midiPan";
 
 interface AudioLoopRange {
   startBeat: number;
@@ -55,6 +57,8 @@ interface AlphaSynthSession {
   player: synth.IAlphaSynth;
   score: model.Score;
   worker: Worker;
+  /** The mixer pans in the MIDI the synth has loaded. */
+  loadedPanKey: string;
 }
 
 type AlphaTabModule = typeof import("@coderline/alphatab");
@@ -62,6 +66,8 @@ type AlphaTabModule = typeof import("@coderline/alphatab");
 const SYNTH_BUFFER_TIME_MS = 320;
 /** Metronome and count-in click volume (alphaSynth range 0–3). */
 const CLICK_VOLUME = 1;
+/** Pan changes are applied this long after the pan slider stops, since each loads the MIDI. */
+const PAN_RELOAD_DELAY_MS = 250;
 /** After a seek, reports from before it are ignored until the synth confirms or this passes. */
 const SEEK_SETTLE_SECONDS = 0.5;
 const assetRoot = `${import.meta.env.BASE_URL}alphatab/`;
@@ -167,7 +173,7 @@ async function createSession(source: ScoreSource) {
     const player = new runtime.AlphaSynthWebWorkerApi(output, settings, worker);
     // The player has opened the output; fade it on stop, seek and loop jumps.
     installOutputFader(output);
-    return { generatedMidi, output, outputMode, player, score, worker };
+    return { generatedMidi, output, outputMode, player, score, worker, loadedPanKey: "" };
   };
 
   let session: AlphaSynthSession;
@@ -247,11 +253,7 @@ function applyTrackMix(session: AlphaSynthSession, song: Song, trackMix: TrackMi
       return;
     }
 
-    const state = trackMix[track.id] ?? {
-      muted: track.muted,
-      solo: track.solo,
-      volume: track.volume ?? 0.9,
-    };
+    const state = getTrackMixState(track, trackMix);
     const channels = new Set([
       alphaTrack.playbackInfo.primaryChannel,
       alphaTrack.playbackInfo.secondaryChannel,
@@ -263,6 +265,31 @@ function applyTrackMix(session: AlphaSynthSession, song: Song, trackMix: TrackMi
       session.player.setChannelVolume(channel, state.volume);
     });
   });
+}
+
+/** The mixer's pans for the session's channels. */
+function mixerPans(session: AlphaSynthSession, song: Song, trackMix: TrackMix) {
+  return panOverrides(
+    session.score.tracks.flatMap((alphaTrack, trackIndex) => {
+      const track = song.tracks[trackIndex];
+      if (!track) {
+        return [];
+      }
+      return [
+        {
+          channels: [alphaTrack.playbackInfo.primaryChannel, alphaTrack.playbackInfo.secondaryChannel],
+          pan: trackMix[track.id]?.pan,
+        },
+      ];
+    }),
+  );
+}
+
+/** Writes the mixer's pans into the session's MIDI; returns their key. */
+function writeMixerPans(session: AlphaSynthSession, song: Song, trackMix: TrackMix) {
+  const overrides = mixerPans(session, song, trackMix);
+  applyPanOverrides(session.generatedMidi.file.tracks, overrides);
+  return panOverridesKey(overrides);
 }
 
 function applyLoopRange(
@@ -316,6 +343,11 @@ export function useAlphaSynthAudio(
   } | null>(null);
   const countInEnabledRef = useRef(countInEnabled);
   const speedRef = useRef(speed);
+  // Read when the MIDI is loaded again for a pan change, to set the synth up as it was.
+  const latestRef = useRef({ song, trackMix, isPlaying, metronomeEnabled, loopRange });
+  // While the MIDI is loaded again mid-song: the tick it resumes at. Positions the synth
+  // reports before it gets there (the start, after loading) are not shown.
+  const resumeTickRef = useRef<number | null>(null);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   // The output the session plays through, and its audio context (the guitar input joins it).
@@ -328,7 +360,8 @@ export function useAlphaSynthAudio(
   useEffect(() => {
     countInEnabledRef.current = countInEnabled;
     speedRef.current = speed;
-  }, [countInEnabled, speed]);
+    latestRef.current = { song, trackMix, isPlaying, metronomeEnabled, loopRange };
+  }, [countInEnabled, isPlaying, loopRange, metronomeEnabled, song, speed, trackMix]);
 
   useEffect(() => {
     let disposed = false;
@@ -376,6 +409,8 @@ export function useAlphaSynthAudio(
           session.player.midiLoadFailed.on(handleFailure),
         ];
 
+        const { song: latestSong, trackMix: latestMix } = latestRef.current;
+        session.loadedPanKey = writeMixerPans(session, latestSong, latestMix);
         session.player.loadMidiFile(session.generatedMidi.file);
         session.player.applyTranspositionPitches(
           session.generatedMidi.transpositionPitches,
@@ -406,6 +441,40 @@ export function useAlphaSynthAudio(
     if (ready && session) {
       applyTrackMix(session, song, trackMix);
     }
+  }, [ready, song, trackMix]);
+
+  // A pan change loads the MIDI again with the new pans, then sets the synth up as it was and,
+  // if the song is playing, carries on from the same place.
+  useEffect(() => {
+    const session = sessionRef.current;
+    if (!ready || !session) {
+      return;
+    }
+    const wanted = panOverridesKey(mixerPans(session, song, trackMix));
+    if (wanted === session.loadedPanKey) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      if (sessionRef.current !== session) {
+        return;
+      }
+      const latest = latestRef.current;
+      session.loadedPanKey = writeMixerPans(session, latest.song, latest.trackMix);
+      session.player.loadMidiFile(session.generatedMidi.file);
+      session.player.applyTranspositionPitches(session.generatedMidi.transpositionPitches);
+      applyTrackMix(session, latest.song, latest.trackMix);
+      session.player.playbackSpeed = speedRef.current;
+      session.player.metronomeVolume = latest.metronomeEnabled ? CLICK_VOLUME : 0;
+      applyLoopRange(session, latest.song, performanceBeatRef.current, latest.loopRange);
+      if (latest.isPlaying && !countInRef.current) {
+        const tick = performanceBeatToMidiTick(session, performanceBeatRef.current);
+        resumeTickRef.current = tick;
+        session.player.countInVolume = 0;
+        session.player.tickPosition = tick;
+        session.player.play();
+      }
+    }, PAN_RELOAD_DELAY_MS);
+    return () => window.clearTimeout(timer);
   }, [ready, song, trackMix]);
 
   useEffect(() => {
@@ -490,6 +559,13 @@ export function useAlphaSynthAudio(
     const unregisterPosition = session.player.positionChanged.on((args) => {
       if (ended) {
         return;
+      }
+      const resumeTick = resumeTickRef.current;
+      if (resumeTick !== null) {
+        if (Math.abs(args.currentTick - resumeTick) > session.generatedMidi.division) {
+          return;
+        }
+        resumeTickRef.current = null;
       }
       const receivedAt = nowSeconds();
       if (seekRequestedAt !== null) {

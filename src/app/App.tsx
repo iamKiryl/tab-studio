@@ -5,7 +5,8 @@ import { dbToGain, GUITAR_GAIN_DB, SONG_LEVEL_DB } from "../features/guitar-inpu
 import { TRACK_TUNING, TUNING_PRESETS } from "../features/guitar-input/tunerTarget";
 import { useGuitarInput, type GuitarInputSettings } from "../features/guitar-input/useGuitarInput";
 import { useGuitarEffects } from "../features/effects/useGuitarEffects";
-import { setSongLevel } from "../features/playback/songLevel";
+import { setMasterRoom, setMasterVolume, setSongLevel } from "../features/playback/songLevel";
+import { MASTER_DB, MASTER_ROOM } from "../features/playback/mixLevels";
 import { importSongFile } from "../features/song-import/importSongFile";
 import { forgetLastSong, loadLastSong, saveLastSong } from "../features/settings/lastSong";
 import {
@@ -76,6 +77,16 @@ export function App() {
     isNumberIn(SONG_LEVEL_DB.min, SONG_LEVEL_DB.max),
     SONG_LEVEL_DB.default,
   );
+  const [masterDb, setMasterDb] = usePersistentState(
+    "master-volume-db",
+    isNumberIn(MASTER_DB.min, MASTER_DB.max),
+    MASTER_DB.default,
+  );
+  const [roomPercent, setRoomPercent] = usePersistentState(
+    "master-room",
+    isNumberIn(MASTER_ROOM.min, MASTER_ROOM.max),
+    MASTER_ROOM.default,
+  );
   const [tunerPresetId, setTunerPresetId] = usePersistentState("tuner-tuning", isTunerPreset, TRACK_TUNING);
   const [initialSpeed] = useState(() => readSetting("speed", isSpeed, 1));
   const playback = usePlaybackEngine(song, initialSpeed);
@@ -120,6 +131,9 @@ export function App() {
     setSongLevel(guitarOn ? dbToGain(songLevelDb) : 1);
   }, [guitarOn, songLevelDb]);
 
+  useEffect(() => setMasterVolume(dbToGain(masterDb)), [masterDb]);
+  useEffect(() => setMasterRoom(roomPercent / 100), [roomPercent]);
+
   useEffect(() => writeSetting("speed", playback.speed), [playback.speed]);
   useEffect(() => writeSetting("mixes", rememberMix(readSetting("mixes", isSongMixes, {}), song.id, trackMix)), [song.id, trackMix]);
   useEffect(() => {
@@ -146,7 +160,7 @@ export function App() {
         ...current[trackId],
         muted: !current[trackId]?.muted,
         solo: current[trackId]?.solo ?? false,
-        volume: current[trackId]?.volume ?? 0.9,
+        volume: current[trackId]?.volume ?? 1,
       },
     }));
   }, []);
@@ -158,7 +172,7 @@ export function App() {
         ...current[trackId],
         muted: current[trackId]?.muted ?? false,
         solo: !current[trackId]?.solo,
-        volume: current[trackId]?.volume ?? 0.9,
+        volume: current[trackId]?.volume ?? 1,
       },
     }));
   }, []);
@@ -167,10 +181,18 @@ export function App() {
     setTrackMix((current) => ({
       ...current,
       [trackId]: {
+        ...current[trackId],
         muted: current[trackId]?.muted ?? false,
         solo: current[trackId]?.solo ?? false,
         volume,
       },
+    }));
+  }, []);
+
+  const setTrackPan = useCallback((trackId: string, pan: number) => {
+    setTrackMix((current) => ({
+      ...current,
+      [trackId]: { ...(current[trackId] ?? { muted: false, solo: false, volume: 1 }), pan },
     }));
   }, []);
 
@@ -266,6 +288,11 @@ export function App() {
             onToggleMute={toggleMute}
             onToggleSolo={toggleSolo}
             onVolumeChange={setTrackVolume}
+            onPanChange={setTrackPan}
+            masterDb={masterDb}
+            roomPercent={roomPercent}
+            onMasterDbChange={setMasterDb}
+            onRoomChange={setRoomPercent}
           />
         </>
       }

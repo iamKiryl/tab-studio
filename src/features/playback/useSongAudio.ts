@@ -7,7 +7,7 @@ import {
   songTotalBeats,
   tempoAtBeat,
 } from "../../utils/musicTime";
-import { getTrackVolume, isTrackAudible } from "../song-reader/songSelectors";
+import { getTrackPan, getTrackVolume, isTrackAudible } from "../song-reader/songSelectors";
 import {
   getEngineAudioContext,
   playNoteEventWithVolume,
@@ -216,7 +216,9 @@ function useOscillatorSongAudio(
       song.tracks
         .filter((track) => isTrackAudible(track, trackMix))
         .forEach((track) => {
-          const volume = getTrackVolume(track, trackMix);
+          // The mixer's gain on top of the file's own volume, as the synthesizer plays it.
+          const volume = getTrackVolume(track, trackMix) * (track.volume ?? 0.9);
+          const pan = getTrackPan(track, trackMix);
           getEventsStartingBetween(song, track, fromBeat, toBeat).forEach(
             ({ event, absoluteBeat }) => {
               const eventKey = `${track.id}:${event.id}:${absoluteBeat}`;
@@ -230,7 +232,7 @@ function useOscillatorSongAudio(
                   beatSpanToSeconds(song, liveBeat, Math.max(liveBeat, absoluteBeat), speed)
                 : undefined;
               const secondsPerBeat = 60 / tempoAtBeat(song, absoluteBeat) / speed;
-              playNoteEventWithVolume(track, event, secondsPerBeat, volume, startAt);
+              playNoteEventWithVolume(track, event, secondsPerBeat, volume, startAt, pan);
             },
           );
         });

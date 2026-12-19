@@ -94,6 +94,8 @@ export interface Track {
   tuning?: string[];
   color: string;
   volume?: number;
+  /** Pan in the file, −1 (left) to 1 (right). */
+  pan?: number;
   muted: boolean;
   solo: boolean;
   measures: Measure[];
@@ -121,7 +123,10 @@ export interface Song {
 export interface TrackMixState {
   muted: boolean;
   solo: boolean;
+  /** Gain on top of the file's own mix: 1 plays the track as written. */
   volume: number;
+  /** −1 (left) to 1 (right); absent, the track keeps the file's pan. */
+  pan?: number;
 }
 
 export type TrackMix = Record<string, TrackMixState>;

@@ -2,6 +2,8 @@
 // when each sound starts. Also counts the click generator's oscillators.
 export function tapAudioOutput() {
   const analysers: AnalyserNode[] = [];
+  // Left and right of each tapped output, for pan.
+  const stereo: Array<[AnalyserNode, AnalyserNode]> = [];
   const envelope: Array<{ t: number; peak: number }> = [];
   const page = window as unknown as {
     __outputPeak: () => number;
@@ -39,6 +41,13 @@ export function tapAudioOutput() {
       const analyser = this.context.createAnalyser();
       connect.call(this, analyser);
       analysers.push(analyser);
+      const splitter = this.context.createChannelSplitter(2);
+      const left = this.context.createAnalyser();
+      const right = this.context.createAnalyser();
+      connect.call(this, splitter);
+      connect.call(splitter, left, 0);
+      connect.call(splitter, right, 1);
+      stereo.push([left, right]);
       // Peak level per 256 samples, stamped with the audio time those samples play at.
       // Also, each time the sound falls to exact silence, how far the last sample was from it:
       // a fade ends near zero, a cut ends wherever the wave was (a click).
@@ -76,6 +85,20 @@ export function tapAudioOutput() {
     }
     return { samples: Array.from(sum), sampleRate: analysers[0]?.context.sampleRate ?? 48_000 };
   };
+  (window as unknown as { __outputChannelRms: () => [number, number] }).__outputChannelRms = () => {
+    const rms = (side: 0 | 1) => {
+      let sum = 0;
+      let count = 0;
+      for (const pair of stereo) {
+        const samples = new Float32Array(pair[side].fftSize);
+        pair[side].getFloatTimeDomainData(samples);
+        samples.forEach((sample) => (sum += sample * sample));
+        count += samples.length;
+      }
+      return count ? Math.sqrt(sum / count) : 0;
+    };
+    return [rms(0), rms(1)];
+  };
   (window as unknown as { __outputPeak: () => number }).__outputPeak = () => {
     let peak = 0;
     for (const analyser of analysers) {
@@ -93,6 +116,11 @@ export function tapAudioOutput() {
 /** The latest samples reaching the speakers (all tapped outputs added up) and their rate. */
 export function outputSamples() {
   return (window as unknown as { __outputSamples: () => { samples: number[]; sampleRate: number } }).__outputSamples();
+}
+
+/** RMS of the left and right channels reaching the speakers right now. */
+export function outputChannelRms() {
+  return (window as unknown as { __outputChannelRms: () => [number, number] }).__outputChannelRms();
 }
 
 export function outputPeak() {

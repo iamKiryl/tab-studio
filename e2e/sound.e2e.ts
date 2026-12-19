@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { openAudioContexts, tapAudioOutput } from "./audioTap";
+import { tapAudioOutput, unclosedAudioContexts } from "./audioTap";
 import { openScore } from "./helpers";
 
 /** Peak output level every 250 ms over three seconds of playback. */
@@ -178,6 +178,8 @@ async function stopAndMeasureSilenceStep(page: Page) {
 test("pausing the synthesizer fades the sound out instead of cutting it", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator('html[data-audio-backend="soundfont"]')).toHaveCount(1, { timeout: 20_000 });
+  // Without the room: its tail rings on after the pause, and this measures the fade before it.
+  await page.getByRole("slider", { name: "Room" }).fill("0");
   const { before, steps } = await stopAndMeasureSilenceStep(page);
   expect(before, "the demo was sounding when paused").toBeGreaterThan(0.05);
   expect(steps.length, "the output fell silent").toBeGreaterThan(0);
@@ -189,8 +191,9 @@ test("playing through the synthesizer uses one audio context", async ({ page }) 
   await expect(page.locator('html[data-audio-backend="soundfont"]')).toHaveCount(1, { timeout: 20_000 });
   await playAndListen(page);
   // (In development React mounts twice, so a first session may have opened one and closed it.)
-  // Closing a context is asynchronous: the one a discarded session opened may take a moment.
-  await expect.poll(() => page.evaluate(openAudioContexts), { timeout: 3_000 }).toBe(1);
+  // Counted are contexts the app never asked to close: WebKit can report a closed one as
+  // running for seconds, longer since the song bus has a limiter worklet in it.
+  await expect.poll(() => page.evaluate(unclosedAudioContexts), { timeout: 3_000 }).toBe(1);
 });
 
 test("the sound source label shows the bank loading, then the SoundFont", async ({ page }) => {

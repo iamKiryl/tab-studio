@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { TrackMix, TrackMixState } from "../../types/song";
+import { MAX_TRACK_GAIN } from "../playback/mixLevels";
 
 /**
  * Settings kept between visits, in localStorage: one key each, so a damaged value loses only
@@ -72,7 +73,8 @@ function isTrackMixState(value: unknown): value is TrackMixState {
   return (
     typeof state.muted === "boolean" &&
     typeof state.solo === "boolean" &&
-    isNumberIn(0, 1)(state.volume) !== undefined
+    isNumberIn(0, MAX_TRACK_GAIN)(state.volume) !== undefined &&
+    (state.pan === undefined || isNumberIn(-1, 1)(state.pan) !== undefined)
   );
 }
 

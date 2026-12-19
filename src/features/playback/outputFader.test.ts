@@ -1,5 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { OUTPUT_FADE_SECONDS, installOutputFader, type FadeableOutput } from "./outputFader";
+
+/** The song's master bus of the test being set up. */
+const bus = vi.hoisted(() => ({ current: null as null | { connect(node: unknown): void } }));
+vi.mock("./songLevel", () => ({
+  songBusFor: (_context: unknown, speakers: unknown) => {
+    bus.current!.connect(speakers);
+    return bus.current;
+  },
+}));
 
 class FakeParam {
   events: Array<{ type: string; value?: number; time: number }> = [];
@@ -42,12 +51,9 @@ function setup() {
   const context = {
     currentTime: 10,
     destination: speakers,
-    // The fader is made first, then the song bus.
-    createGain: (() => {
-      const made = [fader, songBus];
-      return () => made.shift();
-    })(),
+    createGain: () => fader,
   };
+  bus.current = songBus;
   const calls: string[] = [];
   const added: Float32Array[] = [];
   const output = {

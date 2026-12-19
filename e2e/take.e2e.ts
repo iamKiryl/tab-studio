@@ -214,9 +214,9 @@ test("a take recorded over the song lines up with it, recorded and played back",
     },
     { synced: SYNCED_OUTPUT },
   );
-  // The fake cable is 25 ms; the Clean preset's compressor looks 6 ms ahead.
+  // The fake cable is 25 ms; the Clean preset's effects add (next to) nothing.
   expect(recorded.latency[0]).toBe(25);
-  expect(recorded.latency[1]).toBeGreaterThan(5);
+  expect(recorded.latency[1]).toBeLessThan(1);
   expect(recorded.segments).toBe(1);
   expect(recorded.seconds).toBeGreaterThan(3);
   expect(recorded.peak).toBeGreaterThan(0.05);

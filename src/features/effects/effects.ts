@@ -10,6 +10,7 @@ import {
   stepGate,
 } from "./dsp";
 import { fadeParam } from "../playback/paramFade";
+import { createCompressorNode } from "./compressor";
 
 /**
  * The effects library: each effect is an input node, an output node, parameters, and a bypass
@@ -62,7 +63,7 @@ export const EFFECTS: Record<EffectKind, EffectDefinition> = {
       param("ratio", "Ratio", 1, 20, 0.5, 4, ":1"),
       param("attack", "Attack", 0.5, 100, 0.5, 5, "ms"),
       param("release", "Release", 20, 1000, 10, 150, "ms"),
-      // The browser's compressor already adds make-up gain of its own; this trims it.
+      // The compressor adds make-up gain of its own (as the browser's does); this trims it.
       param("makeup", "Makeup", -24, 12, 0.5, 0, "dB"),
     ],
   },
@@ -278,20 +279,23 @@ async function gateWet(context: BaseAudioContext): Promise<Wet> {
   };
 }
 
-function compressorWet(context: BaseAudioContext): Wet {
-  const compressor = new DynamicsCompressorNode(context, { knee: 6 });
+/** Our own compressor, not the browser's: that one delays the sound by 6 ms (look-ahead). */
+async function compressorWet(context: BaseAudioContext): Promise<Wet> {
+  const compressor = await createCompressorNode(context);
   const makeup = new GainNode(context);
   compressor.connect(makeup);
+  const set = (name: string, value: number) => compressor.parameters.get(name)!.setValueAtTime(value, context.currentTime);
   return {
     input: compressor,
     output: makeup,
     apply(params) {
-      glide(compressor.threshold, params.threshold, context);
-      glide(compressor.ratio, params.ratio, context);
-      glide(compressor.attack, params.attack / 1000, context);
-      glide(compressor.release, params.release / 1000, context);
+      set("threshold", params.threshold);
+      set("ratio", params.ratio);
+      set("attack", params.attack);
+      set("release", params.release);
       glide(makeup.gain, dbToGain(params.makeup), context);
     },
+    dispose: () => compressor.port.close(),
   };
 }
 

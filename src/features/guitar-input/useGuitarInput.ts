@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { speakersOf } from "../playback/outputFader";
+import { SOFT_CLIP } from "../playback/softClip";
+import { createCompressorNode } from "../effects/compressor";
 import {
   dbToGain,
   GUITAR_GAIN_DB,
@@ -72,11 +74,16 @@ interface InputGraph {
   /** The guitar as heard (after the effects, before its volume): what a take records. */
   recordTap: GainNode;
   monitor: GainNode;
-  limiter: DynamicsCompressorNode;
+  /** Our limiter (no look-ahead), once its worklet is loaded; null before. */
+  limiter: AudioWorkletNode | null;
+  /** Past the limiter: bends whatever still gets past full scale. */
+  clipper: WaveShaperNode;
   /** The selected channel, for the tuner: long enough for two periods of a low B. */
   pitchAnalyser: AnalyserNode;
   /** The channel feeding `selected`, or null before the first routing. */
   routedChannel: number | null;
+  /** Taken apart: a limiter loaded after that is not put in. */
+  closed: boolean;
 }
 
 function buildGraph(context: AudioContext, stream: MediaStream, channelCount: number): InputGraph {
@@ -93,21 +100,42 @@ function buildGraph(context: AudioContext, stream: MediaStream, channelCount: nu
   const selected = new GainNode(context, { channelCount: 1, channelCountMode: "explicit" });
   const recordTap = new GainNode(context, { channelCount: 1, channelCountMode: "explicit" });
   const monitor = new GainNode(context, { gain: 0 });
-  // A fast limiter just below full scale: the boosted guitar may be loud, never distorted.
-  const limiter = new DynamicsCompressorNode(context, {
-    threshold: -3,
-    knee: 0,
-    ratio: 20,
-    attack: 0.002,
-    release: 0.12,
-  });
+  // Loud, never past full scale, and no later: a limiter that looks ahead (the browser's
+  // compressor) would delay every note by 6 ms. Ours joins in front of the clipper when loaded.
+  const clipper = new WaveShaperNode(context, { curve: SOFT_CLIP });
   const pitchAnalyser = new AnalyserNode(context, { fftSize: 4096 });
   selected.connect(pitchAnalyser);
-  // selected → (effects, see the graph effect) → recordTap → monitor
+  // selected → (effects, see the graph effect) → recordTap → monitor → (limiter) → clipper
   recordTap.connect(monitor);
-  monitor.connect(limiter);
-  limiter.connect(speakersOf(context));
-  return { context, source, splitter, analysers, selected, recordTap, monitor, limiter, pitchAnalyser, routedChannel: null };
+  monitor.connect(clipper);
+  clipper.connect(speakersOf(context));
+  const graph: InputGraph = { context, source, splitter, analysers, selected, recordTap, monitor, limiter: null, clipper, pitchAnalyser, routedChannel: null, closed: false };
+  void insertLimiter(graph);
+  return graph;
+}
+
+async function insertLimiter(graph: InputGraph) {
+  let limiter: AudioWorkletNode;
+  try {
+    limiter = await createCompressorNode(graph.context, { knee: 0, autoMakeup: false, channels: 1 });
+  } catch (caught) {
+    if (!graph.closed && graph.context.state !== "closed") {
+      console.warn("The guitar limiter is unavailable; the clipper alone guards the level.", caught);
+    }
+    return;
+  }
+  if (graph.closed) {
+    limiter.port.close();
+    return;
+  }
+  limiter.parameters.get("threshold")!.value = -3;
+  limiter.parameters.get("ratio")!.value = 20;
+  limiter.parameters.get("attack")!.value = 0;
+  limiter.parameters.get("release")!.value = 120;
+  graph.monitor.connect(limiter);
+  limiter.connect(graph.clipper);
+  graph.monitor.disconnect(graph.clipper);
+  graph.limiter = limiter;
 }
 
 function routeChannel(graph: InputGraph, channel: number) {
@@ -129,7 +157,10 @@ function teardown(graph: InputGraph) {
   graph.selected.disconnect();
   graph.recordTap.disconnect();
   graph.monitor.disconnect();
-  graph.limiter.disconnect();
+  graph.closed = true;
+  graph.limiter?.disconnect();
+  graph.limiter?.port.close();
+  graph.clipper.disconnect();
 }
 
 /**

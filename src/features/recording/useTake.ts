@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { speakersOf } from "../playback/outputFader";
+import { SOFT_CLIP } from "../playback/softClip";
 import type { SubscribeSongRuns } from "../playback/songRuns";
 import { InputRecorder } from "./inputRecorder";
 import { cutSegments, encodeWav, pickSegment, takeSeconds, type RecordedRun, type Take, type TakeSegment } from "./take";
@@ -58,18 +59,6 @@ interface Playback {
   sawPlaying: boolean;
   stopCurrent: () => void;
 }
-
-/** Straight up to 0.8, then bending smoothly to 1 (no latency, unlike a limiter). */
-const SOFT_CLIP = (() => {
-  const curve = new Float32Array(2049);
-  for (let index = 0; index < curve.length; index += 1) {
-    const x = (index / (curve.length - 1)) * 4 - 2;
-    const size = Math.abs(x);
-    const shaped = size <= 0.8 ? size : 0.8 + 0.2 * Math.tanh((size - 0.8) / 0.2);
-    curve[index] = Math.sign(x) * shaped;
-  }
-  return curve;
-})();
 
 const waitFor = (ms: number) => new Promise((resolve) => window.setTimeout(resolve, ms));
 

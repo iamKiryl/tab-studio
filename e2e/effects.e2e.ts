@@ -254,3 +254,36 @@ test("all effects in one chain give a sound that is finite and not silent", asyn
   expect(rms(out, 0.5, 1.5)).toBeGreaterThan(0.01);
   expect(Math.max(...out.map(Math.abs))).toBeLessThan(4);
 });
+
+test("the effects add no delay to the guitar, but the drive's oversampling (under 5 ms)", async ({ page }) => {
+  await page.goto("/");
+  const latencies = await page.evaluate(async (rate) => {
+    const rackPath = "/src/features/effects/rack.ts";
+    const latencyPath = "/src/features/recording/rackLatency.ts";
+    const presetsPath = "/src/features/effects/presets.ts";
+    const { EffectRack } = await import(/* @vite-ignore */ rackPath);
+    const { rackLatencyMs } = await import(/* @vite-ignore */ latencyPath);
+    const presets = await import(/* @vite-ignore */ presetsPath);
+    const measure = async (board: unknown) => {
+      const rack = new EffectRack();
+      rack.setBoard(board, true);
+      return rackLatencyMs(rack, rate) as Promise<number>;
+    };
+    const kinds: Record<string, number> = {};
+    for (const kind of presets.DEFAULT_ORDER as string[]) {
+      kinds[kind] = await measure(presets.board({ [kind]: { enabled: true } }));
+    }
+    const factory: Record<string, number> = {};
+    for (const preset of presets.FACTORY_PRESETS as Array<{ name: string; board: unknown }>) {
+      factory[preset.name] = await measure(preset.board);
+    }
+    return { kinds, factory };
+  }, RATE);
+  for (const [kind, ms] of Object.entries(latencies.kinds)) {
+    expect(ms, kind).toBeLessThan(kind === "drive" ? 5 : 0.5);
+  }
+  // The compressor used to be the browser's, 6 ms late: Clean and Bass were 6 ms, Lead 10.
+  expect(latencies.factory.Clean).toBeLessThan(0.5);
+  expect(latencies.factory.Bass).toBeLessThan(0.5);
+  expect(latencies.factory.Lead).toBeLessThan(5);
+});

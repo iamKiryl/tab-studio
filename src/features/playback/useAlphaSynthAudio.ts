@@ -315,16 +315,22 @@ export function useAlphaSynthAudio(
     performanceBeat: number;
   } | null>(null);
   const countInEnabledRef = useRef(countInEnabled);
-  countInEnabledRef.current = countInEnabled;
   const speedRef = useRef(speed);
-  speedRef.current = speed;
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   const [outputMode, setOutputMode] = useState<AlphaSynthSession["outputMode"] | null>(null);
 
+  // Read by the playback effects below; this effect runs before them in the same commit.
+  useEffect(() => {
+    countInEnabledRef.current = countInEnabled;
+    speedRef.current = speed;
+  }, [countInEnabled, speed]);
+
   useEffect(() => {
     let disposed = false;
     let unregisterEvents: Array<() => void> = [];
+    // A new score replaces the session: its state starts over, together with the worker below.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setReady(false);
     setFailed(false);
     setOutputMode(null);
@@ -413,12 +419,18 @@ export function useAlphaSynthAudio(
     }
   }, [metronomeEnabled, ready]);
 
+  const loopStartBeat = loopRange?.startBeat;
+  const loopEndBeat = loopRange?.endBeat;
   useEffect(() => {
     const session = sessionRef.current;
     if (ready && session) {
-      applyLoopRange(session, song, performanceBeatRef.current, loopRange);
+      const range =
+        loopStartBeat !== undefined && loopEndBeat !== undefined
+          ? { startBeat: loopStartBeat, endBeat: loopEndBeat }
+          : undefined;
+      applyLoopRange(session, song, performanceBeatRef.current, range);
     }
-  }, [loopRange?.endBeat, loopRange?.startBeat, ready, song]);
+  }, [loopEndBeat, loopStartBeat, ready, song]);
 
   useEffect(() => {
     const session = sessionRef.current;

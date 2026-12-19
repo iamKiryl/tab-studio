@@ -82,6 +82,8 @@ export function usePlaybackEngine(song: Song) {
   }, []);
 
   useEffect(() => {
+    // A new song: stop, clear the count-in timer and loops, and return to the start.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     clearCountIn();
     setIsPlaying(false);
     beatRef.current = 0;

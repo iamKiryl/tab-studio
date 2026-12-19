@@ -127,6 +127,8 @@ function useOscillatorSongAudio(
   const lastObservedBeatRef = useRef(0);
   const scheduledEventKeysRef = useRef(new Set<string>());
   const previousSpeedRef = useRef(speed);
+  const loopStartBeat = loopRange?.startBeat;
+  const loopEndBeat = loopRange?.endBeat;
 
   useEffect(() => {
     scheduledEventKeysRef.current.clear();
@@ -171,16 +173,14 @@ function useOscillatorSongAudio(
       }
       lastObservedBeatRef.current = liveBeat;
 
-      if (
-        loopRange &&
-        (liveBeat < loopRange.startBeat || liveBeat >= loopRange.endBeat)
-      ) {
+      const looping = loopStartBeat !== undefined && loopEndBeat !== undefined;
+      if (looping && (liveBeat < loopStartBeat || liveBeat >= loopEndBeat)) {
         scheduledThroughBeatRef.current = liveBeat - START_BOUNDARY_EPSILON;
         return;
       }
 
-      const playbackEnd = loopRange
-        ? loopRange.endBeat - START_BOUNDARY_EPSILON
+      const playbackEnd = looping
+        ? loopEndBeat - START_BOUNDARY_EPSILON
         : songTotalBeats(song);
       const toBeat = Math.min(
         playbackEnd,
@@ -229,8 +229,8 @@ function useOscillatorSongAudio(
   }, [
     enabled,
     isPlaying,
-    loopRange?.endBeat,
-    loopRange?.startBeat,
+    loopEndBeat,
+    loopStartBeat,
     readBeatAtAudioTime,
     readCurrentBeat,
     song,

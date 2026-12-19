@@ -156,4 +156,32 @@ describe("installOutputFader", () => {
     expect(calls).toEqual(["play", "add", "reset", "add"]);
     expect(added.at(-1)).toBe(fromSecondJump);
   });
+
+  it("tells the output a reset is held back, so it does not start on samples about to go", () => {
+    const { output } = setup();
+    const pending = vi.fn();
+    (output as FadeableOutput).resetPending = pending;
+    output.play();
+    output.addSamples(loud());
+    output.resetSamples();
+    expect(pending).toHaveBeenCalledTimes(1);
+  });
+
+  it("shares one fader between the outputs of a context (a synthesizer per track)", () => {
+    const { context, fader, output } = setup();
+    let gains = 0;
+    context.createGain = () => {
+      gains += 1;
+      return fader;
+    };
+    const disconnect = vi.spyOn(fader, "disconnect");
+    const second = { ...output, destroy: () => {} } satisfies FadeableOutput;
+    expect(installOutputFader(second)).toBe(fader);
+    expect(gains).toBe(0);
+    expect(context.destination).toBe(fader);
+    second.destroy();
+    expect(disconnect).not.toHaveBeenCalled();
+    output.destroy();
+    expect(disconnect).toHaveBeenCalledTimes(1);
+  });
 });

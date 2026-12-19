@@ -67,18 +67,41 @@ export function useGuitarEffects(bpm: number) {
     [setBoard],
   );
 
+  /** Adds a preset of the player's (shared with the song's tracks); returns its id, or null. */
+  const addPreset = useCallback(
+    (name: string, presetBoard: Board) => {
+      const trimmed = name.trim().slice(0, 40);
+      if (!trimmed) {
+        return null;
+      }
+      const id = newPresetId(presets);
+      setUserPresets((current) => [...current, { id, name: trimmed, board: presetBoard }]);
+      return id;
+    },
+    [presets, setUserPresets],
+  );
+
+  /** Overwrites one of the player's presets (built-in ones stay as they are). */
+  const updatePreset = useCallback(
+    (id: string, presetBoard: Board) =>
+      setUserPresets((current) => current.map((item) => (item.id === id ? { ...item, board: presetBoard } : item))),
+    [setUserPresets],
+  );
+
+  const removePreset = useCallback(
+    (id: string) => setUserPresets((current) => current.filter((item) => item.id !== id)),
+    [setUserPresets],
+  );
+
   /** Saves the board as a new preset of the player's and switches to it. */
   const saveAs = useCallback(
     (name: string) => {
-      const trimmed = name.trim().slice(0, 40);
-      if (!trimmed) {
-        return;
+      const id = addPreset(name, board);
+      if (id) {
+        setPresetId(id);
       }
-      const id = newPresetId(presets);
-      setUserPresets((current) => [...current, { id, name: trimmed, board }]);
-      setPresetId(id);
     },
-    [board, presets, setPresetId, setUserPresets],
+    [addPreset, board, setPresetId],
   );
 
   /** Overwrites the player's own preset with the board (built-in ones stay as they are). */
@@ -121,7 +144,28 @@ export function useGuitarEffects(bpm: number) {
     save,
     deletePreset,
     revert,
+    addPreset,
+    updatePreset,
+    removePreset,
   } as const;
 }
 
 export type GuitarEffects = ReturnType<typeof useGuitarEffects>;
+
+/** What the effects panel shows and changes: the live guitar's board or a song track's. */
+export interface EffectsPanelModel {
+  board: Board;
+  enabled: boolean;
+  setEnabled: (enabled: boolean) => void;
+  presets: Preset[];
+  preset: Preset | undefined;
+  modified: boolean;
+  choosePreset: (id: string) => void;
+  toggleEffect: (kind: EffectKind) => void;
+  setParam: (kind: EffectKind, id: string, value: number) => void;
+  move: (index: number, direction: -1 | 1) => void;
+  saveAs: (name: string) => void;
+  save: () => void;
+  deletePreset: () => void;
+  revert: () => void;
+}

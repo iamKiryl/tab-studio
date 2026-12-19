@@ -5,6 +5,7 @@ import { dbToGain, GUITAR_GAIN_DB, SONG_LEVEL_DB } from "../features/guitar-inpu
 import { TRACK_TUNING, TUNING_PRESETS } from "../features/guitar-input/tunerTarget";
 import { useGuitarInput, type GuitarInputSettings } from "../features/guitar-input/useGuitarInput";
 import { useGuitarEffects } from "../features/effects/useGuitarEffects";
+import { useTrackEffects } from "../features/effects/useTrackEffects";
 import { setMasterRoom, setMasterVolume, setSongLevel } from "../features/playback/songLevel";
 import { MASTER_DB, MASTER_ROOM } from "../features/playback/mixLevels";
 import { importSongFile } from "../features/song-import/importSongFile";
@@ -33,7 +34,7 @@ import { usePlaybackEngine } from "../features/playback/usePlaybackEngine";
 import { useReaderShortcuts } from "../features/playback/useReaderShortcuts";
 import { useSongAudio } from "../features/playback/useSongAudio";
 import { createInitialTrackMix, getTrackById, withPlayAlong } from "../features/song-reader/songSelectors";
-import type { FretboardNoteDisplay, FretboardOrientation, Song, TrackMix } from "../types/song";
+import type { FretboardNoteDisplay, FretboardOrientation, Song, Track, TrackMix } from "../types/song";
 import { isFrettedTrack } from "../utils/guitar";
 import { getSectionAtBeat, measureBeatRange, sectionEndBeat, sectionStartBeat } from "../utils/musicTime";
 
@@ -113,6 +114,8 @@ export function App() {
   const playAlongTrack = playAlongTrackId ? song.tracks.find((track) => track.id === playAlongTrackId) : undefined;
   // What is heard: the mix with the track the player plays themself silenced.
   const heardMix = useMemo(() => withPlayAlong(trackMix, playAlongTrack?.id ?? null), [playAlongTrack, trackMix]);
+  const guitarEffects = useGuitarEffects(song.tempo);
+  const trackEffects = useTrackEffects(song, guitarEffects);
   const songAudio = useSongAudio(
     song,
     heardMix,
@@ -120,9 +123,18 @@ export function App() {
     playback.isPlaying,
     playback.speed,
     activeLoopRange,
+    trackEffects.effects,
   );
   const [initialGuitarInput] = useState(savedGuitarInput);
-  const guitarEffects = useGuitarEffects(song.tempo);
+  const trackEffectsProps = useMemo(
+    () => ({
+      supported: songAudio.trackEffectsSupported,
+      enabled: (track: Track) => trackEffects.effects[track.id]?.enabled ?? false,
+      toggle: trackEffects.toggle,
+      panelFor: trackEffects.panelFor,
+    }),
+    [songAudio.trackEffectsSupported, trackEffects.effects, trackEffects.panelFor, trackEffects.toggle],
+  );
   const guitarInput = useGuitarInput(songAudio.audioContext, initialGuitarInput, guitarEffects.rack);
   const guitarOn = guitarInput.status === "on";
 
@@ -293,6 +305,7 @@ export function App() {
             roomPercent={roomPercent}
             onMasterDbChange={setMasterDb}
             onRoomChange={setRoomPercent}
+            trackEffects={trackEffectsProps}
           />
         </>
       }

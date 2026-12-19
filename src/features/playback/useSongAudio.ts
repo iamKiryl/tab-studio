@@ -17,6 +17,7 @@ import {
 } from "./audioEngine";
 import type { ExternalPlaybackClock } from "./playbackClock";
 import { useAlphaSynthAudio } from "./useAlphaSynthAudio";
+import type { TrackEffectsMap } from "../effects/trackEffects";
 
 interface AudioLoopRange {
   startBeat: number;
@@ -49,6 +50,7 @@ export function useSongAudio(
   isPlaying: boolean,
   speed: number,
   loopRange?: AudioLoopRange,
+  trackEffects?: TrackEffectsMap,
 ) {
   const alphaSynth = useAlphaSynthAudio(
     song,
@@ -60,6 +62,8 @@ export function useSongAudio(
     loopRange,
     clock.countInEnabled,
     clock.metronomeEnabled,
+    trackEffects,
+    song.tempo,
   );
   const {
     available: alphaSynthAvailable,
@@ -128,6 +132,8 @@ export function useSongAudio(
     audioContext,
     backend,
     prepareAudio,
+    /** Tracks can have effects only with the synthesizer's AudioWorklet output. */
+    trackEffectsSupported: alphaSynth.trackEffectsSupported,
   } as const;
 }
 

@@ -7,6 +7,11 @@ export const OUTPUT_FADE_SECONDS = 0.012;
 /** The parts of an alphaSynth output the fader wraps. */
 export interface FadeableOutput {
   readonly context: BaseAudioContext | null;
+  /**
+   * Called when a reset is held back for the fade: an output that waits for others before
+   * it starts (SyncedOutput) must not start on the samples about to be dropped.
+   */
+  resetPending?: () => void;
   play(): void;
   pause(): void;
   destroy(): void;
@@ -16,6 +21,8 @@ export interface FadeableOutput {
 
 const SILENCE_LEVEL = 1e-4;
 const speakersByContext = new WeakMap<BaseAudioContext, AudioNode>();
+/** The fader of each context and how many outputs share it (every synthesizer of the song). */
+const fadersByContext = new WeakMap<BaseAudioContext, { fader: GainNode; users: number }>();
 
 /**
  * The context's real speakers. In a context whose output is faded, `destination` is the fader,
@@ -64,12 +71,22 @@ export function installOutputFader(output: FadeableOutput, timers: Timers = brow
     return null;
   }
 
-  const speakers = context.destination;
-  speakersByContext.set(context, speakers);
-  const fader = context.createGain();
-  fader.connect(songBusFor(context, speakers));
-  // The output connects its node to context.destination when it plays.
-  Object.defineProperty(context, "destination", { configurable: true, get: () => fader });
+  let shared = fadersByContext.get(context);
+  if (!shared) {
+    const speakers = context.destination;
+    speakersByContext.set(context, speakers);
+    const created = context.createGain();
+    created.connect(songBusFor(context, speakers));
+    // The output connects its node to context.destination when it plays.
+    Object.defineProperty(context, "destination", { configurable: true, get: () => created });
+    shared = { fader: created, users: 0 };
+    fadersByContext.set(context, shared);
+  }
+  // Several outputs (one synthesizer per track with effects) fade the one gain: they stop,
+  // seek and jump together, so their fades coincide.
+  shared.users += 1;
+  const sharedFader = shared;
+  const fader = shared.fader;
 
   const pause = output.pause.bind(output);
   const play = output.play.bind(output);
@@ -143,6 +160,7 @@ export function installOutputFader(output: FadeableOutput, timers: Timers = brow
       return;
     }
     rampGain(fader.gain, context.currentTime, 0);
+    output.resetPending?.();
     pendingReset = timers.setTimeout(() => {
       finishReset();
       rampGain(fader.gain, context.currentTime, 1);
@@ -164,7 +182,11 @@ export function installOutputFader(output: FadeableOutput, timers: Timers = brow
       pendingReset = null;
     }
     finishPause();
-    fader.disconnect();
+    sharedFader.users -= 1;
+    if (sharedFader.users === 0) {
+      fader.disconnect();
+      fadersByContext.delete(context);
+    }
     destroy();
   };
 

@@ -1,7 +1,9 @@
-import { memo } from "react";
+import { memo, useState } from "react";
 import type { AudioBackend } from "../../features/playback/useSongAudio";
 import { AudioSourceBadge } from "../player/AudioSourceBadge";
-import { Drum, Guitar, Music2, Piano, SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { ChevronDown, ChevronRight, Drum, Guitar, Music2, Piano, SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { GuitarEffectsPanel } from "../guitar/GuitarEffectsPanel";
+import type { EffectsPanelModel } from "../../features/effects/useGuitarEffects";
 import type { InstrumentType, Song, Track, TrackMix } from "../../types/song";
 import { cn } from "../../utils/classNames";
 import { getStringCount, isFrettedTrack } from "../../utils/guitar";
@@ -37,6 +39,16 @@ interface TrackListProps {
   roomPercent: number;
   onMasterDbChange: (db: number) => void;
   onRoomChange: (percent: number) => void;
+  /** Effects on the tracks; left out, the rows have no effects controls. */
+  trackEffects?: TrackEffectsProps;
+}
+
+export interface TrackEffectsProps {
+  /** Off with the ScriptProcessor output and the basic synth: the controls are disabled. */
+  supported: boolean;
+  enabled: (track: Track) => boolean;
+  toggle: (track: Track) => void;
+  panelFor: (track: Track) => EffectsPanelModel;
 }
 
 export const TrackList = memo(function TrackList({
@@ -55,6 +67,7 @@ export const TrackList = memo(function TrackList({
   roomPercent,
   onMasterDbChange,
   onRoomChange,
+  trackEffects,
 }: TrackListProps) {
   const heardMix = withPlayAlong(trackMix, playAlongTrackId);
   const trackNameCounts = song.tracks.reduce((counts, track) => {
@@ -142,6 +155,7 @@ export const TrackList = memo(function TrackList({
               onToggleSolo={() => onToggleSolo(track.id)}
               onVolumeChange={(volume) => onVolumeChange(track.id, volume)}
               onPanChange={(pan) => onPanChange(track.id, pan)}
+              effects={trackEffects}
             />
           );
         })}
@@ -166,6 +180,7 @@ interface TrackRowProps {
   onToggleSolo: () => void;
   onVolumeChange: (volume: number) => void;
   onPanChange: (pan: number) => void;
+  effects?: TrackEffectsProps;
 }
 
 function TrackRow({
@@ -183,8 +198,11 @@ function TrackRow({
   onToggleSolo,
   onVolumeChange,
   onPanChange,
+  effects,
 }: TrackRowProps) {
   const InstrumentIcon = INSTRUMENT_ICONS[track.instrument];
+  const [effectsOpen, setEffectsOpen] = useState(false);
+  const effectsOn = effects?.enabled(track) ?? false;
   const volumeDb = trackDbFromGain(volume);
 
   return (
@@ -267,6 +285,47 @@ function TrackRow({
         />
         <span className="text-right text-[9px] font-semibold tabular-nums text-zinc-500">{formatPan(pan)}</span>
       </label>
+      {effects && (
+        <div className="mt-1.5 flex items-center gap-1.5 px-1">
+          <button
+            type="button"
+            aria-pressed={effectsOn}
+            aria-label={`Effects on ${accessibleName}`}
+            disabled={!effects.supported}
+            title={effects.supported ? "Effects on this track" : "Track effects need the SoundFont synthesizer"}
+            onClick={() => {
+              if (!effectsOn) {
+                setEffectsOpen(true);
+              }
+              effects.toggle(track);
+            }}
+            className={cn(
+              "h-6 rounded border px-1.5 text-[10px] font-black transition disabled:opacity-40",
+              effectsOn
+                ? "border-[#e9a32f] bg-[#e9a32f] text-[#1f2328]"
+                : "border-white/10 bg-black/10 text-zinc-400 hover:bg-white/10 hover:text-white",
+            )}
+          >
+            FX
+          </button>
+          <button
+            type="button"
+            aria-expanded={effectsOpen}
+            aria-label={`Edit effects of ${accessibleName}`}
+            disabled={!effects.supported}
+            onClick={() => setEffectsOpen((open) => !open)}
+            className="flex h-6 min-w-0 items-center gap-1 rounded px-1 text-[10px] font-semibold text-zinc-400 hover:text-white disabled:opacity-40"
+          >
+            {effectsOpen ? <ChevronDown aria-hidden="true" className="h-3 w-3" /> : <ChevronRight aria-hidden="true" className="h-3 w-3" />}
+            <span className="truncate">{effects.panelFor(track).preset?.name ?? "Custom"}</span>
+          </button>
+        </div>
+      )}
+      {effects?.supported && effectsOpen && (
+        <div className="mt-1.5">
+          <GuitarEffectsPanel effects={effects.panelFor(track)} label={`${accessibleName} effects`} />
+        </div>
+      )}
     </div>
   );
 }

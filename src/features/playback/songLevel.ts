@@ -86,7 +86,10 @@ async function insertLimiter(context: BaseAudioContext, master: SongMaster) {
   try {
     await loadLimiter(context);
   } catch (error) {
-    console.warn("The song limiter is unavailable.", error);
+    // A context closed while the module loaded (the session was replaced) needs no limiter.
+    if (context.state !== "closed") {
+      console.warn("The song limiter is unavailable.", error);
+    }
     return;
   }
   if (masters.get(context) !== master || context.state === "closed") {

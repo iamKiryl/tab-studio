@@ -25,9 +25,10 @@ export interface Preset {
 /** Signal order of a classic rig: clean up, squash, dirt, shape, speaker, then time effects. */
 export const DEFAULT_ORDER: EffectKind[] = ["gate", "compressor", "drive", "eq", "cabinet", "chorus", "delay", "reverb"];
 
-type Settings = Partial<Record<EffectKind, { enabled?: boolean; params?: Record<string, number> }>>;
+export type BoardSettings = Partial<Record<EffectKind, { enabled?: boolean; params?: Record<string, number> }>>;
 
-function board(settings: Settings): Board {
+/** A board in the default order with the given effects on (and settings), the rest off. */
+export function board(settings: BoardSettings): Board {
   return DEFAULT_ORDER.map((kind) => ({
     kind,
     enabled: settings[kind]?.enabled ?? false,

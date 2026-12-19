@@ -1,11 +1,14 @@
 import { ChevronDown, ChevronRight, ChevronUp, Power, RotateCcw, Save, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { EFFECTS, formatParam, type ParamSpec } from "../../features/effects/effects";
-import type { GuitarEffects } from "../../features/effects/useGuitarEffects";
+import type { EffectsPanelModel } from "../../features/effects/useGuitarEffects";
 import { cn } from "../../utils/classNames";
 
-/** The live guitar's pedalboard: presets, effects in order, on/off and settings. */
-export function GuitarEffectsPanel({ effects }: { effects: GuitarEffects }) {
+/**
+ * A pedalboard: presets, effects in order, on/off and settings. The live guitar's, or a song
+ * track's (`label` names it, e.g. "Bass effects"; the guitar's is plain "Effects").
+ */
+export function GuitarEffectsPanel({ effects, label = "Effects" }: { effects: EffectsPanelModel; label?: string }) {
   const [open, setOpen] = useState<string | null>(null);
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState("");
@@ -18,13 +21,13 @@ export function GuitarEffectsPanel({ effects }: { effects: GuitarEffects }) {
   };
 
   return (
-    <div role="group" aria-label="Effects" className="space-y-2 rounded border border-white/10 bg-black/20 px-2.5 py-2">
+    <div role="group" aria-label={label} className="space-y-2 rounded border border-white/10 bg-black/20 px-2.5 py-2">
       <div className="flex items-center justify-between gap-2">
-        <span className="text-[10px] font-bold uppercase text-zinc-300">Effects</span>
+        <span className="text-[10px] font-bold uppercase text-zinc-300">{label === "Effects" ? "Effects" : "Track effects"}</span>
         <button
           type="button"
           aria-pressed={effects.enabled}
-          aria-label="Effects on"
+          aria-label={`${label} on`}
           onClick={() => effects.setEnabled(!effects.enabled)}
           className={cn(
             "flex h-6 items-center gap-1 rounded border px-1.5 text-[10px] font-bold",
@@ -40,7 +43,7 @@ export function GuitarEffectsPanel({ effects }: { effects: GuitarEffects }) {
 
       <div className="flex min-w-0 items-center gap-1">
         <select
-          aria-label="Preset"
+          aria-label={label === "Effects" ? "Preset" : `${label} preset`}
           value={effects.preset?.id ?? ""}
           onChange={(event) => effects.choosePreset(event.target.value)}
           className="h-7 min-w-0 flex-1 rounded border border-white/15 bg-white/10 px-1.5 text-[11px] font-semibold text-zinc-100"

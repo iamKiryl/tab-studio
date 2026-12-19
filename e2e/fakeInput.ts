@@ -34,3 +34,57 @@ export function fakeStringInput() {
   };
 }
 
+
+/**
+ * Replaces the input device with a cable from the speakers to the input: everything the page
+ * sends to the speakers of an audio context comes back on the input exactly CABLE_SECONDS
+ * later (a delay node, not a media stream, whose latency would vary). The song played into it
+ * records as a take, and "Measure with a cable" measures it. Install after tapAudioOutput
+ * (both wrap AudioNode.connect).
+ */
+export function fakeCableInput() {
+  const CABLE_SECONDS = 0.025;
+  const cables = new WeakMap<BaseAudioContext, { sum: GainNode; delay: DelayNode }>();
+  const connect = AudioNode.prototype.connect as (...args: unknown[]) => unknown;
+  const cableOf = (context: BaseAudioContext) => {
+    let cable = cables.get(context);
+    if (!cable) {
+      const sum = new GainNode(context);
+      const delay = new DelayNode(context, { maxDelayTime: 1, delayTime: CABLE_SECONDS });
+      connect.call(sum, delay);
+      cable = { sum, delay };
+      cables.set(context, cable);
+    }
+    return cable;
+  };
+  // What comes from the input itself (the guitar's limiter, silent sinks that keep a recorder
+  // or a detector running) is left off the cable: a loop through a delay node is processed in
+  // a varying order, which moves the cable by a render quantum now and then.
+  const fromInput = (node: AudioNode) =>
+    node instanceof DynamicsCompressorNode || (node instanceof GainNode && node.gain.value === 0);
+  AudioNode.prototype.connect = function (this: AudioNode, ...args: unknown[]) {
+    if (args[0] instanceof AudioDestinationNode && !fromInput(this)) {
+      connect.call(this, cableOf(this.context).sum);
+    }
+    return connect.apply(this, args);
+  } as typeof AudioNode.prototype.connect;
+  const createSource = AudioContext.prototype.createMediaStreamSource;
+  AudioContext.prototype.createMediaStreamSource = function (this: AudioContext, stream: MediaStream) {
+    if ((stream as unknown as { __cable?: boolean }).__cable) {
+      return cableOf(this).delay as unknown as MediaStreamAudioSourceNode;
+    }
+    return createSource.call(this, stream);
+  };
+  MediaDevices.prototype.getUserMedia = async function () {
+    // The synthesizer's context (the guitar input joins it): the open one whose output is faded.
+    const context = (window as unknown as { __audioContexts: AudioContext[] }).__audioContexts
+      .filter((candidate) => candidate.state !== "closed" && !(candidate.destination instanceof AudioDestinationNode))
+      .at(-1);
+    if (!context) {
+      throw new DOMException("No song context yet", "NotReadableError");
+    }
+    const stream = context.createMediaStreamDestination().stream;
+    (stream as unknown as { __cable: boolean }).__cable = true;
+    return stream;
+  };
+}

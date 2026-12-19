@@ -134,6 +134,8 @@ export function useSongAudio(
     prepareAudio,
     /** Tracks can have effects only with the synthesizer's AudioWorklet output. */
     trackEffectsSupported: alphaSynth.trackEffectsSupported,
+    /** A take can be recorded over the song only where tracks can have effects (same output). */
+    subscribeRuns: alphaSynth.trackEffectsSupported ? alphaSynth.subscribeRuns : null,
   } as const;
 }
 

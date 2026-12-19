@@ -25,6 +25,7 @@ import { SyncedOutput, outputGroupFor } from "./syncedOutput";
 import { channelPlan, type ChannelSetting } from "./trackSynths";
 import { EffectRack } from "../effects/rack";
 import type { TrackEffectsMap } from "../effects/trackEffects";
+import type { SongRunListener } from "./songRuns";
 
 interface AudioLoopRange {
   startBeat: number;
@@ -453,6 +454,13 @@ export function useAlphaSynthAudio(
   // While the MIDI is loaded again mid-song: the tick it resumes at. Positions the synth
   // reports before it gets there (the start, after loading) are not shown.
   const resumeTickRef = useRef<number | null>(null);
+  // Who hears the song's runs (a take being recorded or played back).
+  const runListenersRef = useRef(new Set<SongRunListener>());
+  // Listens to the session's output group, while anyone listens to the runs: a listening group
+  // starts a little ahead (to be exact), which is not wanted the rest of the time.
+  const runsRef = useRef<{ attach: () => () => void; detach: (() => void) | null } | null>(null);
+  // Play was pressed with a count-in: the next run is the count-in, not the music.
+  const countInRunRef = useRef(false);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   // The output the session plays through, and its audio context (the guitar input joins it).
@@ -471,6 +479,10 @@ export function useAlphaSynthAudio(
   useEffect(() => {
     let disposed = false;
     let unregisterEvents: Array<() => void> = [];
+    const unregisterRuns = () => {
+      runsRef.current?.detach?.();
+      runsRef.current = null;
+    };
     // A new score replaces the session: its state starts over, together with the worker below.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setReady(false);
@@ -499,6 +511,25 @@ export function useAlphaSynthAudio(
               restartTogether(session, performanceBeatRef.current, resumeTickRef);
             }
           };
+          // Each run starts where the main synthesizer was moved to: every start follows a seek
+          // (by the app, a loop end or the end of the count-in), reported before its samples.
+          const context = session.context;
+          const attach = () => outputGroupFor(context).addRunListener((event) => {
+            if (sessionRef.current !== session) {
+              return;
+            }
+            if (event.kind === "stop") {
+              runListenersRef.current.forEach((listener) => listener(event));
+              return;
+            }
+            const countIn = countInRunRef.current;
+            countInRunRef.current = false;
+            const tick = session.player.tickPosition;
+            const scoreBeat = toScoreBeat(session, latestRef.current.song, midiTickToPerformanceBeat(session, tick));
+            const run = { kind: "start" as const, frame: event.frame, tick: countIn ? null : tick, scoreBeat, speed: speedRef.current, division: session.generatedMidi.division };
+            runListenersRef.current.forEach((listener) => listener(run));
+          });
+          runsRef.current = { attach, detach: runListenersRef.current.size > 0 ? attach() : null };
         }
         const handleFailure = (error: Error) => {
           if (disposed || sessionRef.current !== session) {
@@ -537,6 +568,7 @@ export function useAlphaSynthAudio(
     return () => {
       disposed = true;
       unregisterEvents.forEach((unregister) => unregister());
+      unregisterRuns();
       const session = sessionRef.current;
       sessionRef.current = null;
       if (session) {
@@ -738,6 +770,7 @@ export function useAlphaSynthAudio(
 
     if (!isPlaying) {
       countInRef.current = null;
+      countInRunRef.current = false;
       playersOf(session).forEach((player) => player.pause());
       return;
     }
@@ -759,6 +792,7 @@ export function useAlphaSynthAudio(
         }
       : null;
     session.player.countInVolume = countInRef.current ? CLICK_VOLUME : 0;
+    countInRunRef.current = countInRef.current !== null;
     trackSynthPlayers(session).forEach((player) => {
       player.countInVolume = countInRef.current ? SILENT_CLICK_VOLUME : 0;
     });
@@ -875,6 +909,22 @@ export function useAlphaSynthAudio(
     };
   }, [isPlaying, ready, setExternalClock, song, speed]);
 
+  const subscribeRuns = useCallback((listener: SongRunListener) => {
+    runListenersRef.current.add(listener);
+    const runs = runsRef.current;
+    if (runs && !runs.detach) {
+      runs.detach = runs.attach();
+    }
+    return () => {
+      runListenersRef.current.delete(listener);
+      const current = runsRef.current;
+      if (current?.detach && runListenersRef.current.size === 0) {
+        current.detach();
+        current.detach = null;
+      }
+    };
+  }, []);
+
   const prepareAudio = useCallback(async () => {
     const context = sessionRef.current?.output.context;
     if (context && (context.state === "suspended" || context.state === "interrupted")) {
@@ -890,6 +940,7 @@ export function useAlphaSynthAudio(
     /** Whether tracks can have effects: the synthesizer plays through the AudioWorklet output. */
     trackEffectsSupported: Boolean(score) && !failed && ready && output?.mode === "audio-worklet",
     prepareAudio,
+    subscribeRuns,
     ready: Boolean(score) && !failed && ready,
   } as const;
 }

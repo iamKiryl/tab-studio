@@ -5,6 +5,8 @@ import type { useGuitarInput } from "../../features/guitar-input/useGuitarInput"
 import type { GuitarEffects } from "../../features/effects/useGuitarEffects";
 import { GuitarEffectsPanel } from "./GuitarEffectsPanel";
 import { GuitarTuner } from "./GuitarTuner";
+import { TakePanel } from "./TakePanel";
+import type { TakeControl } from "../../features/recording/useTake";
 import {
   formatDb,
   GUITAR_GAIN_DB,
@@ -29,6 +31,8 @@ interface GuitarInputPanelProps {
   tunerPresetId: string;
   onTunerPresetChange: (presetId: string) => void;
   effects: GuitarEffects;
+  take: TakeControl;
+  roundTrip: { ms: number; measured: boolean } | null;
 }
 
 /**
@@ -45,6 +49,8 @@ export function GuitarInputPanel({
   tunerPresetId,
   onTunerPresetChange,
   effects,
+  take,
+  roundTrip,
 }: GuitarInputPanelProps) {
   const [tunerOpen, setTunerOpen] = useState(false);
   const playingAlong = playAlongTrack !== undefined;
@@ -254,6 +260,11 @@ export function GuitarInputPanel({
               </p>
             )}
           </div>
+        </div>
+      )}
+      {take.supported && (input.status === "on" || take.take) && (
+        <div className="mt-2.5">
+          <TakePanel take={take} roundTrip={roundTrip} />
         </div>
       )}
     </section>

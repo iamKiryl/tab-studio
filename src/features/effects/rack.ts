@@ -24,6 +24,8 @@ export class EffectRack {
   private bpm = 120;
   /** Bumped by each rebuild, so a slower earlier build is thrown away. */
   private generation = 0;
+  /** The latest rebuild: done once the chain it makes is connected. */
+  private building: Promise<void> = Promise.resolve();
 
   /** Puts the rack between `input` and `output` (both in `context`). */
   attach(context: BaseAudioContext, input: AudioNode, output: AudioNode) {
@@ -31,7 +33,17 @@ export class EffectRack {
     this.context = context;
     this.input = input;
     this.output = output;
-    void this.rebuild();
+    this.building = this.rebuild();
+  }
+
+  /** Resolves once the chain for the current board is connected. */
+  ready() {
+    return this.building;
+  }
+
+  /** What the rack plays: to make another with the same sound. */
+  snapshot() {
+    return { board: this.board, enabled: this.enabled, bpm: this.bpm };
   }
 
   detach() {
@@ -55,7 +67,7 @@ export class EffectRack {
     if (this.chain && this.chain.layout === layoutOf(board)) {
       this.apply(this.chain);
     } else {
-      void this.rebuild();
+      this.building = this.rebuild();
     }
   }
 

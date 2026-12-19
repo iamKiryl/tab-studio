@@ -191,6 +191,9 @@ export interface GroupMember {
   stop(): void;
 }
 
+/** The group started its members on a frame, or they stopped (paused, or dropped their buffers). */
+export type RunEvent = { kind: "start"; frame: number } | { kind: "stop"; frame: number };
+
 /**
  * Starts its members on one frame: when every member plays and holds enough samples. A member
  * that stops on its own (alphaSynth dropped its buffer) waits for the others; if they do not
@@ -203,6 +206,9 @@ export class OutputGroup {
   /** Each start, for tests: the frame and how many members it started. */
   readonly starts: Array<{ frame: number; members: number }> = [];
   onOutOfStep: () => void = () => {};
+  private readonly runListeners = new Set<(event: RunEvent) => void>();
+  /** Every member was started together and none has stopped since. */
+  private sounding = false;
 
   constructor(
     private readonly now: () => { frame: number; rate: number },
@@ -226,14 +232,30 @@ export class OutputGroup {
     this.update();
   }
 
+  /** Hears each start of the members and each stop: the song's runs, for recording a take. */
+  addRunListener(listener: (event: RunEvent) => void) {
+    this.runListeners.add(listener);
+    return () => {
+      this.runListeners.delete(listener);
+    };
+  }
+
+  private emit(event: RunEvent) {
+    this.runListeners.forEach((listener) => listener(event));
+  }
+
   /** Called by a member whenever its state changes. */
   update() {
     const members = [...this.members];
+    const running = members.filter((member) => member.running);
+    if (this.sounding && (members.length === 0 || running.length < members.length)) {
+      this.sounding = false;
+      this.emit({ kind: "stop", frame: this.now().frame });
+    }
     if (members.length === 0) {
       this.clearHaltTimer();
       return;
     }
-    const running = members.filter((member) => member.running);
     if (running.length > 0 && running.length < members.length) {
       // Some stopped (or have not started) while others play on: give them a moment.
       const waiting = members.filter((member) => !member.running && member.playing);
@@ -251,13 +273,18 @@ export class OutputGroup {
     this.clearHaltTimer();
     if (running.length === 0 && members.every((member) => member.playing && member.hasSamples)) {
       const { frame, rate } = this.now();
-      const margin = members.length > 1 ? GROUP_START_MARGIN_SECONDS * rate : 0;
+      // A group, or a listener scheduling sound on the start frame (a take), needs every node to
+      // start exactly there: far enough ahead that the message arrives first.
+      const exact = members.length > 1 || this.runListeners.size > 0;
+      const margin = exact ? GROUP_START_MARGIN_SECONDS * rate : 0;
       const startFrame = Math.ceil((frame + margin) / 128) * 128;
       this.starts.push({ frame: startFrame, members: members.length });
       if (this.starts.length > 50) {
         this.starts.shift();
       }
       members.forEach((member) => member.start(startFrame));
+      this.sounding = true;
+      this.emit({ kind: "start", frame: startFrame });
     }
   }
 

@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { DrumMonitor } from "../components/drums/DrumMonitor";
 import { GuitarInputPanel } from "../components/guitar/GuitarInputPanel";
-import { dbToGain, GUITAR_GAIN_DB, SONG_LEVEL_DB } from "../features/guitar-input/inputSignal";
+import { dbToGain, GUITAR_GAIN_DB, reportedRoundTripMs, SONG_LEVEL_DB } from "../features/guitar-input/inputSignal";
+import { useTake } from "../features/recording/useTake";
+import { rackLatencyMs } from "../features/recording/rackLatency";
 import { TRACK_TUNING, TUNING_PRESETS } from "../features/guitar-input/tunerTarget";
 import { useGuitarInput, type GuitarInputSettings } from "../features/guitar-input/useGuitarInput";
 import { useGuitarEffects } from "../features/effects/useGuitarEffects";
@@ -137,6 +139,34 @@ export function App() {
   );
   const guitarInput = useGuitarInput(songAudio.audioContext, initialGuitarInput, guitarEffects.rack);
   const guitarOn = guitarInput.status === "on";
+  // A take is moved back by the round trip: measured with a cable if it was, else as reported.
+  const roundTrip = useMemo(() => {
+    if (guitarInput.measuredMs !== null && guitarInput.measuredMs >= 0) {
+      return { ms: guitarInput.measuredMs, measured: true };
+    }
+    return guitarInput.latency ? { ms: reportedRoundTripMs(guitarInput.latency), measured: false } : null;
+  }, [guitarInput.latency, guitarInput.measuredMs]);
+  const measureEffectsLatency = useCallback(
+    () => (songAudio.audioContext ? rackLatencyMs(guitarEffects.rack, songAudio.audioContext.sampleRate) : Promise.resolve(0)),
+    [guitarEffects.rack, songAudio.audioContext],
+  );
+  const take = useTake({
+    songId: song.id,
+    songTitle: song.title,
+    context: songAudio.audioContext,
+    inputOn: guitarOn,
+    readRecordSource: guitarInput.readRecordSource,
+    roundTripMs: roundTrip?.ms ?? null,
+    measureEffectsLatencyMs: measureEffectsLatency,
+    subscribeRuns: songAudio.subscribeRuns,
+    isPlaying: playback.isPlaying,
+    speed: playback.speed,
+    readCurrentBeat: playback.readCurrentBeat,
+    togglePlay: playback.togglePlay,
+    seek: playback.seek,
+    setSpeed: playback.setSpeed,
+    playbackGain: dbToGain(guitarInput.monitorGainDb),
+  });
 
   // The song is turned down against the guitar only while the guitar is connected.
   useEffect(() => {
@@ -288,6 +318,8 @@ export function App() {
             tunerPresetId={tunerPresetId}
             onTunerPresetChange={setTunerPresetId}
             effects={guitarEffects}
+            take={take}
+            roundTrip={roundTrip}
           />
           <TrackList
             song={song}

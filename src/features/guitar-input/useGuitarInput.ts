@@ -69,6 +69,8 @@ interface InputGraph {
   splitter: ChannelSplitterNode;
   analysers: AnalyserNode[];
   selected: GainNode;
+  /** The guitar as heard (after the effects, before its volume): what a take records. */
+  recordTap: GainNode;
   monitor: GainNode;
   limiter: DynamicsCompressorNode;
   /** The selected channel, for the tuner: long enough for two periods of a low B. */
@@ -89,6 +91,7 @@ function buildGraph(context: AudioContext, stream: MediaStream, channelCount: nu
   });
   // One channel, played to both ears.
   const selected = new GainNode(context, { channelCount: 1, channelCountMode: "explicit" });
+  const recordTap = new GainNode(context, { channelCount: 1, channelCountMode: "explicit" });
   const monitor = new GainNode(context, { gain: 0 });
   // A fast limiter just below full scale: the boosted guitar may be loud, never distorted.
   const limiter = new DynamicsCompressorNode(context, {
@@ -100,10 +103,11 @@ function buildGraph(context: AudioContext, stream: MediaStream, channelCount: nu
   });
   const pitchAnalyser = new AnalyserNode(context, { fftSize: 4096 });
   selected.connect(pitchAnalyser);
-  // selected → (effects, see the graph effect) → monitor
+  // selected → (effects, see the graph effect) → recordTap → monitor
+  recordTap.connect(monitor);
   monitor.connect(limiter);
   limiter.connect(speakersOf(context));
-  return { context, source, splitter, analysers, selected, monitor, limiter, pitchAnalyser, routedChannel: null };
+  return { context, source, splitter, analysers, selected, recordTap, monitor, limiter, pitchAnalyser, routedChannel: null };
 }
 
 function routeChannel(graph: InputGraph, channel: number) {
@@ -123,6 +127,7 @@ function teardown(graph: InputGraph) {
   graph.source.disconnect();
   graph.splitter.disconnect();
   graph.selected.disconnect();
+  graph.recordTap.disconnect();
   graph.monitor.disconnect();
   graph.limiter.disconnect();
 }
@@ -254,9 +259,9 @@ export function useGuitarInput(
     const graph = buildGraph(context, stream, channelCount);
     graphRef.current = graph;
     if (insert) {
-      insert.attach(context, graph.selected, graph.monitor);
+      insert.attach(context, graph.selected, graph.recordTap);
     } else {
-      graph.selected.connect(graph.monitor);
+      graph.selected.connect(graph.recordTap);
     }
     const { channel: selected, listening: on, monitorGainDb: gainDb } = settingsRef.current;
     routeChannel(graph, selected);
@@ -310,6 +315,9 @@ export function useGuitarInput(
     graph.pitchAnalyser.getFloatTimeDomainData(samples);
     return { samples, sampleRate: graph.context.sampleRate };
   }, []);
+
+  /** The guitar as heard, after the effects: what a take records. Null while not connected. */
+  const readRecordSource = useCallback(() => graphRef.current?.recordTap ?? null, []);
 
   /** Peak level of each input channel right now, in dBFS (read by the meters, not stored). */
   const readLevels = useCallback(() => {
@@ -392,6 +400,7 @@ export function useGuitarInput(
     monitorGainDb,
     readLevels,
     readSignal,
+    readRecordSource,
     latency,
     measuredMs,
     measuring,

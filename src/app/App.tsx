@@ -1,5 +1,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { DrumMonitor } from "../components/drums/DrumMonitor";
+import { GuitarInputPanel } from "../components/guitar/GuitarInputPanel";
+import { useGuitarInput } from "../features/guitar-input/useGuitarInput";
 import { AppLayout } from "../components/layout/AppLayout";
 import { PlayerControls } from "../components/player/PlayerControls";
 import { SectionNavigator } from "../components/song/SectionNavigator";
@@ -52,6 +54,7 @@ export function App() {
     playback.speed,
     activeLoopRange,
   );
+  const guitarInput = useGuitarInput(songAudio.audioContext);
   useReaderShortcuts({
     song,
     currentBeat: playback.currentBeat,
@@ -131,17 +134,20 @@ export function App() {
         />
       }
       sidebar={
-        <TrackList
-          song={song}
-          sourceName={sourceName}
-          audioBackend={songAudio.backend}
-          selectedTrackId={selectedTrackId}
-          trackMix={trackMix}
-          onSelectTrack={setSelectedTrackId}
-          onToggleMute={toggleMute}
-          onToggleSolo={toggleSolo}
-          onVolumeChange={setTrackVolume}
-        />
+        <>
+          <GuitarInputPanel input={guitarInput} />
+          <TrackList
+            song={song}
+            sourceName={sourceName}
+            audioBackend={songAudio.backend}
+            selectedTrackId={selectedTrackId}
+            trackMix={trackMix}
+            onSelectTrack={setSelectedTrackId}
+            onToggleMute={toggleMute}
+            onToggleSolo={toggleSolo}
+            onVolumeChange={setTrackVolume}
+          />
+        </>
       }
       footer={
         <SectionNavigator

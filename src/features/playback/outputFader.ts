@@ -12,6 +12,15 @@ export interface FadeableOutput {
 }
 
 const SILENCE_LEVEL = 1e-4;
+const speakersByContext = new WeakMap<BaseAudioContext, AudioNode>();
+
+/**
+ * The context's real speakers. In a context whose output is faded, `destination` is the fader,
+ * which is silent while the synthesizer is paused; live sound (the guitar) goes here instead.
+ */
+export function speakersOf(context: BaseAudioContext): AudioNode {
+  return speakersByContext.get(context) ?? context.destination;
+}
 
 type Timers = {
   setTimeout: (callback: () => void, ms: number) => unknown;
@@ -60,6 +69,7 @@ export function installOutputFader(output: FadeableOutput, timers: Timers = brow
   }
 
   const speakers = context.destination;
+  speakersByContext.set(context, speakers);
   const fader = context.createGain();
   fader.connect(speakers);
   // The output connects its node to context.destination when it plays.

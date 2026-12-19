@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { Song, TrackMix } from "../../types/song";
 import {
   advanceBeatBySeconds,
@@ -8,7 +8,13 @@ import {
   tempoAtBeat,
 } from "../../utils/musicTime";
 import { getTrackVolume, isTrackAudible } from "../song-reader/songSelectors";
-import { playNoteEventWithVolume, readAudioClock, resumeAudio, stopSongAudio } from "./audioEngine";
+import {
+  getEngineAudioContext,
+  playNoteEventWithVolume,
+  readAudioClock,
+  resumeAudio,
+  stopSongAudio,
+} from "./audioEngine";
 import type { ExternalPlaybackClock } from "./playbackClock";
 import { useAlphaSynthAudio } from "./useAlphaSynthAudio";
 
@@ -107,7 +113,19 @@ export function useSongAudio(
     await Promise.allSettled(activationRequests);
   }, [alphaSynthReady, prepareAlphaSynthAudio]);
 
+  // Live sound (the guitar input) joins the context that plays the song.
+  const audioContext = useMemo(
+    () =>
+      backend === "soundfont"
+        ? alphaSynth.audioContext
+        : backend === "oscillator"
+          ? getEngineAudioContext()
+          : null,
+    [alphaSynth.audioContext, backend],
+  );
+
   return {
+    audioContext,
     backend,
     prepareAudio,
   } as const;

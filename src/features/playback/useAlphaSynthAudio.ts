@@ -318,7 +318,11 @@ export function useAlphaSynthAudio(
   const speedRef = useRef(speed);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [outputMode, setOutputMode] = useState<AlphaSynthSession["outputMode"] | null>(null);
+  // The output the session plays through, and its audio context (the guitar input joins it).
+  const [output, setOutput] = useState<{
+    mode: AlphaSynthSession["outputMode"];
+    context: AudioContext | null;
+  } | null>(null);
 
   // Read by the playback effects below; this effect runs before them in the same commit.
   useEffect(() => {
@@ -333,7 +337,7 @@ export function useAlphaSynthAudio(
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setReady(false);
     setFailed(false);
-    setOutputMode(null);
+    setOutput(null);
     performanceBeatRef.current = 0;
 
     if (!score) {
@@ -350,7 +354,7 @@ export function useAlphaSynthAudio(
         }
 
         sessionRef.current = session;
-        setOutputMode(session.outputMode);
+        setOutput({ mode: session.outputMode, context: session.output.context });
         const handleFailure = (error: Error) => {
           if (disposed || sessionRef.current !== session) {
             return;
@@ -360,7 +364,7 @@ export function useAlphaSynthAudio(
           destroySession(session);
           setReady(false);
           setFailed(true);
-          setOutputMode(null);
+          setOutput(null);
         };
         unregisterEvents = [
           session.player.readyForPlayback.on(() => {
@@ -382,7 +386,7 @@ export function useAlphaSynthAudio(
         if (!disposed) {
           console.warn("AlphaSynth audio initialization failed; using oscillator fallback.", error);
           setFailed(true);
-          setOutputMode(null);
+          setOutput(null);
         }
       });
 
@@ -570,7 +574,9 @@ export function useAlphaSynthAudio(
 
   return {
     available: Boolean(score) && !failed,
-    outputMode,
+    /** The synthesizer's audio context once it can play; null before that and on failure. */
+    audioContext: Boolean(score) && !failed && ready ? (output?.context ?? null) : null,
+    outputMode: output?.mode ?? null,
     prepareAudio,
     ready: Boolean(score) && !failed && ready,
   } as const;

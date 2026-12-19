@@ -15,6 +15,11 @@ function getAudioContext() {
   return audioContext;
 }
 
+/** The oscillator engine's audio context, created on first use. */
+export function getEngineAudioContext() {
+  return getAudioContext();
+}
+
 function getMasterBus() {
   const context = getAudioContext();
   if (masterBus) {

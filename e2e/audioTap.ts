@@ -1,0 +1,82 @@
+// Taps everything connected to the speakers, so a test can tell sound from silence and
+// when each sound starts. Also counts the click generator's oscillators.
+export function tapAudioOutput() {
+  const analysers: AnalyserNode[] = [];
+  const envelope: Array<{ t: number; peak: number }> = [];
+  const page = window as unknown as {
+    __outputPeak: () => number;
+    __envelope: typeof envelope;
+    __oscillatorStarts: number;
+    __audioContexts: AudioContext[];
+    __silenceSteps: number[];
+  };
+  page.__envelope = envelope;
+  page.__oscillatorStarts = 0;
+  page.__audioContexts = [];
+  page.__silenceSteps = [];
+  const NativeAudioContext = window.AudioContext;
+  window.AudioContext = class extends NativeAudioContext {
+    constructor(...args: ConstructorParameters<typeof AudioContext>) {
+      super(...args);
+      page.__audioContexts.push(this);
+    }
+  };
+  const start = OscillatorNode.prototype.start;
+  OscillatorNode.prototype.start = function (this: OscillatorNode, ...args: [number?]) {
+    page.__oscillatorStarts += 1;
+    return start.apply(this, args);
+  };
+  const connect = AudioNode.prototype.connect as (...args: unknown[]) => unknown;
+  AudioNode.prototype.connect = function (this: AudioNode, ...args: unknown[]) {
+    if (args[0] instanceof AudioDestinationNode) {
+      const analyser = this.context.createAnalyser();
+      connect.call(this, analyser);
+      analysers.push(analyser);
+      // Peak level per 256 samples, stamped with the audio time those samples play at.
+      // Also, each time the sound falls to exact silence, how far the last sample was from it:
+      // a fade ends near zero, a cut ends wherever the wave was (a click).
+      const recorder = this.context.createScriptProcessor(256, 1, 1);
+      let previous = 0;
+      recorder.onaudioprocess = (event) => {
+        let peak = 0;
+        for (const sample of event.inputBuffer.getChannelData(0)) {
+          peak = Math.max(peak, Math.abs(sample));
+          if (sample === 0 && previous !== 0) {
+            page.__silenceSteps.push(Math.abs(previous));
+          }
+          previous = sample;
+        }
+        envelope.push({ t: event.playbackTime, peak });
+      };
+      const silent = this.context.createGain();
+      silent.gain.value = 0;
+      connect.call(this, recorder);
+      connect.call(recorder, silent);
+      connect.call(silent, args[0]);
+    }
+    return connect.apply(this, args);
+  } as typeof AudioNode.prototype.connect;
+  (window as unknown as { __outputPeak: () => number }).__outputPeak = () => {
+    let peak = 0;
+    for (const analyser of analysers) {
+      const samples = new Float32Array(analyser.fftSize);
+      analyser.getFloatTimeDomainData(samples);
+      for (const sample of samples) {
+        peak = Math.max(peak, Math.abs(sample));
+      }
+    }
+    return peak;
+  };
+}
+
+/** The loudest sample reaching the speakers right now. */
+export function outputPeak() {
+  return (window as unknown as { __outputPeak: () => number }).__outputPeak();
+}
+
+/** Audio contexts the page has created and not closed. */
+export function openAudioContexts() {
+  return (window as unknown as { __audioContexts: AudioContext[] }).__audioContexts.filter(
+    (context) => context.state !== "closed",
+  ).length;
+}

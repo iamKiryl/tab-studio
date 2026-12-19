@@ -61,7 +61,7 @@ export function SongImportButton({ onSongLoaded }: SongImportButtonProps) {
           : "GP3-8, GPX, MusicXML";
 
   return (
-    <div className="flex min-w-0 flex-col items-start gap-1 lg:shrink-0 lg:flex-row lg:items-center lg:gap-2">
+    <div className="flex min-w-0 shrink-0 items-center gap-2">
       <input
         ref={inputRef}
         data-testid="score-file-input"
@@ -99,8 +99,10 @@ export function SongImportButton({ onSongLoaded }: SongImportButtonProps) {
       </button>
       <span
         className={cn(
-          "max-w-full items-center gap-1.5 text-[11px] lg:max-w-[240px] lg:truncate",
-          importState.status === "idle" ? "hidden lg:flex" : "flex",
+          "max-w-[200px] items-center gap-1.5 text-[11px]",
+          // Loading and errors are shown; a loaded file is named in the track panel, so its
+          // note stays visually hidden (still read out) to keep the header on one row.
+          importState.status === "loading" || importState.status === "error" ? "flex" : "sr-only",
           importState.status === "error"
             ? "text-rose-300"
             : importState.status === "success"
@@ -112,7 +114,7 @@ export function SongImportButton({ onSongLoaded }: SongImportButtonProps) {
       >
         {importState.status === "error" && <AlertTriangle aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
         {importState.status === "success" && <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />}
-        <span className="min-w-0 break-words lg:truncate">{statusText}</span>
+        <span className="min-w-0 truncate">{statusText}</span>
       </span>
     </div>
   );

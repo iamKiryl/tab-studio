@@ -78,7 +78,7 @@ export function PlayerControls({
 
   return (
     <div className="text-zinc-100">
-      <div className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-2 px-3 py-2 sm:px-4 lg:flex lg:h-[68px] lg:gap-3 lg:overflow-x-auto lg:py-0">
+      <div data-header-controls className="flex min-w-0 flex-wrap items-center gap-2 px-3 py-2 sm:px-4 lg:gap-3">
         <div className="hidden shrink-0 items-center gap-2 border-r border-white/10 pr-3 lg:flex">
           <span className="grid h-9 w-9 place-items-center rounded bg-[#e59b23] text-sm font-black text-[#20242a]">
             TS
@@ -88,12 +88,12 @@ export function PlayerControls({
 
         {songImport}
 
-        <div className="col-span-2 row-start-2 min-w-0 lg:col-auto lg:row-auto lg:min-w-[170px] lg:max-w-[280px] lg:flex-1 lg:border-l lg:border-white/10 lg:pl-3">
+        <div className="min-w-[120px] flex-1 basis-[140px] lg:border-l lg:border-white/10 lg:pl-3">
           <h1 className="truncate text-sm font-semibold text-white">{song.title}</h1>
           <p className="mt-0.5 truncate text-xs text-zinc-400">{song.artist}</p>
         </div>
 
-        <div className="ml-auto flex shrink-0 items-center gap-1 rounded border border-white/10 bg-black/15 p-1">
+        <div className="flex shrink-0 items-center gap-1 rounded border border-white/10 bg-black/15 p-1">
           <IconButton
             label="Previous measure"
             onClick={() => onSeek(previousMeasureStartBeat(song, currentBeat))}
@@ -123,7 +123,7 @@ export function PlayerControls({
           </IconButton>
         </div>
 
-        <div className="col-span-2 flex shrink-0 flex-wrap items-center gap-1 lg:col-auto lg:flex-nowrap">
+        <div className="flex min-w-0 flex-wrap items-center gap-1">
           <label className="relative">
             <Gauge
               aria-hidden="true"

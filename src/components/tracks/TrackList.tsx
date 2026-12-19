@@ -44,13 +44,13 @@ export const TrackList = memo(function TrackList({
           <SlidersHorizontal aria-hidden="true" className="h-4 w-4 text-[#e5a02a]" />
           <div className="min-w-0">
             <h2 className="text-[11px] font-bold uppercase text-zinc-200">Tracks & mixer</h2>
-            <p className="truncate text-[10px] text-zinc-500" title={sourceName}>{sourceName}</p>
+            <div className="flex min-w-0 items-center gap-1.5">
+              <p className="min-w-0 truncate text-[10px] text-zinc-500" title={sourceName}>{sourceName}</p>
+              <AudioSourceBadge backend={audioBackend} />
+            </div>
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <AudioSourceBadge backend={audioBackend} />
-          <span className="rounded bg-black/20 px-2 py-0.5 text-[10px] font-bold text-zinc-400">{song.tracks.length}</span>
-        </div>
+        <span className="rounded bg-black/20 px-2 py-0.5 text-[10px] font-bold text-zinc-400">{song.tracks.length}</span>
       </div>
 
       <div

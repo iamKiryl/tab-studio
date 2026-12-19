@@ -100,7 +100,7 @@ function buildGraph(context: AudioContext, stream: MediaStream, channelCount: nu
   });
   const pitchAnalyser = new AnalyserNode(context, { fftSize: 4096 });
   selected.connect(pitchAnalyser);
-  selected.connect(monitor);
+  // selected → (effects, see the graph effect) → monitor
   monitor.connect(limiter);
   limiter.connect(speakersOf(context));
   return { context, source, splitter, analysers, selected, monitor, limiter, pitchAnalyser, routedChannel: null };
@@ -151,7 +151,17 @@ function isMissingDevice(caught: unknown) {
   return caught instanceof DOMException && (caught.name === "OverconstrainedError" || caught.name === "NotFoundError");
 }
 
-export function useGuitarInput(context: AudioContext | null, saved: GuitarInputSettings = DEFAULT_GUITAR_INPUT_SETTINGS) {
+/** Something that sits between the selected channel and the guitar's volume: the effects. */
+export interface GuitarInsert {
+  attach(context: BaseAudioContext, input: AudioNode, output: AudioNode): void;
+  detach(): void;
+}
+
+export function useGuitarInput(
+  context: AudioContext | null,
+  saved: GuitarInputSettings = DEFAULT_GUITAR_INPUT_SETTINGS,
+  insert?: GuitarInsert,
+) {
   const [status, setStatus] = useState<GuitarInputStatus>("off");
   const [error, setError] = useState<string | null>(null);
   const [devices, setDevices] = useState<InputDevice[]>([]);
@@ -243,6 +253,11 @@ export function useGuitarInput(context: AudioContext | null, saved: GuitarInputS
     }
     const graph = buildGraph(context, stream, channelCount);
     graphRef.current = graph;
+    if (insert) {
+      insert.attach(context, graph.selected, graph.monitor);
+    } else {
+      graph.selected.connect(graph.monitor);
+    }
     const { channel: selected, listening: on, monitorGainDb: gainDb } = settingsRef.current;
     routeChannel(graph, selected);
     graph.monitor.gain.value = on ? dbToGain(gainDb) : 0;
@@ -255,12 +270,13 @@ export function useGuitarInput(context: AudioContext | null, saved: GuitarInputS
     });
 
     return () => {
+      insert?.detach();
       teardown(graph);
       if (graphRef.current === graph) {
         graphRef.current = null;
       }
     };
-  }, [channelCount, context, status, deviceId]);
+  }, [channelCount, context, status, deviceId, insert]);
 
   useEffect(() => {
     settingsRef.current = { channel, listening, monitorGainDb };

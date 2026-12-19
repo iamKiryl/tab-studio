@@ -4,6 +4,7 @@ import { GuitarInputPanel } from "../components/guitar/GuitarInputPanel";
 import { dbToGain, GUITAR_GAIN_DB, SONG_LEVEL_DB } from "../features/guitar-input/inputSignal";
 import { TRACK_TUNING, TUNING_PRESETS } from "../features/guitar-input/tunerTarget";
 import { useGuitarInput, type GuitarInputSettings } from "../features/guitar-input/useGuitarInput";
+import { useGuitarEffects } from "../features/effects/useGuitarEffects";
 import { setSongLevel } from "../features/playback/songLevel";
 import { importSongFile } from "../features/song-import/importSongFile";
 import { forgetLastSong, loadLastSong, saveLastSong } from "../features/settings/lastSong";
@@ -110,7 +111,8 @@ export function App() {
     activeLoopRange,
   );
   const [initialGuitarInput] = useState(savedGuitarInput);
-  const guitarInput = useGuitarInput(songAudio.audioContext, initialGuitarInput);
+  const guitarEffects = useGuitarEffects(song.tempo);
+  const guitarInput = useGuitarInput(songAudio.audioContext, initialGuitarInput, guitarEffects.rack);
   const guitarOn = guitarInput.status === "on";
 
   // The song is turned down against the guitar only while the guitar is connected.
@@ -251,6 +253,7 @@ export function App() {
             onSongLevelChange={setSongLevelDb}
             tunerPresetId={tunerPresetId}
             onTunerPresetChange={setTunerPresetId}
+            effects={guitarEffects}
           />
           <TrackList
             song={song}

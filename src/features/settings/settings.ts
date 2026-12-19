@@ -114,3 +114,5 @@ export function rememberMix(mixes: SongMixes, songId: string, mix: TrackMix): So
   const others = Object.entries(mixes).filter(([id]) => id !== songId);
   return Object.fromEntries([...others, [songId, mix]].slice(-MAX_SAVED_MIXES));
 }
+
+export const isBoolean: Validator<boolean> = (value) => (typeof value === "boolean" ? value : undefined);

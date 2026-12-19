@@ -2,6 +2,8 @@ import { Cable, Gauge, Headphones, Mic2, Music2, Plug, Timer } from "lucide-reac
 import { useEffect, useState } from "react";
 import type { Track } from "../../types/song";
 import type { useGuitarInput } from "../../features/guitar-input/useGuitarInput";
+import type { GuitarEffects } from "../../features/effects/useGuitarEffects";
+import { GuitarEffectsPanel } from "./GuitarEffectsPanel";
 import { GuitarTuner } from "./GuitarTuner";
 import {
   formatDb,
@@ -26,6 +28,7 @@ interface GuitarInputPanelProps {
   onSongLevelChange: (db: number) => void;
   tunerPresetId: string;
   onTunerPresetChange: (presetId: string) => void;
+  effects: GuitarEffects;
 }
 
 /**
@@ -41,6 +44,7 @@ export function GuitarInputPanel({
   onSongLevelChange,
   tunerPresetId,
   onTunerPresetChange,
+  effects,
 }: GuitarInputPanelProps) {
   const [tunerOpen, setTunerOpen] = useState(false);
   const playingAlong = playAlongTrack !== undefined;
@@ -193,6 +197,8 @@ export function GuitarInputPanel({
               {formatDb(songLevelDb)}
             </span>
           </div>
+
+          <GuitarEffectsPanel effects={effects} />
 
           <button
             type="button"

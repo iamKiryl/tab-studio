@@ -63,6 +63,19 @@ export function tapAudioOutput() {
     }
     return connect.apply(this, args);
   } as typeof AudioNode.prototype.connect;
+  (window as unknown as { __outputSamples: () => { samples: number[]; sampleRate: number } }).__outputSamples = () => {
+    const size = analysers[0]?.fftSize ?? 0;
+    const sum = new Float32Array(size);
+    const frame = new Float32Array(size);
+    for (const analyser of analysers) {
+      if (analyser.fftSize !== size) {
+        continue;
+      }
+      analyser.getFloatTimeDomainData(frame);
+      frame.forEach((sample, index) => (sum[index] += sample));
+    }
+    return { samples: Array.from(sum), sampleRate: analysers[0]?.context.sampleRate ?? 48_000 };
+  };
   (window as unknown as { __outputPeak: () => number }).__outputPeak = () => {
     let peak = 0;
     for (const analyser of analysers) {
@@ -77,6 +90,11 @@ export function tapAudioOutput() {
 }
 
 /** The loudest sample reaching the speakers right now. */
+/** The latest samples reaching the speakers (all tapped outputs added up) and their rate. */
+export function outputSamples() {
+  return (window as unknown as { __outputSamples: () => { samples: number[]; sampleRate: number } }).__outputSamples();
+}
+
 export function outputPeak() {
   return (window as unknown as { __outputPeak: () => number }).__outputPeak();
 }

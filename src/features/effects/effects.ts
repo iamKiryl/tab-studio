@@ -62,7 +62,8 @@ export const EFFECTS: Record<EffectKind, EffectDefinition> = {
       param("ratio", "Ratio", 1, 20, 0.5, 4, ":1"),
       param("attack", "Attack", 0.5, 100, 0.5, 5, "ms"),
       param("release", "Release", 20, 1000, 10, 150, "ms"),
-      param("makeup", "Makeup", 0, 24, 0.5, 6, "dB"),
+      // The browser's compressor already adds make-up gain of its own; this trims it.
+      param("makeup", "Makeup", -24, 12, 0.5, 0, "dB"),
     ],
   },
   drive: {
@@ -145,6 +146,26 @@ export function clampParam(spec: ParamSpec, value: unknown) {
   }
   const stepped = spec.min + Math.round((value - spec.min) / spec.step) * spec.step;
   return Math.min(spec.max, Math.max(spec.min, Number(stepped.toFixed(6))));
+}
+
+/** A parameter value as shown next to its control. */
+export function formatParam(spec: ParamSpec, value: number) {
+  if (spec.options) {
+    return spec.options[Math.round(value - spec.min)] ?? String(value);
+  }
+  const shown = spec.step < 1 ? value.toFixed(spec.step < 0.1 ? 2 : 1) : String(Math.round(value));
+  switch (spec.unit) {
+    case "dB":
+      return `${value > 0 ? "+" : ""}${shown} dB`;
+    case "Hz":
+      return value >= 1000 ? `${(value / 1000).toFixed(1)} kHz` : `${shown} Hz`;
+    case ":1":
+      return `${shown}:1`;
+    case "":
+      return shown;
+    default:
+      return `${shown} ${spec.unit}`;
+  }
 }
 
 /** Every parameter of an effect, from what is given (checked) and the defaults. */

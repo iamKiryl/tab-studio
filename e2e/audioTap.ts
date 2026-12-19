@@ -15,10 +15,17 @@ export function tapAudioOutput() {
   page.__audioContexts = [];
   page.__silenceSteps = [];
   const NativeAudioContext = window.AudioContext;
+  const close = NativeAudioContext.prototype.close;
+  NativeAudioContext.prototype.close = function (this: AudioContext) {
+    (this as unknown as { __closeCalls: number }).__closeCalls =
+      ((this as unknown as { __closeCalls?: number }).__closeCalls ?? 0) + 1;
+    return close.call(this);
+  };
   window.AudioContext = class extends NativeAudioContext {
     constructor(...args: ConstructorParameters<typeof AudioContext>) {
       super(...args);
       page.__audioContexts.push(this);
+      (this as unknown as { __createdBy: string }).__createdBy = new Error().stack ?? "";
     }
   };
   const start = OscillatorNode.prototype.start;
@@ -79,4 +86,15 @@ export function openAudioContexts() {
   return (window as unknown as { __audioContexts: AudioContext[] }).__audioContexts.filter(
     (context) => context.state !== "closed",
   ).length;
+}
+
+/** Where each open audio context was created: for a failure message. */
+export function openAudioContextOrigins() {
+  return (window as unknown as { __audioContexts: AudioContext[] }).__audioContexts
+    .filter((context) => context.state !== "closed")
+    .map((context) => {
+      const traced = context as unknown as { __createdBy: string; __closeCalls?: number };
+      return `${context.state}, close() called ${traced.__closeCalls ?? 0}x: ${traced.__createdBy.split("\n").slice(0, 3).join(" | ")}`;
+    })
+    .join("\n---\n");
 }

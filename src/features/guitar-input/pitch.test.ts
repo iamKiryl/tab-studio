@@ -97,18 +97,62 @@ describe("notes and strings", () => {
 });
 
 describe("tuner tuning", () => {
+  const base = { id: "t", color: "", muted: false, solo: false, measures: [] };
+
   it("uses the selected track's tuning, or standard tuning", async () => {
-    const { tunerTuning, playerStringNumber } = await import("./tunerTarget");
-    const base = { id: "t", color: "", muted: false, solo: false, measures: [] };
+    const { tunerTuning } = await import("./tunerTarget");
     expect(tunerTuning({ ...base, name: "Lead", instrument: "guitar", tuning: ["D2", "A2", "D3", "G3", "B3", "E4"] })).toMatchObject({
       notes: ["D2", "A2", "D3", "G3", "B3", "E4"],
       midi: [38, 45, 50, 55, 59, 64],
       source: "Lead",
     });
     expect(tunerTuning({ ...base, name: "Bass", instrument: "bass" }).notes).toEqual(["E1", "A1", "D2", "G2"]);
-    expect(tunerTuning({ ...base, name: "Drums", instrument: "drums" })).toMatchObject({ source: "Standard guitar" });
+    expect(tunerTuning({ ...base, name: "Drums", instrument: "drums" })).toMatchObject({ source: "Standard E" });
     expect(tunerTuning(undefined).midi).toEqual([40, 45, 50, 55, 59, 64]);
+  });
+
+  it("uses a chosen preset instead of the track, Drop C included", async () => {
+    const { tunerTuning, TUNING_PRESETS } = await import("./tunerTarget");
+    const track = { ...base, name: "Lead", instrument: "guitar" as const };
+    expect(tunerTuning(track, "guitar-drop-c")).toMatchObject({
+      notes: ["C2", "G2", "C3", "F3", "A3", "D4"],
+      midi: [36, 43, 48, 53, 57, 62],
+      source: "Drop C",
+    });
+    // An unknown preset (say, one removed later) falls back to the track.
+    expect(tunerTuning(track, "unknown")).toMatchObject({ source: "Lead", midi: [40, 45, 50, 55, 59, 64] });
+    // Every preset is low to high and parses.
+    for (const preset of TUNING_PRESETS) {
+      const midi = tunerTuning(track, preset.id).midi;
+      expect(midi.every((note, index) => index === 0 || note > midi[index - 1]), preset.name).toBe(true);
+    }
+  });
+
+  it("numbers strings as players do", async () => {
+    const { playerStringNumber } = await import("./tunerTarget");
     expect(playerStringNumber(1, 6)).toBe(6);
     expect(playerStringNumber(6, 6)).toBe(1);
+  });
+
+  it("measures against a chosen string, however far off it is", async () => {
+    const { stringTarget } = await import("./tunerTarget");
+    const dropC = [36, 43, 48, 53, 57, 62];
+    // A low string still in E standard, being tuned down to C.
+    const target = stringTarget(midiToFrequency(40), dropC, 1)!;
+    expect(target).toMatchObject({ stringNumber: 1, name: "C2" });
+    expect(target.cents).toBeCloseTo(400);
+    // The nearest string would have been G2, the wrong one.
+    expect(nearestString(midiToFrequency(40), dropC)!.name).toBe("G2");
+    expect(stringTarget(100, dropC, 7)).toBeNull();
+  });
+
+  it("says which way to turn the peg", async () => {
+    const { tuneDirection, describeOffset } = await import("./tunerTarget");
+    expect(tuneDirection(-12)).toBe("up");
+    expect(tuneDirection(9)).toBe("down");
+    expect(tuneDirection(2.5)).toBe("in-tune");
+    expect(describeOffset(-12.4)).toBe("12 cents");
+    expect(describeOffset(400)).toBe("4.0 semitones");
+    expect(describeOffset(-150)).toBe("1.5 semitones");
   });
 });

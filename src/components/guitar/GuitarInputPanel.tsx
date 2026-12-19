@@ -1,6 +1,6 @@
 import { Cable, Gauge, Headphones, Plug, Timer } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { TunerTuning } from "../../features/guitar-input/tunerTarget";
+import type { Track } from "../../types/song";
 import type { useGuitarInput } from "../../features/guitar-input/useGuitarInput";
 import { GuitarTuner } from "./GuitarTuner";
 import {
@@ -15,7 +15,7 @@ import { cn } from "../../utils/classNames";
 type GuitarInput = ReturnType<typeof useGuitarInput>;
 
 /** Connects an instrument through an audio interface: device, channel, level, listening, latency. */
-export function GuitarInputPanel({ input, tuning }: { input: GuitarInput; tuning: TunerTuning }) {
+export function GuitarInputPanel({ input, track }: { input: GuitarInput; track: Track | undefined }) {
   const [tunerOpen, setTunerOpen] = useState(false);
   return (
     <section aria-label="Guitar input" className="border-b border-black/40 px-3 py-2.5 text-zinc-100">
@@ -121,7 +121,7 @@ export function GuitarInputPanel({ input, tuning }: { input: GuitarInput; tuning
             <Gauge aria-hidden="true" className="h-3.5 w-3.5" />
             Tuner
           </button>
-          {tunerOpen && <GuitarTuner readSignal={input.readSignal} tuning={tuning} />}
+          {tunerOpen && <GuitarTuner readSignal={input.readSignal} track={track} />}
 
           <div className="space-y-1 text-[10px] text-zinc-400" data-testid="guitar-latency">
             {input.latency && (

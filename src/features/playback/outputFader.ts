@@ -1,3 +1,4 @@
+import { fadeParam, setParamNow } from "./paramFade";
 import { songBusFor } from "./songLevel";
 
 /** How long the output takes to fade out before a stop or a jump, and back in after a jump. */
@@ -36,14 +37,7 @@ const browserTimers: Timers = {
 
 /** Moves a gain from where it is now to `target` over the fade time, without a jump. */
 function rampGain(gain: AudioParam, now: number, target: number) {
-  if (typeof gain.cancelAndHoldAtTime === "function") {
-    gain.cancelAndHoldAtTime(now);
-  } else {
-    const current = gain.value;
-    gain.cancelScheduledValues(now);
-    gain.setValueAtTime(current, now);
-  }
-  gain.linearRampToValueAtTime(target, now + OUTPUT_FADE_SECONDS);
+  fadeParam(gain, target, now, OUTPUT_FADE_SECONDS);
 }
 
 function isSilent(samples: Float32Array) {
@@ -129,8 +123,7 @@ export function installOutputFader(output: FadeableOutput, timers: Timers = brow
     finishPause();
     finishReset();
     // The first note starts from silence anyway; open the gain at once so its attack is kept.
-    fader.gain.cancelScheduledValues(context.currentTime);
-    fader.gain.setValueAtTime(1, context.currentTime);
+    setParamNow(fader.gain, 1, context.currentTime);
     play();
   };
 

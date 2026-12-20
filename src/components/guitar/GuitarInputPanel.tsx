@@ -5,8 +5,10 @@ import type { useGuitarInput } from "../../features/guitar-input/useGuitarInput"
 import type { GuitarEffects } from "../../features/effects/useGuitarEffects";
 import { GuitarEffectsPanel } from "./GuitarEffectsPanel";
 import { GuitarTuner } from "./GuitarTuner";
+import { NoteCheckPanel } from "./NoteCheckPanel";
 import { TakePanel } from "./TakePanel";
 import type { TakeControl } from "../../features/recording/useTake";
+import type { NoteCheckControl } from "../../features/note-check/useNoteCheck";
 import {
   formatDb,
   GUITAR_GAIN_DB,
@@ -33,6 +35,7 @@ interface GuitarInputPanelProps {
   effects: GuitarEffects;
   take: TakeControl;
   roundTrip: { ms: number; measured: boolean } | null;
+  noteCheck: NoteCheckControl;
 }
 
 /**
@@ -51,6 +54,7 @@ export function GuitarInputPanel({
   effects,
   take,
   roundTrip,
+  noteCheck,
 }: GuitarInputPanelProps) {
   const [tunerOpen, setTunerOpen] = useState(false);
   const playingAlong = playAlongTrack !== undefined;
@@ -265,6 +269,11 @@ export function GuitarInputPanel({
       {take.supported && (input.status === "on" || take.take) && (
         <div className="mt-2.5">
           <TakePanel take={take} roundTrip={roundTrip} />
+        </div>
+      )}
+      {noteCheck.supported && input.status === "on" && (
+        <div className="mt-2.5">
+          <NoteCheckPanel check={noteCheck} trackName={track?.name} latencyKnown={roundTrip !== null} />
         </div>
       )}
     </section>

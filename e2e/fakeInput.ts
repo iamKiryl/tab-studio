@@ -40,22 +40,51 @@ export function fakeStringInput() {
  * sends to the speakers of an audio context comes back on the input exactly CABLE_SECONDS
  * later (a delay node, not a media stream, whose latency would vary). The song played into it
  * records as a take, and "Measure with a cable" measures it. Install after tapAudioOutput
- * (both wrap AudioNode.connect).
+ * (both wrap AudioNode.connect). `__cable` makes the cable longer than it was measured
+ * (`setDelay`), or plays every note at one wrong pitch (`wrongNote`: the sound's envelope on a
+ * steady tone, so the attacks stay where they were).
  */
 export function fakeCableInput() {
   const CABLE_SECONDS = 0.025;
-  const cables = new WeakMap<BaseAudioContext, { sum: GainNode; delay: DelayNode }>();
+  type Cable = { sum: GainNode; shaper: WaveShaperNode; delay: DelayNode };
+  const cables = new WeakMap<BaseAudioContext, Cable>();
+  const made: Cable[] = [];
   const connect = AudioNode.prototype.connect as (...args: unknown[]) => unknown;
   const cableOf = (context: BaseAudioContext) => {
     let cable = cables.get(context);
     if (!cable) {
       const sum = new GainNode(context);
+      // No curve: the shaper passes the sound unchanged.
+      const shaper = new WaveShaperNode(context);
       const delay = new DelayNode(context, { maxDelayTime: 1, delayTime: CABLE_SECONDS });
-      connect.call(sum, delay);
-      cable = { sum, delay };
+      connect.call(sum, shaper);
+      connect.call(shaper, delay);
+      cable = { sum, shaper, delay };
       cables.set(context, cable);
+      made.push(cable);
     }
     return cable;
+  };
+  (window as unknown as { __cable: { setDelay(seconds: number): void; wrongNote(hz: number): void } }).__cable = {
+    setDelay(seconds) {
+      made.forEach((cable) => cable.delay.delayTime.setValueAtTime(seconds, cable.delay.context.currentTime));
+    },
+    wrongNote(hz) {
+      made.forEach(({ shaper, delay }) => {
+        const context = shaper.context;
+        shaper.disconnect();
+        // Full-wave rectified and smoothed: the envelope, which opens a gate on the tone.
+        shaper.curve = new Float32Array(2049).map((_, index) => 2 * Math.abs(index / 1024 - 1));
+        const smooth = new BiquadFilterNode(context, { type: "lowpass", frequency: 60, Q: 0.5 });
+        const tone = new OscillatorNode(context, { type: "triangle", frequency: hz });
+        const gate = new GainNode(context, { gain: 0 });
+        connect.call(shaper, smooth);
+        connect.call(smooth, gate.gain);
+        connect.call(tone, gate);
+        connect.call(gate, delay);
+        tone.start();
+      });
+    },
   };
   // What comes from the input itself (the guitar's limiter, silent sinks that keep a recorder
   // or a detector running) is left off the cable: a loop through a delay node is processed in

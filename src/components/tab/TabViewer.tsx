@@ -17,14 +17,15 @@ import {
 } from "../../features/song-reader/scoreSystems";
 import { cn } from "../../utils/classNames";
 import { measureScrollTarget, readVisibleBand } from "./autoScroll";
-import { laneHitClassName, tabNoteClassName } from "./tabNoteStyles";
+import { laneHitClassName, tabNoteClassName, verdictLabel } from "./tabNoteStyles";
+import type { NoteVerdict } from "../../features/note-check/noteCheck";
 import {
   DRUM_LANES,
   drumNotationMark,
   drumPieceLabel,
   drumPieceScoreLabel,
 } from "../../utils/drums";
-import { formatTechnique, getDisplayStrings, isFrettedTrack } from "../../utils/guitar";
+import { formatTechnique, getDisplayStrings, isFrettedTrack, midiToNoteName } from "../../utils/guitar";
 import {
   beatToMeasureNumber,
   beatWithinMeasure,
@@ -41,7 +42,11 @@ interface TabViewerProps {
   track: Track;
   currentBeat: number;
   onSeek: (beat: number) => void;
+  /** What the note check says of each note played, by event id. */
+  verdicts?: ReadonlyMap<string, NoteVerdict>;
 }
+
+const NO_VERDICTS: ReadonlyMap<string, NoteVerdict> = new Map();
 
 const MEASURES_PER_SYSTEM = 4;
 
@@ -55,7 +60,7 @@ export function TabViewer(props: TabViewerProps) {
   return <KeyboardRollView {...props} />;
 }
 
-function FrettedTabView({ song, track, currentBeat, onSeek }: TabViewerProps) {
+function FrettedTabView({ song, track, currentBeat, onSeek, verdicts = NO_VERDICTS }: TabViewerProps) {
   const measuresPerSystem = useMeasuresPerSystem();
   const currentMeasure = beatToMeasureNumber(song, currentBeat);
   const currentSystemIndex = getSystemIndexForMeasure(track.measures, currentMeasure, measuresPerSystem);
@@ -109,6 +114,7 @@ function FrettedTabView({ song, track, currentBeat, onSeek }: TabViewerProps) {
                     currentBeat={currentBeat}
                     currentMeasure={currentMeasure}
                     activeEventIds={activeEventIds}
+                    verdicts={verdicts}
                     onSeek={onSeek}
                   />
                 </div>
@@ -128,6 +134,7 @@ interface FrettedSystemProps {
   currentBeat: number;
   currentMeasure: number;
   activeEventIds: Set<string>;
+  verdicts: ReadonlyMap<string, NoteVerdict>;
   onSeek: (beat: number) => void;
 }
 
@@ -138,6 +145,7 @@ function FrettedSystem({
   currentBeat,
   currentMeasure,
   activeEventIds,
+  verdicts,
   onSeek,
 }: FrettedSystemProps) {
   const columns = `38px ${measures
@@ -195,6 +203,7 @@ function FrettedSystem({
             currentBeat={currentBeat}
             currentMeasure={currentMeasure}
             activeEventIds={activeEventIds}
+            verdicts={verdicts}
             onSeek={onSeek}
           />
         )),
@@ -211,6 +220,7 @@ interface FrettedLaneProps {
   currentBeat: number;
   currentMeasure: number;
   activeEventIds: Set<string>;
+  verdicts: ReadonlyMap<string, NoteVerdict>;
   onSeek: (beat: number) => void;
 }
 
@@ -222,6 +232,7 @@ const FrettedLane = memo(function FrettedLane({
   currentBeat,
   currentMeasure,
   activeEventIds,
+  verdicts,
   onSeek,
 }: FrettedLaneProps) {
   const duration = measureDurationBeats(song, measure.number);
@@ -252,15 +263,20 @@ const FrettedLane = memo(function FrettedLane({
             const alignToMeasureEnd = left > 96;
             const active = activeEventIds.has(event.id);
             const technique = formatTechnique(note.technique ?? event.technique);
+            const verdict = verdicts.get(event.id);
+            const judgement = verdict
+              ? verdictLabel(verdict.kind, verdict.offsetMs, verdict.playedMidi === null ? null : midiToNoteName(verdict.playedMidi, true))
+              : undefined;
 
             return (
               <button
                 key={`${event.id}-${note.stringNumber}-${note.fret}`}
                 type="button"
                 onClick={() => onSeek(eventAbsoluteBeat(song, measure, event))}
-                title={[event.label, technique].filter(Boolean).join(" · ")}
+                title={[event.label, technique, judgement].filter(Boolean).join(" · ")}
                 data-playing={active || undefined}
-                className={tabNoteClassName(active, event.notes.length > 1)}
+                data-verdict={verdict?.kind}
+                className={tabNoteClassName(active, event.notes.length > 1, verdict?.kind)}
                 style={{
                   left: alignToMeasureEnd ? undefined : `${left}%`,
                   right: alignToMeasureEnd ? 0 : undefined,
@@ -296,7 +312,10 @@ function areFrettedLanePropsEqual(previous: FrettedLaneProps, next: FrettedLaneP
   const isCurrentMeasure = next.measure.number === next.currentMeasure;
   const hadActiveEvent = previous.measure.events.some((event) => previous.activeEventIds.has(event.id));
   const hasActiveEvent = next.measure.events.some((event) => next.activeEventIds.has(event.id));
-  return !wasCurrentMeasure && !isCurrentMeasure && !hadActiveEvent && !hasActiveEvent;
+  const verdictsChanged =
+    previous.verdicts !== next.verdicts &&
+    previous.measure.events.some((event) => previous.verdicts.get(event.id) !== next.verdicts.get(event.id));
+  return !wasCurrentMeasure && !isCurrentMeasure && !hadActiveEvent && !hasActiveEvent && !verdictsChanged;
 }
 
 function DrumTabView({ song, track, currentBeat, onSeek }: TabViewerProps) {

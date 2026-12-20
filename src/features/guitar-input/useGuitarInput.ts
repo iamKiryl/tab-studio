@@ -349,6 +349,8 @@ export function useGuitarInput(
 
   /** The guitar as heard, after the effects: what a take records. Null while not connected. */
   const readRecordSource = useCallback(() => graphRef.current?.recordTap ?? null, []);
+  /** The guitar before the effects, as the tuner hears it: what the note check listens to. */
+  const readCheckSource = useCallback(() => graphRef.current?.selected ?? null, []);
 
   /** Peak level of each input channel right now, in dBFS (read by the meters, not stored). */
   const readLevels = useCallback(() => {
@@ -432,6 +434,7 @@ export function useGuitarInput(
     readLevels,
     readSignal,
     readRecordSource,
+    readCheckSource,
     latency,
     measuredMs,
     measuring,

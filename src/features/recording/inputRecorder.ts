@@ -88,9 +88,13 @@ function loadRecorder(context: AudioContext) {
   return load;
 }
 
-/** Records a node's signal with context frame stamps, from `arm` until `finish`. */
+/**
+ * Records a node's signal with context frame stamps, from `arm` until `finish`; or, given
+ * `onChunk`, hands each chunk over as it comes and keeps none.
+ */
 export class InputRecorder {
   private readonly chunks: InputChunk[] = [];
+  private last: InputChunk | null = null;
   private flushed: ((frame: number) => void) | null = null;
 
   private constructor(
@@ -98,10 +102,17 @@ export class InputRecorder {
     private readonly node: AudioWorkletNode,
     private readonly sink: GainNode,
     private readonly source: AudioNode,
+    private readonly onChunk: ((chunk: InputChunk) => void) | null,
   ) {
     node.port.onmessage = (event: MessageEvent<{ cmd: string; frame: number; samples?: Float32Array }>) => {
       if (event.data.cmd === "chunk") {
-        this.chunks.push({ frame: event.data.frame, samples: event.data.samples! });
+        const chunk = { frame: event.data.frame, samples: event.data.samples! };
+        this.last = chunk;
+        if (this.onChunk) {
+          this.onChunk(chunk);
+        } else {
+          this.chunks.push(chunk);
+        }
       } else if (event.data.cmd === "flushed") {
         this.flushed?.(event.data.frame);
         this.flushed = null;
@@ -109,7 +120,7 @@ export class InputRecorder {
     };
   }
 
-  static async create(context: AudioContext, source: AudioNode) {
+  static async create(context: AudioContext, source: AudioNode, onChunk: ((chunk: InputChunk) => void) | null = null) {
     await loadRecorder(context);
     const node = new AudioWorkletNode(context, "take-recorder", {
       numberOfInputs: 1,
@@ -122,14 +133,14 @@ export class InputRecorder {
     source.connect(node);
     node.connect(sink);
     sink.connect(speakersOf(context));
-    const recorder = new InputRecorder(context, node, sink, source);
+    const recorder = new InputRecorder(context, node, sink, source, onChunk);
     node.port.postMessage({ cmd: "arm" });
     return recorder;
   }
 
   /** The context frame the input has been recorded up to (the latest chunk's end). */
   get recordedUntil() {
-    const last = this.chunks.at(-1);
+    const last = this.last;
     return last ? last.frame + last.samples.length : 0;
   }
 

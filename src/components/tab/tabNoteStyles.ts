@@ -1,3 +1,4 @@
+import type { VerdictKind } from "../../features/note-check/noteCheck";
 import { cn } from "../../utils/classNames";
 
 const FRETTED_NOTE_BASE =
@@ -14,13 +15,33 @@ const LANE_HIT_BASE =
  * The highlight switches instantly, with no animation or transition: in fast passages
  * per-note effects flicker and make the notes hard to read.
  */
-export function tabNoteClassName(active: boolean, isChord: boolean) {
+export function tabNoteClassName(active: boolean, isChord: boolean, verdict?: VerdictKind) {
+  const judged = !active && verdict !== undefined;
   return cn(
     FRETTED_NOTE_BASE,
     active && isChord && "border-[#d58a18] bg-[#e9a32f] text-[#292e35] ring-2 ring-[#f9d891]",
     active && !isChord && "border-[#2e79bd] bg-[#2f80c9] text-white ring-2 ring-blue-200",
-    !active && "border-zinc-300 bg-white text-zinc-900 hover:border-zinc-500",
+    judged && verdict === "hit" && "border-emerald-600 bg-emerald-500 text-white",
+    judged && verdict !== "hit" && "border-rose-700 bg-rose-600 text-white",
+    !active && !judged && "border-zinc-300 bg-white text-zinc-900 hover:border-zinc-500",
   );
+}
+
+/** What the note check says of a note, for its tooltip. */
+export function verdictLabel(kind: VerdictKind, offsetMs: number | null, playedName: string | null) {
+  const offset = offsetMs === null ? "" : ` (${offsetMs > 0 ? "+" : ""}${Math.round(offsetMs)} ms)`;
+  switch (kind) {
+    case "hit":
+      return `In time${offset}`;
+    case "early":
+      return `Early${offset}`;
+    case "late":
+      return `Late${offset}`;
+    case "wrong":
+      return playedName ? `Wrong note: ${playedName}${offset}` : `No clear note${offset}`;
+    case "missed":
+      return "Missed";
+  }
 }
 
 /** Classes for a hit in the drum tab or the keyboard roll. */

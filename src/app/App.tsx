@@ -3,6 +3,7 @@ import { DrumMonitor } from "../components/drums/DrumMonitor";
 import { GuitarInputPanel } from "../components/guitar/GuitarInputPanel";
 import { dbToGain, GUITAR_GAIN_DB, reportedRoundTripMs, SONG_LEVEL_DB } from "../features/guitar-input/inputSignal";
 import { useTake } from "../features/recording/useTake";
+import { useNoteCheck } from "../features/note-check/useNoteCheck";
 import { rackLatencyMs } from "../features/recording/rackLatency";
 import { TRACK_TUNING, TUNING_PRESETS } from "../features/guitar-input/tunerTarget";
 import { useGuitarInput, type GuitarInputSettings } from "../features/guitar-input/useGuitarInput";
@@ -167,6 +168,15 @@ export function App() {
     setSpeed: playback.setSpeed,
     playbackGain: dbToGain(guitarInput.monitorGainDb),
   });
+  const noteCheck = useNoteCheck({
+    song,
+    track: selectedTrack,
+    context: songAudio.audioContext,
+    inputOn: guitarOn,
+    readCheckSource: guitarInput.readCheckSource,
+    roundTripMs: roundTrip?.ms ?? null,
+    subscribeRuns: songAudio.subscribeRuns,
+  });
 
   // The song is turned down against the guitar only while the guitar is connected.
   useEffect(() => {
@@ -320,6 +330,7 @@ export function App() {
             effects={guitarEffects}
             take={take}
             roundTrip={roundTrip}
+            noteCheck={noteCheck}
           />
           <TrackList
             song={song}
@@ -374,7 +385,13 @@ export function App() {
             )}
           </div>
         )}
-        <TabViewer song={song} track={selectedTrack} currentBeat={playback.currentBeat} onSeek={playback.seek} />
+        <TabViewer
+          song={song}
+          track={selectedTrack}
+          currentBeat={playback.currentBeat}
+          onSeek={playback.seek}
+          verdicts={noteCheck.verdicts}
+        />
       </div>
     </AppLayout>
   );

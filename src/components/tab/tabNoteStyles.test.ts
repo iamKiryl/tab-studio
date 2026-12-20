@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { laneHitClassName, tabNoteClassName } from "./tabNoteStyles";
+import { laneHitClassName, tabNoteClassName, verdictLabel } from "./tabNoteStyles";
 
 function classes(className: string) {
   return className.split(/\s+/);
@@ -46,5 +46,26 @@ describe("tab note classes", () => {
   it("does the same for drum and keyboard hits", () => {
     expect(backgrounds(laneHitClassName(true))).toEqual(["bg-[#2f80c9]"]);
     expect(backgrounds(laneHitClassName(false))).toEqual(["bg-white"]);
+  });
+});
+
+describe("note check colours", () => {
+  it("paints a note in time green and any other verdict red, with one background", () => {
+    expect(backgrounds(tabNoteClassName(false, false, "hit"))).toEqual(["bg-emerald-500"]);
+    for (const kind of ["early", "late", "wrong", "missed"] as const) {
+      expect(backgrounds(tabNoteClassName(false, false, kind))).toEqual(["bg-rose-600"]);
+    }
+  });
+
+  it("lets the playing highlight win over a verdict", () => {
+    expect(backgrounds(tabNoteClassName(true, false, "missed"))).toEqual(["bg-[#2f80c9]"]);
+  });
+
+  it("says what was wrong, with the offset", () => {
+    expect(verdictLabel("late", 82.4, "E2")).toBe("Late (+82 ms)");
+    expect(verdictLabel("early", -61, "E2")).toBe("Early (-61 ms)");
+    expect(verdictLabel("wrong", 3, "F2")).toBe("Wrong note: F2 (+3 ms)");
+    expect(verdictLabel("wrong", 3, null)).toBe("No clear note (+3 ms)");
+    expect(verdictLabel("missed", null, null)).toBe("Missed");
   });
 });

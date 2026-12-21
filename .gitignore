@@ -14,3 +14,7 @@ playwright-report/
 
 # Scores without a free licence, kept only on this computer
 test-fixtures/local/
+
+# The high-quality sound bank (38 MB): fetched with `npm run sounds:get`
+public/soundbanks/*.sf3
+public/soundbanks/*.part

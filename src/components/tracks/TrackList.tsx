@@ -2,6 +2,9 @@ import { memo, useState } from "react";
 import type { AudioBackend } from "../../features/playback/useSongAudio";
 import { AudioSourceBadge } from "../player/AudioSourceBadge";
 import { ChevronDown, ChevronRight, Drum, Guitar, Music2, Piano, SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { SoundQualityControl } from "./SoundQualityControl";
+import type { SoundQuality } from "../../features/sound-bank/loadSoundBank";
+import type { SoundBankControl } from "../../features/sound-bank/useSoundBank";
 import { GuitarEffectsPanel } from "../guitar/GuitarEffectsPanel";
 import type { EffectsPanelModel } from "../../features/effects/useGuitarEffects";
 import type { InstrumentType, Song, Track, TrackMix } from "../../types/song";
@@ -24,6 +27,9 @@ interface TrackListProps {
   song: Song;
   sourceName: string;
   audioBackend: AudioBackend;
+  soundBank: SoundBankControl;
+  /** The bank the song plays through now. */
+  bankInUse: SoundQuality;
   selectedTrackId: string;
   trackMix: TrackMix;
   /** The track the player plays themself: silent in the song. */
@@ -55,6 +61,8 @@ export const TrackList = memo(function TrackList({
   song,
   sourceName,
   audioBackend,
+  soundBank,
+  bankInUse,
   selectedTrackId,
   trackMix,
   playAlongTrackId = null,
@@ -124,6 +132,7 @@ export const TrackList = memo(function TrackList({
           />
           <span className="text-right text-[9px] font-semibold tabular-nums text-zinc-400">{roomPercent}%</span>
         </label>
+        <SoundQualityControl bank={soundBank} inUse={bankInUse} />
       </div>
 
       <div

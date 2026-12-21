@@ -17,6 +17,7 @@ import {
 } from "./audioEngine";
 import type { ExternalPlaybackClock } from "./playbackClock";
 import { useAlphaSynthAudio } from "./useAlphaSynthAudio";
+import type { SoundBank } from "../sound-bank/loadSoundBank";
 import type { TrackEffectsMap } from "../effects/trackEffects";
 
 interface AudioLoopRange {
@@ -51,6 +52,7 @@ export function useSongAudio(
   speed: number,
   loopRange?: AudioLoopRange,
   trackEffects?: TrackEffectsMap,
+  highBank: SoundBank | null = null,
 ) {
   const alphaSynth = useAlphaSynthAudio(
     song,
@@ -64,6 +66,7 @@ export function useSongAudio(
     clock.metronomeEnabled,
     trackEffects,
     song.tempo,
+    highBank,
   );
   const {
     available: alphaSynthAvailable,
@@ -101,11 +104,13 @@ export function useSongAudio(
   useEffect(() => {
     document.documentElement.dataset.audioBackend = backend;
     document.documentElement.dataset.audioOutput = outputMode ?? "none";
+    document.documentElement.dataset.soundBank = alphaSynth.bankInUse;
     return () => {
       delete document.documentElement.dataset.audioBackend;
       delete document.documentElement.dataset.audioOutput;
+      delete document.documentElement.dataset.soundBank;
     };
-  }, [backend, outputMode]);
+  }, [alphaSynth.bankInUse, backend, outputMode]);
 
   const prepareAudio = useCallback(async () => {
     // The oscillator engine has its own audio context: wake it only while it is the one that
@@ -131,6 +136,8 @@ export function useSongAudio(
   return {
     audioContext,
     backend,
+    /** The sound bank the synthesizer plays. */
+    bankInUse: alphaSynth.bankInUse,
     prepareAudio,
     /** Tracks can have effects only with the synthesizer's AudioWorklet output. */
     trackEffectsSupported: alphaSynth.trackEffectsSupported,

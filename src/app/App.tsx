@@ -3,6 +3,7 @@ import { DrumMonitor } from "../components/drums/DrumMonitor";
 import { GuitarInputPanel } from "../components/guitar/GuitarInputPanel";
 import { dbToGain, GUITAR_GAIN_DB, reportedRoundTripMs, SONG_LEVEL_DB } from "../features/guitar-input/inputSignal";
 import { useTake } from "../features/recording/useTake";
+import { useSoundBank } from "../features/sound-bank/useSoundBank";
 import { useNoteCheck } from "../features/note-check/useNoteCheck";
 import { rackLatencyMs } from "../features/recording/rackLatency";
 import { TRACK_TUNING, TUNING_PRESETS } from "../features/guitar-input/tunerTarget";
@@ -119,6 +120,7 @@ export function App() {
   const heardMix = useMemo(() => withPlayAlong(trackMix, playAlongTrack?.id ?? null), [playAlongTrack, trackMix]);
   const guitarEffects = useGuitarEffects(song.tempo);
   const trackEffects = useTrackEffects(song, guitarEffects);
+  const soundBank = useSoundBank();
   const songAudio = useSongAudio(
     song,
     heardMix,
@@ -127,6 +129,7 @@ export function App() {
     playback.speed,
     activeLoopRange,
     trackEffects.effects,
+    soundBank.bank,
   );
   const [initialGuitarInput] = useState(savedGuitarInput);
   const trackEffectsProps = useMemo(
@@ -336,6 +339,8 @@ export function App() {
             song={song}
             sourceName={sourceName}
             audioBackend={songAudio.backend}
+            soundBank={soundBank}
+            bankInUse={songAudio.bankInUse}
             selectedTrackId={selectedTrackId}
             trackMix={trackMix}
             playAlongTrackId={playAlongTrack?.id ?? null}

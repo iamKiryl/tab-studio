@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FRETS, fretMarkerPositions } from "./fretboardLayout";
+import { fretCenter, FRETS, fretMarkerPositions } from "./fretboardLayout";
 
 const fretsWith = (dots: number) => FRETS.filter((fret) => fretMarkerPositions(fret, 6).length === dots);
 
@@ -30,5 +30,12 @@ describe("fret markers", () => {
         expect(position).toBeLessThanOrEqual(strings - 1);
       }
     }
+  });
+});
+
+describe("fret positions", () => {
+  it("share the width left after the string names", () => {
+    expect(fretCenter(0, 1044, 44)).toBe(64);
+    expect(fretCenter(24, 1044, 44)).toBe(1024);
   });
 });

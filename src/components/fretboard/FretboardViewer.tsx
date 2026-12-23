@@ -1,20 +1,22 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
-import type { FretboardNoteDisplay, FretboardOrientation, Song, Track } from "../../types/song";
+import type { FretboardNoteDisplay, FretboardOrientation, FretboardSize, Song, Track } from "../../types/song";
 import { getActiveFrettedNotes, type ActiveFrettedNote } from "../../features/song-reader/noteSelectors";
 import { cn } from "../../utils/classNames";
 import { formatTechnique, getDisplayStrings, isFrettedTrack } from "../../utils/guitar";
 import { beatToMeasureNumber } from "../../utils/musicTime";
 import { EmptyState } from "../song/EmptyState";
-import { FRETS, fretMarkerPositions } from "./fretboardLayout";
+import { FRETBOARD_SIZES, fretCenter, FRETS, fretMarkerPositions } from "./fretboardLayout";
 
 interface FretboardViewerProps {
   song: Song;
   track: Track;
   currentBeat: number;
   orientation: FretboardOrientation;
+  size: FretboardSize;
   noteDisplay: FretboardNoteDisplay;
   onOrientationChange: (orientation: FretboardOrientation) => void;
+  onSizeChange: (size: FretboardSize) => void;
   onNoteDisplayChange: (display: FretboardNoteDisplay) => void;
 }
 
@@ -23,8 +25,10 @@ export function FretboardViewer({
   track,
   currentBeat,
   orientation,
+  size,
   noteDisplay,
   onOrientationChange,
+  onSizeChange,
   onNoteDisplayChange,
 }: FretboardViewerProps) {
   const boardScrollerRef = useRef<HTMLDivElement | null>(null);
@@ -44,9 +48,10 @@ export function FretboardViewer({
     }
 
     if (orientation === "horizontal") {
-      const targetLeft = 60 + activeFret * 44;
-      const visibleStart = scroller.scrollLeft + 70;
-      const visibleEnd = scroller.scrollLeft + scroller.clientWidth - 44;
+      const { labelWidth, minFretWidth } = FRETBOARD_SIZES[size];
+      const targetLeft = fretCenter(activeFret, scroller.scrollWidth, labelWidth);
+      const visibleStart = scroller.scrollLeft + minFretWidth;
+      const visibleEnd = scroller.scrollLeft + scroller.clientWidth - minFretWidth;
       if (targetLeft < visibleStart || targetLeft > visibleEnd) {
         scroller.scrollTo({
           behavior: "smooth",
@@ -65,7 +70,7 @@ export function FretboardViewer({
         top: Math.max(0, targetTop - scroller.clientHeight / 2),
       });
     }
-  }, [activeFret, activeFretSignature, isCollapsed, orientation]);
+  }, [activeFret, activeFretSignature, isCollapsed, orientation, size]);
 
   if (!frettedTrack) {
     return (
@@ -109,6 +114,17 @@ export function FretboardViewer({
             ]}
             onChange={onOrientationChange}
           />
+          {orientation === "horizontal" && (
+            <SegmentedControl
+              label="Fretboard size"
+              value={size}
+              options={[
+                { label: "Fit", value: "fit" },
+                { label: "Large", value: "large" },
+              ]}
+              onChange={onSizeChange}
+            />
+          )}
           <SegmentedControl
             label="Note display"
             value={noteDisplay}
@@ -161,13 +177,14 @@ export function FretboardViewer({
             className={cn(
               "max-w-full bg-[#171b20] p-1.5",
               orientation === "horizontal"
-                ? "max-h-[190px] overflow-x-auto overflow-y-hidden"
+                ? "overflow-x-auto overflow-y-hidden"
                 : "max-h-[280px] overflow-auto",
             )}
           >
             {orientation === "horizontal" ? (
               <HorizontalFretboard
                 strings={strings}
+                size={size}
                 activeByPosition={activeByPosition}
                 noteDisplay={noteDisplay}
                 trackColor={track.color}
@@ -222,14 +239,22 @@ interface BoardProps {
   trackColor: string;
 }
 
-function HorizontalFretboard({ strings, activeByPosition, noteDisplay, trackColor }: BoardProps) {
+interface HorizontalFretboardProps extends BoardProps {
+  size: FretboardSize;
+}
+
+function HorizontalFretboard({ strings, size, activeByPosition, noteDisplay, trackColor }: HorizontalFretboardProps) {
+  const { labelWidth, minFretWidth, maxFretWidth, rowHeight } = FRETBOARD_SIZES[size];
   return (
-    <div className="w-[1160px]">
+    <div
+      className={size === "large" ? "w-max" : undefined}
+      style={{ minWidth: labelWidth + FRETS.length * minFretWidth }}
+    >
       <div
-        className="relative grid items-center"
+        className="relative grid"
         style={{
-          gridTemplateColumns: "60px repeat(25, 44px)",
-          gridTemplateRows: `20px repeat(${strings.length}, 24px)`,
+          gridTemplateColumns: `${labelWidth}px repeat(${FRETS.length}, minmax(${minFretWidth}px, ${maxFretWidth}))`,
+          gridTemplateRows: `20px repeat(${strings.length}, ${rowHeight}px)`,
         }}
       >
         <FretMarkers stringCount={strings.length} orientation="horizontal" />
@@ -237,6 +262,7 @@ function HorizontalFretboard({ strings, activeByPosition, noteDisplay, trackColo
         {FRETS.map((fret) => (
           <span
             key={fret}
+            data-fret-number={fret}
             className={cn(
               "flex h-5 items-center justify-center border-b border-zinc-700 text-[9px] font-bold tabular-nums text-zinc-500",
               fret === 0 && "text-zinc-300",
@@ -315,7 +341,7 @@ function HorizontalString({
 }: HorizontalStringProps) {
   return (
     <>
-      <span className="flex h-6 items-center border-r border-zinc-600 pr-3 text-right text-[10px] font-semibold text-zinc-400">
+      <span className="flex items-center border-r border-zinc-600 pr-2 text-[10px] font-semibold text-zinc-400">
         {stringName}
       </span>
       {FRETS.map((fret) => (
@@ -406,11 +432,11 @@ const FretCell = memo(function FretCell({ fret, active, noteDisplay, trackColor,
     <span
       className={cn(
         "relative flex items-center justify-center border-b border-r border-zinc-700",
-        orientation === "horizontal" ? "h-6" : "h-10",
         active?.isChordTone ? "bg-[#423721]" : fret === 0 ? "bg-[#20252b]" : "bg-[#2b3035]",
       )}
     >
       <span
+        data-string-line
         className={cn(
           "absolute z-[2] bg-zinc-400",
           orientation === "horizontal" ? "left-0 right-0 top-1/2 h-0.5" : "bottom-0 top-0 left-1/2 w-0.5",

@@ -21,3 +21,17 @@ export function fretMarkerPositions(fret: number, stringCount: number): number[]
   const offset = Math.min(spread, middle);
   return [middle - offset, middle + offset];
 }
+
+/**
+ * The horizontal neck: "fit" shares the panel's width between the frets, down to a width where
+ * a note still fits (then it scrolls); "large" is easier to read from a distance, and scrolls.
+ */
+export const FRETBOARD_SIZES = {
+  fit: { labelWidth: 44, minFretWidth: 28, maxFretWidth: "1fr", rowHeight: 24 },
+  large: { labelWidth: 44, minFretWidth: 64, maxFretWidth: "64px", rowHeight: 34 },
+} as const;
+
+/** The middle of a fret on a horizontal neck drawn `boardWidth` wide. */
+export function fretCenter(fret: number, boardWidth: number, labelWidth: number) {
+  return labelWidth + ((fret + 0.5) * (boardWidth - labelWidth)) / FRETS.length;
+}

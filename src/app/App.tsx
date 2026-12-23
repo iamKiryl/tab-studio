@@ -39,7 +39,7 @@ import { usePlaybackEngine } from "../features/playback/usePlaybackEngine";
 import { useReaderShortcuts } from "../features/playback/useReaderShortcuts";
 import { useSongAudio } from "../features/playback/useSongAudio";
 import { createInitialTrackMix, getTrackById, withPlayAlong } from "../features/song-reader/songSelectors";
-import type { FretboardNoteDisplay, FretboardOrientation, Song, Track, TrackMix } from "../types/song";
+import type { FretboardNoteDisplay, FretboardOrientation, FretboardSize, Song, Track, TrackMix } from "../types/song";
 import { isFrettedTrack } from "../utils/guitar";
 import { getSectionAtBeat, measureBeatRange, sectionEndBeat, sectionStartBeat } from "../utils/musicTime";
 
@@ -72,6 +72,11 @@ export function App() {
     "fretboard-orientation",
     isOneOf("horizontal", "vertical"),
     "horizontal",
+  );
+  const [fretboardSize, setFretboardSize] = usePersistentState<FretboardSize>(
+    "fretboard-size",
+    isOneOf("fit", "large"),
+    "fit",
   );
   const [fretboardNoteDisplay, setFretboardNoteDisplay] = usePersistentState<FretboardNoteDisplay>(
     "fretboard-notes",
@@ -388,8 +393,10 @@ export function App() {
                 track={selectedTrack}
                 currentBeat={playback.currentBeat}
                 orientation={fretboardOrientation}
+                size={fretboardSize}
                 noteDisplay={fretboardNoteDisplay}
                 onOrientationChange={setFretboardOrientation}
+                onSizeChange={setFretboardSize}
                 onNoteDisplayChange={setFretboardNoteDisplay}
               />
             )}

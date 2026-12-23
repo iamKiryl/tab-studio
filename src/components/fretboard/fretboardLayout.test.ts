@@ -24,6 +24,7 @@ describe("fret markers", () => {
   });
 
   it("never leave the neck", () => {
+    expect(fretMarkerPositions(12, 0)).toEqual([]);
     for (let strings = 1; strings <= 10; strings += 1) {
       for (const position of fretMarkerPositions(12, strings)) {
         expect(position).toBeGreaterThanOrEqual(0);

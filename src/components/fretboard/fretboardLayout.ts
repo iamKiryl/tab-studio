@@ -10,6 +10,10 @@ const DOUBLE_MARKER_FRETS = new Set([12, 24]);
  * with an odd number the middle of the neck is the middle string, as on a 5-string bass.
  */
 export function fretMarkerPositions(fret: number, stringCount: number): number[] {
+  if (stringCount < 1) {
+    // A track without tuning data has no strings to draw.
+    return [];
+  }
   const middle = (stringCount - 1) / 2;
   if (SINGLE_MARKER_FRETS.has(fret)) {
     return [middle];

@@ -6,6 +6,7 @@ import { cn } from "../../utils/classNames";
 import { formatTechnique, getDisplayStrings, isFrettedTrack } from "../../utils/guitar";
 import { beatToMeasureNumber } from "../../utils/musicTime";
 import { EmptyState } from "../song/EmptyState";
+import { FRETS, fretMarkerPositions } from "./fretboardLayout";
 
 interface FretboardViewerProps {
   song: Song;
@@ -16,9 +17,6 @@ interface FretboardViewerProps {
   onOrientationChange: (orientation: FretboardOrientation) => void;
   onNoteDisplayChange: (display: FretboardNoteDisplay) => void;
 }
-
-const FRETS = Array.from({ length: 25 }, (_, index) => index);
-const MARKER_FRETS = new Set([3, 5, 7, 9, 12, 15, 17, 19, 21, 24]);
 
 export function FretboardViewer({
   song,
@@ -227,7 +225,14 @@ interface BoardProps {
 function HorizontalFretboard({ strings, activeByPosition, noteDisplay, trackColor }: BoardProps) {
   return (
     <div className="w-[1160px]">
-      <div className="grid items-center" style={{ gridTemplateColumns: "60px repeat(25, 44px)" }}>
+      <div
+        className="relative grid items-center"
+        style={{
+          gridTemplateColumns: "60px repeat(25, 44px)",
+          gridTemplateRows: `20px repeat(${strings.length}, 24px)`,
+        }}
+      >
+        <FretMarkers stringCount={strings.length} orientation="horizontal" />
         <span />
         {FRETS.map((fret) => (
           <span
@@ -254,6 +259,46 @@ function HorizontalFretboard({ strings, activeByPosition, noteDisplay, trackColo
       </div>
     </div>
   );
+}
+
+/**
+ * The position dots, over the neck and under the strings. Each fret's dots are placed out of the
+ * grid's flow over that fret's cells: the grid must be positioned, with labels in its first row
+ * and column.
+ */
+function FretMarkers({ stringCount, orientation }: { stringCount: number; orientation: FretboardOrientation }) {
+  const acrossStrings = `2 / ${stringCount + 2}`;
+  return FRETS.flatMap((fret) => {
+    const positions = fretMarkerPositions(fret, stringCount);
+    if (positions.length === 0) {
+      return [];
+    }
+    const alongNeck = `${fret + 2} / ${fret + 3}`;
+    return (
+      <span
+        key={`marker-${fret}`}
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 z-[1]"
+        style={
+          orientation === "horizontal"
+            ? { gridColumn: alongNeck, gridRow: acrossStrings }
+            : { gridColumn: acrossStrings, gridRow: alongNeck }
+        }
+      >
+        {positions.map((position) => {
+          const across = `${((position + 0.5) / stringCount) * 100}%`;
+          return (
+            <span
+              key={position}
+              data-fret-marker={fret}
+              className="absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-zinc-500"
+              style={orientation === "horizontal" ? { left: "50%", top: across } : { left: across, top: "50%" }}
+            />
+          );
+        })}
+      </span>
+    );
+  });
 }
 
 interface HorizontalStringProps extends Omit<BoardProps, "strings"> {
@@ -291,11 +336,13 @@ function VerticalFretboard({ strings, activeByPosition, noteDisplay, trackColor 
   return (
     <div className="w-max min-w-[620px]">
       <div
-        className="grid"
+        className="relative grid"
         style={{
           gridTemplateColumns: `64px repeat(${strings.length}, 82px)`,
+          gridTemplateRows: `32px repeat(${FRETS.length}, 40px)`,
         }}
       >
+        <FretMarkers stringCount={strings.length} orientation="vertical" />
         <span />
         {strings.map((string) => (
           <span
@@ -353,7 +400,6 @@ interface FretCellProps {
 }
 
 const FretCell = memo(function FretCell({ fret, active, noteDisplay, trackColor, orientation }: FretCellProps) {
-  const marker = MARKER_FRETS.has(fret);
   const technique = formatTechnique(active?.technique ?? active?.eventTechnique);
 
   return (
@@ -366,22 +412,10 @@ const FretCell = memo(function FretCell({ fret, active, noteDisplay, trackColor,
     >
       <span
         className={cn(
-          "absolute bg-zinc-400",
+          "absolute z-[2] bg-zinc-400",
           orientation === "horizontal" ? "left-0 right-0 top-1/2 h-0.5" : "bottom-0 top-0 left-1/2 w-0.5",
         )}
       />
-      {marker && (
-        <span
-          className={cn(
-            "absolute h-2 w-2 rounded-full bg-zinc-600",
-            orientation === "horizontal"
-              ? fret === 12 || fret === 24
-                ? "top-2"
-                : "top-1/2 -translate-y-1/2"
-              : "left-2 top-1/2 -translate-y-1/2",
-          )}
-        />
-      )}
       {active && (
         <span
           data-playing

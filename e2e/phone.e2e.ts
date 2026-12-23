@@ -87,6 +87,20 @@ test("every control is on screen in a short header", async ({ page }) => {
   expect(pageWidth).toBe(375);
 });
 
+test("the file picker takes any file: iPhone greys out the types it does not know", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByTestId("score-file-input")).not.toHaveAttribute("accept");
+});
+
+test.describe("with a mouse", () => {
+  test.use({ hasTouch: false, isMobile: false });
+
+  test("the file picker offers scores only", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByTestId("score-file-input")).toHaveAttribute("accept", /\.gp,.*\.musicxml/);
+  });
+});
+
 test("the neck, the cursor and the whole system stay in view while playing", async ({ page }) => {
   // Dense measures: two of them side by side are wider than the phone.
   await openScore(page, "gp/rhythm.gp", "Rhythm Check");

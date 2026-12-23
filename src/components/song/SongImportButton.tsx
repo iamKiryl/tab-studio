@@ -18,6 +18,8 @@ export function SongImportButton({ onSongLoaded }: SongImportButtonProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [importState, setImportState] = useState<ImportState>({ status: "idle" });
   const [dragActive, setDragActive] = useState(false);
+  // iPhone does not know these file types and would grey out every score in its picker.
+  const touchScreen = window.matchMedia("(pointer: coarse)").matches;
 
   const loadFile = async (file?: File) => {
     if (!file) {
@@ -69,7 +71,7 @@ export function SongImportButton({ onSongLoaded }: SongImportButtonProps) {
         aria-hidden="true"
         tabIndex={-1}
         type="file"
-        accept={SCORE_FILE_ACCEPT}
+        accept={touchScreen ? undefined : SCORE_FILE_ACCEPT}
         onChange={handleFileChange}
       />
       <button

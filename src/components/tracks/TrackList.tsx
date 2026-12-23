@@ -1,35 +1,83 @@
-import { memo } from "react";
+import { memo, useState } from "react";
 import type { AudioBackend } from "../../features/playback/useSongAudio";
 import { AudioSourceBadge } from "../player/AudioSourceBadge";
-import { Drum, Guitar, Music2, Piano, SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { ChevronDown, ChevronRight, Drum, Guitar, Music2, Piano, SlidersHorizontal, type LucideIcon } from "lucide-react";
+import { SoundQualityControl } from "./SoundQualityControl";
+import type { SoundQuality } from "../../features/sound-bank/loadSoundBank";
+import type { SoundBankControl } from "../../features/sound-bank/useSoundBank";
+import { GuitarEffectsPanel } from "../guitar/GuitarEffectsPanel";
+import type { EffectsPanelModel } from "../../features/effects/useGuitarEffects";
 import type { InstrumentType, Song, Track, TrackMix } from "../../types/song";
 import { cn } from "../../utils/classNames";
 import { getStringCount, isFrettedTrack } from "../../utils/guitar";
-import { isTrackAudible } from "../../features/song-reader/songSelectors";
+import { getTrackPan, isTrackAudible, withPlayAlong } from "../../features/song-reader/songSelectors";
+import {
+  MASTER_DB,
+  MASTER_ROOM,
+  TRACK_DB,
+  formatLevelDb,
+  formatPan,
+  panFromSlider,
+  panToSlider,
+  trackDbFromGain,
+  trackGainFromDb,
+} from "../../features/playback/mixLevels";
 
 interface TrackListProps {
   song: Song;
   sourceName: string;
   audioBackend: AudioBackend;
+  soundBank: SoundBankControl;
+  /** The bank the song plays through now. */
+  bankInUse: SoundQuality;
   selectedTrackId: string;
   trackMix: TrackMix;
+  /** The track the player plays themself: silent in the song. */
+  playAlongTrackId?: string | null;
   onSelectTrack: (trackId: string) => void;
   onToggleMute: (trackId: string) => void;
   onToggleSolo: (trackId: string) => void;
   onVolumeChange: (trackId: string, volume: number) => void;
+  onPanChange: (trackId: string, pan: number) => void;
+  /** The song's master volume, in dB. */
+  masterDb: number;
+  /** The song's room, in percent. */
+  roomPercent: number;
+  onMasterDbChange: (db: number) => void;
+  onRoomChange: (percent: number) => void;
+  /** Effects on the tracks; left out, the rows have no effects controls. */
+  trackEffects?: TrackEffectsProps;
+}
+
+export interface TrackEffectsProps {
+  /** Off with the ScriptProcessor output and the basic synth: the controls are disabled. */
+  supported: boolean;
+  enabled: (track: Track) => boolean;
+  toggle: (track: Track) => void;
+  panelFor: (track: Track) => EffectsPanelModel;
 }
 
 export const TrackList = memo(function TrackList({
   song,
   sourceName,
   audioBackend,
+  soundBank,
+  bankInUse,
   selectedTrackId,
   trackMix,
+  playAlongTrackId = null,
   onSelectTrack,
   onToggleMute,
   onToggleSolo,
   onVolumeChange,
+  onPanChange,
+  masterDb,
+  roomPercent,
+  onMasterDbChange,
+  onRoomChange,
+  trackEffects,
 }: TrackListProps) {
+  const heardMix = withPlayAlong(trackMix, playAlongTrackId);
   const trackNameCounts = song.tracks.reduce((counts, track) => {
     const name = track.name.trim().toLowerCase();
     counts.set(name, (counts.get(name) ?? 0) + 1);
@@ -44,13 +92,47 @@ export const TrackList = memo(function TrackList({
           <SlidersHorizontal aria-hidden="true" className="h-4 w-4 text-[#e5a02a]" />
           <div className="min-w-0">
             <h2 className="text-[11px] font-bold uppercase text-zinc-200">Tracks & mixer</h2>
-            <p className="truncate text-[10px] text-zinc-500" title={sourceName}>{sourceName}</p>
+            <div className="flex min-w-0 items-center gap-1.5">
+              <p className="min-w-0 truncate text-[10px] text-zinc-500" title={sourceName}>{sourceName}</p>
+              <AudioSourceBadge backend={audioBackend} />
+            </div>
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <AudioSourceBadge backend={audioBackend} />
-          <span className="rounded bg-black/20 px-2 py-0.5 text-[10px] font-bold text-zinc-400">{song.tracks.length}</span>
-        </div>
+        <span className="rounded bg-black/20 px-2 py-0.5 text-[10px] font-bold text-zinc-400">{song.tracks.length}</span>
+      </div>
+
+      <div className="grid gap-1.5 border-b border-black/40 bg-black/10 px-3 py-2" role="group" aria-label="Master">
+        <label className="grid grid-cols-[42px_minmax(0,1fr)_48px] items-center gap-1.5">
+          <span className="text-[9px] font-bold uppercase text-zinc-400">Master</span>
+          <input
+            aria-label="Master volume"
+            type="range"
+            min={MASTER_DB.min}
+            max={MASTER_DB.max}
+            step={MASTER_DB.step}
+            value={masterDb}
+            onChange={(event) => onMasterDbChange(Number(event.target.value))}
+            onDoubleClick={() => onMasterDbChange(MASTER_DB.default)}
+            className="mixer-range h-4 min-w-0 w-full"
+          />
+          <span className="text-right text-[9px] font-semibold tabular-nums text-zinc-400">{formatLevelDb(masterDb)}</span>
+        </label>
+        <label className="grid grid-cols-[42px_minmax(0,1fr)_48px] items-center gap-1.5">
+          <span className="text-[9px] font-bold uppercase text-zinc-400">Room</span>
+          <input
+            aria-label="Room"
+            type="range"
+            min={MASTER_ROOM.min}
+            max={MASTER_ROOM.max}
+            step={1}
+            value={roomPercent}
+            onChange={(event) => onRoomChange(Number(event.target.value))}
+            onDoubleClick={() => onRoomChange(MASTER_ROOM.default)}
+            className="mixer-range h-4 min-w-0 w-full"
+          />
+          <span className="text-right text-[9px] font-semibold tabular-nums text-zinc-400">{roomPercent}%</span>
+        </label>
+        <SoundQualityControl bank={soundBank} inUse={bankInUse} />
       </div>
 
       <div
@@ -73,12 +155,16 @@ export const TrackList = memo(function TrackList({
               selected={track.id === selectedTrackId}
               muted={trackMix[track.id]?.muted ?? track.muted}
               solo={trackMix[track.id]?.solo ?? track.solo}
-              volume={trackMix[track.id]?.volume ?? track.volume ?? 0.9}
-              audible={isTrackAudible(track, trackMix)}
+              volume={trackMix[track.id]?.volume ?? 1}
+              pan={getTrackPan(track, trackMix)}
+              audible={isTrackAudible(track, heardMix)}
+              playedByYou={track.id === playAlongTrackId}
               onSelect={() => onSelectTrack(track.id)}
               onToggleMute={() => onToggleMute(track.id)}
               onToggleSolo={() => onToggleSolo(track.id)}
               onVolumeChange={(volume) => onVolumeChange(track.id, volume)}
+              onPanChange={(pan) => onPanChange(track.id, pan)}
+              effects={trackEffects}
             />
           );
         })}
@@ -93,12 +179,17 @@ interface TrackRowProps {
   selected: boolean;
   muted: boolean;
   solo: boolean;
+  /** Gain on top of the file's volume. */
   volume: number;
+  pan: number;
   audible: boolean;
+  playedByYou: boolean;
   onSelect: () => void;
   onToggleMute: () => void;
   onToggleSolo: () => void;
   onVolumeChange: (volume: number) => void;
+  onPanChange: (pan: number) => void;
+  effects?: TrackEffectsProps;
 }
 
 function TrackRow({
@@ -108,13 +199,20 @@ function TrackRow({
   muted,
   solo,
   volume,
+  pan,
   audible,
+  playedByYou,
   onSelect,
   onToggleMute,
   onToggleSolo,
   onVolumeChange,
+  onPanChange,
+  effects,
 }: TrackRowProps) {
   const InstrumentIcon = INSTRUMENT_ICONS[track.instrument];
+  const [effectsOpen, setEffectsOpen] = useState(false);
+  const effectsOn = effects?.enabled(track) ?? false;
+  const volumeDb = trackDbFromGain(volume);
 
   return (
     <div
@@ -141,10 +239,14 @@ function TrackRow({
           </span>
           <span className="min-w-0">
             <span className="block truncate text-xs font-semibold text-zinc-100">{track.name}</span>
-            <span className="block truncate text-[10px] capitalize text-zinc-500">
-              {track.instrument}
-              {isFrettedTrack(track) ? ` · ${getStringCount(track)} strings` : ""}
-            </span>
+            {playedByYou ? (
+              <span className="block truncate text-[10px] font-bold text-[#e9a32f]">You play this part</span>
+            ) : (
+              <span className="block truncate text-[10px] capitalize text-zinc-500">
+                {track.instrument}
+                {isFrettedTrack(track) ? ` · ${getStringCount(track)} strings` : ""}
+              </span>
+            )}
           </span>
         </button>
 
@@ -156,22 +258,83 @@ function TrackRow({
         </MixerButton>
       </div>
 
-      <label className="mt-2 grid grid-cols-[22px_minmax(0,1fr)_34px] items-center gap-1.5 px-1">
+      <label className="mt-2 grid grid-cols-[22px_minmax(0,1fr)_44px] items-center gap-1.5 px-1">
         <span className="text-[9px] font-bold uppercase text-zinc-500">Vol</span>
         <input
           aria-label={`${accessibleName} volume`}
+          aria-valuetext={formatLevelDb(volumeDb, TRACK_DB.min)}
+          title="Double-click: 0 dB"
           type="range"
-          min={0}
-          max={1}
-          step={0.01}
-          value={volume}
-          onChange={(event) => onVolumeChange(Number(event.target.value))}
+          min={TRACK_DB.min}
+          max={TRACK_DB.max}
+          step={TRACK_DB.step}
+          value={volumeDb}
+          onChange={(event) => onVolumeChange(trackGainFromDb(Number(event.target.value)))}
+          onDoubleClick={() => onVolumeChange(trackGainFromDb(TRACK_DB.default))}
           className="mixer-range h-4 min-w-0 w-full"
         />
         <span className="text-right text-[9px] font-semibold tabular-nums text-zinc-500">
-          {Math.round(volume * 100)}
+          {formatLevelDb(volumeDb, TRACK_DB.min)}
         </span>
       </label>
+      <label className="mt-1 grid grid-cols-[22px_minmax(0,1fr)_44px] items-center gap-1.5 px-1">
+        <span className="text-[9px] font-bold uppercase text-zinc-500">Pan</span>
+        <input
+          aria-label={`${accessibleName} pan`}
+          aria-valuetext={formatPan(pan)}
+          title="Double-click: centre"
+          type="range"
+          min={-100}
+          max={100}
+          step={5}
+          value={panToSlider(pan)}
+          onChange={(event) => onPanChange(panFromSlider(Number(event.target.value)))}
+          onDoubleClick={() => onPanChange(0)}
+          className="mixer-range h-4 min-w-0 w-full"
+        />
+        <span className="text-right text-[9px] font-semibold tabular-nums text-zinc-500">{formatPan(pan)}</span>
+      </label>
+      {effects && (
+        <div className="mt-1.5 flex items-center gap-1.5 px-1">
+          <button
+            type="button"
+            aria-pressed={effectsOn}
+            aria-label={`Effects on ${accessibleName}`}
+            disabled={!effects.supported}
+            title={effects.supported ? "Effects on this track" : "Track effects need the SoundFont synthesizer"}
+            onClick={() => {
+              if (!effectsOn) {
+                setEffectsOpen(true);
+              }
+              effects.toggle(track);
+            }}
+            className={cn(
+              "h-6 rounded border px-1.5 text-[10px] font-black transition disabled:opacity-40",
+              effectsOn
+                ? "border-[#e9a32f] bg-[#e9a32f] text-[#1f2328]"
+                : "border-white/10 bg-black/10 text-zinc-400 hover:bg-white/10 hover:text-white",
+            )}
+          >
+            FX
+          </button>
+          <button
+            type="button"
+            aria-expanded={effectsOpen}
+            aria-label={`Edit effects of ${accessibleName}`}
+            disabled={!effects.supported}
+            onClick={() => setEffectsOpen((open) => !open)}
+            className="flex h-6 min-w-0 items-center gap-1 rounded px-1 text-[10px] font-semibold text-zinc-400 hover:text-white disabled:opacity-40"
+          >
+            {effectsOpen ? <ChevronDown aria-hidden="true" className="h-3 w-3" /> : <ChevronRight aria-hidden="true" className="h-3 w-3" />}
+            <span className="truncate">{effects.panelFor(track).preset?.name ?? "Custom"}</span>
+          </button>
+        </div>
+      )}
+      {effects?.supported && effectsOpen && (
+        <div className="mt-1.5">
+          <GuitarEffectsPanel effects={effects.panelFor(track)} label={`${accessibleName} effects`} />
+        </div>
+      )}
     </div>
   );
 }

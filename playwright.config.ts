@@ -22,6 +22,9 @@ export default defineConfig({
   projects: [
     {
       name: "chrome",
+      // On macOS, Chrome started by Playwright waits forever for microphone access, even to
+      // its fake device; the guitar input runs in WebKit, which has mock input devices.
+      testIgnore: "**/guitarInput.e2e.ts",
       use: {
         channel: "chrome",
         launchOptions: {
@@ -34,7 +37,7 @@ export default defineConfig({
       // Safari's engine (npx playwright install webkit): Web Audio differs from Chrome there.
       name: "webkit",
       use: { browserName: "webkit" },
-      testMatch: "**/sound.e2e.ts",
+      testMatch: ["**/sound.e2e.ts", "**/guitarInput.e2e.ts", "**/tuner.e2e.ts", "**/playAlong.e2e.ts", "**/effects.e2e.ts", "**/pedalboard.e2e.ts", "**/master.e2e.ts", "**/trackEffects.e2e.ts", "**/take.e2e.ts", "**/noteCheck.e2e.ts", "**/soundBank.e2e.ts", "**/experiments/*.e2e.ts"],
     },
   ],
   webServer: {

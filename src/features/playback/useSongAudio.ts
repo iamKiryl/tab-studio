@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { Song, TrackMix } from "../../types/song";
 import {
   advanceBeatBySeconds,
@@ -7,10 +7,18 @@ import {
   songTotalBeats,
   tempoAtBeat,
 } from "../../utils/musicTime";
-import { getTrackVolume, isTrackAudible } from "../song-reader/songSelectors";
-import { playNoteEventWithVolume, readAudioClock, resumeAudio, stopSongAudio } from "./audioEngine";
+import { getTrackPan, getTrackVolume, isTrackAudible } from "../song-reader/songSelectors";
+import {
+  getEngineAudioContext,
+  playNoteEventWithVolume,
+  readAudioClock,
+  resumeAudio,
+  stopSongAudio,
+} from "./audioEngine";
 import type { ExternalPlaybackClock } from "./playbackClock";
 import { useAlphaSynthAudio } from "./useAlphaSynthAudio";
+import type { SoundBank } from "../sound-bank/loadSoundBank";
+import type { TrackEffectsMap } from "../effects/trackEffects";
 
 interface AudioLoopRange {
   startBeat: number;
@@ -43,6 +51,8 @@ export function useSongAudio(
   isPlaying: boolean,
   speed: number,
   loopRange?: AudioLoopRange,
+  trackEffects?: TrackEffectsMap,
+  highBank: SoundBank | null = null,
 ) {
   const alphaSynth = useAlphaSynthAudio(
     song,
@@ -54,6 +64,9 @@ export function useSongAudio(
     loopRange,
     clock.countInEnabled,
     clock.metronomeEnabled,
+    trackEffects,
+    song.tempo,
+    highBank,
   );
   const {
     available: alphaSynthAvailable,
@@ -91,11 +104,13 @@ export function useSongAudio(
   useEffect(() => {
     document.documentElement.dataset.audioBackend = backend;
     document.documentElement.dataset.audioOutput = outputMode ?? "none";
+    document.documentElement.dataset.soundBank = alphaSynth.bankInUse;
     return () => {
       delete document.documentElement.dataset.audioBackend;
       delete document.documentElement.dataset.audioOutput;
+      delete document.documentElement.dataset.soundBank;
     };
-  }, [backend, outputMode]);
+  }, [alphaSynth.bankInUse, backend, outputMode]);
 
   const prepareAudio = useCallback(async () => {
     // The oscillator engine has its own audio context: wake it only while it is the one that
@@ -107,9 +122,27 @@ export function useSongAudio(
     await Promise.allSettled(activationRequests);
   }, [alphaSynthReady, prepareAlphaSynthAudio]);
 
+  // Live sound (the guitar input) joins the context that plays the song.
+  const audioContext = useMemo(
+    () =>
+      backend === "soundfont"
+        ? alphaSynth.audioContext
+        : backend === "oscillator"
+          ? getEngineAudioContext()
+          : null,
+    [alphaSynth.audioContext, backend],
+  );
+
   return {
+    audioContext,
     backend,
+    /** The sound bank the synthesizer plays. */
+    bankInUse: alphaSynth.bankInUse,
     prepareAudio,
+    /** Tracks can have effects only with the synthesizer's AudioWorklet output. */
+    trackEffectsSupported: alphaSynth.trackEffectsSupported,
+    /** A take can be recorded over the song only where tracks can have effects (same output). */
+    subscribeRuns: alphaSynth.trackEffectsSupported ? alphaSynth.subscribeRuns : null,
   } as const;
 }
 
@@ -127,6 +160,8 @@ function useOscillatorSongAudio(
   const lastObservedBeatRef = useRef(0);
   const scheduledEventKeysRef = useRef(new Set<string>());
   const previousSpeedRef = useRef(speed);
+  const loopStartBeat = loopRange?.startBeat;
+  const loopEndBeat = loopRange?.endBeat;
 
   useEffect(() => {
     scheduledEventKeysRef.current.clear();
@@ -171,16 +206,14 @@ function useOscillatorSongAudio(
       }
       lastObservedBeatRef.current = liveBeat;
 
-      if (
-        loopRange &&
-        (liveBeat < loopRange.startBeat || liveBeat >= loopRange.endBeat)
-      ) {
+      const looping = loopStartBeat !== undefined && loopEndBeat !== undefined;
+      if (looping && (liveBeat < loopStartBeat || liveBeat >= loopEndBeat)) {
         scheduledThroughBeatRef.current = liveBeat - START_BOUNDARY_EPSILON;
         return;
       }
 
-      const playbackEnd = loopRange
-        ? loopRange.endBeat - START_BOUNDARY_EPSILON
+      const playbackEnd = looping
+        ? loopEndBeat - START_BOUNDARY_EPSILON
         : songTotalBeats(song);
       const toBeat = Math.min(
         playbackEnd,
@@ -198,7 +231,9 @@ function useOscillatorSongAudio(
       song.tracks
         .filter((track) => isTrackAudible(track, trackMix))
         .forEach((track) => {
-          const volume = getTrackVolume(track, trackMix);
+          // The mixer's gain on top of the file's own volume, as the synthesizer plays it.
+          const volume = getTrackVolume(track, trackMix) * (track.volume ?? 0.9);
+          const pan = getTrackPan(track, trackMix);
           getEventsStartingBetween(song, track, fromBeat, toBeat).forEach(
             ({ event, absoluteBeat }) => {
               const eventKey = `${track.id}:${event.id}:${absoluteBeat}`;
@@ -212,7 +247,7 @@ function useOscillatorSongAudio(
                   beatSpanToSeconds(song, liveBeat, Math.max(liveBeat, absoluteBeat), speed)
                 : undefined;
               const secondsPerBeat = 60 / tempoAtBeat(song, absoluteBeat) / speed;
-              playNoteEventWithVolume(track, event, secondsPerBeat, volume, startAt);
+              playNoteEventWithVolume(track, event, secondsPerBeat, volume, startAt, pan);
             },
           );
         });
@@ -229,8 +264,8 @@ function useOscillatorSongAudio(
   }, [
     enabled,
     isPlaying,
-    loopRange?.endBeat,
-    loopRange?.startBeat,
+    loopEndBeat,
+    loopStartBeat,
     readBeatAtAudioTime,
     readCurrentBeat,
     song,

@@ -1,0 +1,484 @@
+/**
+ * An alphaSynth output that plays into a context it is given, for one synthesizer or several
+ * that must sound as one: a track with effects has a synthesizer of its own (4.7), and every
+ * synthesizer of the song must start on the same audio frame.
+ *
+ * alphaSynth's own output makes an AudioContext of its own and starts the moment its first
+ * samples arrive. This one writes the samples into a `synced-output` worklet node, which holds
+ * them until its group says "start at frame N"; every node of a group gets the same N, so the
+ * synthesizers stay in step for good (they share the context's clock). When alphaSynth drops
+ * its buffer (a seek, a loop end, the end of the count-in) each node stops and waits until all
+ * of them can start again together. Measured in the 4.6 experiment (e2e/experiments).
+ */
+
+/** Ahead of now: every node of a group must get the start message before that frame. */
+const GROUP_START_MARGIN_SECONDS = 0.02;
+/** A group whose nodes stopped at different moments starts again together after this. */
+const HALT_WAIT_MS = 400;
+
+/* eslint-disable */
+// Runs in the AudioWorkletGlobalScope: loaded from its source text, so it must stand alone.
+function syncedOutputProcessor() {
+  // @ts-ignore
+  class SyncedOutput extends AudioWorkletProcessor {
+    constructor(options: any) {
+      super();
+      // @ts-ignore
+      const rate: number = sampleRate;
+      this.target = Math.round((options.processorOptions.bufferMs * rate) / 1000);
+      // One alphaSynth sample request is answered with 2048 frames (32 × 64).
+      this.needed = Math.max(128, this.target - 2048);
+      this.size = this.target * 4;
+      this.ring = new Float32Array(this.size * 2);
+      this.readAt = 0;
+      this.count = 0;
+      this.requested = 0;
+      this.startFrame = Infinity;
+      this.running = false;
+      this.wasReady = false;
+      this.underrun = 0;
+      this.played = 0;
+      this.epoch = 0;
+      // @ts-ignore
+      this.port.onmessage = (event: MessageEvent) => this.message(event.data);
+    }
+    declare target: number; declare needed: number; declare size: number; declare ring: Float32Array;
+    declare readAt: number; declare count: number; declare requested: number; declare startFrame: number;
+    declare running: boolean; declare wasReady: boolean; declare underrun: number; declare played: number; declare epoch: number;
+    message(data: any) {
+      if (data.cmd === "add") {
+        this.requested = Math.max(0, this.requested - 1);
+        const samples: Float32Array = data.samples;
+        const frames = Math.min(samples.length / 2, this.size - this.count);
+        for (let i = 0; i < frames; i += 1) {
+          const at = ((this.readAt + this.count + i) % this.size) * 2;
+          this.ring[at] = samples[2 * i];
+          this.ring[at + 1] = samples[2 * i + 1];
+        }
+        this.count += frames;
+        this.report();
+      } else if (data.cmd === "clear") {
+        this.epoch = data.epoch;
+        this.wasReady = false;
+        this.count = 0;
+        this.requested = 0;
+        this.running = false;
+        this.startFrame = Infinity;
+        this.report();
+      } else if (data.cmd === "reset") {
+        this.epoch = data.epoch;
+        this.wasReady = false;
+        this.count = 0;
+        if (this.running) {
+          // alphaSynth dropped its buffer: wait for the group to start again.
+          this.running = false;
+          this.startFrame = Infinity;
+          // @ts-ignore
+          this.port.postMessage({ cmd: "halted" });
+        }
+        this.report();
+      } else if (data.cmd === "start") {
+        this.startFrame = data.frame;
+        this.running = true;
+        this.underrun = 0;
+        this.played = 0;
+      } else if (data.cmd === "stop") {
+        this.running = false;
+        this.startFrame = Infinity;
+      } else if (data.cmd === "stats") {
+        // @ts-ignore
+        this.port.postMessage({ cmd: "stats", underrun: this.underrun, played: this.played, startFrame: this.startFrame });
+      }
+    }
+    report() {
+      const ready = this.count >= this.needed;
+      if (ready !== this.wasReady) {
+        this.wasReady = ready;
+        // @ts-ignore
+        this.port.postMessage({ cmd: "ready", ready, epoch: this.epoch });
+      }
+    }
+    process(_inputs: Float32Array[][], outputs: Float32Array[][]) {
+      const left = outputs[0][0];
+      const right = outputs[0][1];
+      const n = left.length;
+      // @ts-ignore
+      const now: number = currentFrame;
+      let taken = 0;
+      if (this.running && now >= this.startFrame) {
+        for (let i = 0; i < n; i += 1) {
+          if (this.count > 0) {
+            const at = this.readAt * 2;
+            left[i] = this.ring[at];
+            right[i] = this.ring[at + 1];
+            this.readAt = (this.readAt + 1) % this.size;
+            this.count -= 1;
+            taken += 1;
+          } else {
+            left[i] = 0;
+            right[i] = 0;
+            this.underrun += 1;
+          }
+        }
+        this.played += taken;
+        if (taken > 0) {
+          // @ts-ignore
+          this.port.postMessage({ cmd: "played", frames: taken });
+          this.report();
+        }
+      } else {
+        left.fill(0);
+        right.fill(0);
+      }
+      const wanted = this.target - this.count - this.requested * 2048;
+      if (wanted > 0) {
+        const requests = Math.ceil(wanted / 2048);
+        this.requested += requests;
+        // @ts-ignore
+        this.port.postMessage({ cmd: "request", count: requests });
+      }
+      return true;
+    }
+  }
+  // @ts-ignore
+  registerProcessor("synced-output", SyncedOutput);
+}
+/* eslint-enable */
+
+const processorLoads = new WeakMap<BaseAudioContext, Promise<void>>();
+
+function loadProcessor(context: AudioContext) {
+  let load = processorLoads.get(context);
+  if (!load) {
+    const source = `(${syncedOutputProcessor.toString()})();`;
+    const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
+    load = context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
+    processorLoads.set(context, load);
+  }
+  return load;
+}
+
+class Emitter<T = void> {
+  private handlers: Array<(value: T) => void> = [];
+  on(handler: (value: T) => void) {
+    this.handlers.push(handler);
+    return () => this.off(handler);
+  }
+  off(handler: (value: T) => void) {
+    this.handlers = this.handlers.filter((item) => item !== handler);
+  }
+  trigger(value: T) {
+    this.handlers.forEach((handler) => handler(value));
+  }
+}
+
+export interface OutputStats {
+  /** Frames the node had nothing to play since it last started. */
+  underrun: number;
+  played: number;
+  startFrame: number;
+}
+
+/** What the group needs of each output. */
+export interface GroupMember {
+  /** alphaSynth asked it to play and has not paused it. */
+  readonly playing: boolean;
+  /** It is sounding (started and not stopped since). */
+  readonly running: boolean;
+  /** It holds enough samples to start. */
+  readonly hasSamples: boolean;
+  start(frame: number): void;
+  stop(): void;
+}
+
+/** The group started its members on a frame, or they stopped (paused, or dropped their buffers). */
+export type RunEvent = { kind: "start"; frame: number } | { kind: "stop"; frame: number };
+
+/**
+ * Starts its members on one frame: when every member plays and holds enough samples. A member
+ * that stops on its own (alphaSynth dropped its buffer) waits for the others; if they do not
+ * follow within HALT_WAIT_MS, all are stopped and `onOutOfStep` is called, so the player can
+ * move every synthesizer to one position (which drops every buffer) and start them together.
+ */
+export class OutputGroup {
+  private readonly members = new Set<GroupMember>();
+  private haltTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Each start, for tests: the frame and how many members it started. */
+  readonly starts: Array<{ frame: number; members: number }> = [];
+  onOutOfStep: () => void = () => {};
+  private readonly runListeners = new Set<(event: RunEvent) => void>();
+  /** Every member was started together and none has stopped since. */
+  private sounding = false;
+
+  constructor(
+    private readonly now: () => { frame: number; rate: number },
+    private readonly timers: {
+      setTimeout: (callback: () => void, ms: number) => ReturnType<typeof setTimeout>;
+      clearTimeout: (id: ReturnType<typeof setTimeout>) => void;
+    } = { setTimeout: (callback, ms) => setTimeout(callback, ms), clearTimeout: (id) => clearTimeout(id) },
+  ) {}
+
+  get size() {
+    return this.members.size;
+  }
+
+  add(member: GroupMember) {
+    this.members.add(member);
+    this.update();
+  }
+
+  remove(member: GroupMember) {
+    this.members.delete(member);
+    this.update();
+  }
+
+  /** Hears each start of the members and each stop: the song's runs, for recording a take. */
+  addRunListener(listener: (event: RunEvent) => void) {
+    this.runListeners.add(listener);
+    return () => {
+      this.runListeners.delete(listener);
+    };
+  }
+
+  private emit(event: RunEvent) {
+    this.runListeners.forEach((listener) => listener(event));
+  }
+
+  /** Called by a member whenever its state changes. */
+  update() {
+    const members = [...this.members];
+    const running = members.filter((member) => member.running);
+    if (this.sounding && (members.length === 0 || running.length < members.length)) {
+      this.sounding = false;
+      this.emit({ kind: "stop", frame: this.now().frame });
+    }
+    if (members.length === 0) {
+      this.clearHaltTimer();
+      return;
+    }
+    if (running.length > 0 && running.length < members.length) {
+      // Some stopped (or have not started) while others play on: give them a moment.
+      const waiting = members.filter((member) => !member.running && member.playing);
+      if (waiting.length > 0 && this.haltTimer === null) {
+        this.haltTimer = this.timers.setTimeout(() => {
+          this.haltTimer = null;
+          if ([...this.members].some((member) => member.running) && [...this.members].some((member) => !member.running && member.playing)) {
+            this.members.forEach((member) => member.stop());
+            this.onOutOfStep();
+          }
+        }, HALT_WAIT_MS);
+      }
+      return;
+    }
+    this.clearHaltTimer();
+    if (running.length === 0 && members.every((member) => member.playing && member.hasSamples)) {
+      const { frame, rate } = this.now();
+      // A group, or a listener scheduling sound on the start frame (a take), needs every node to
+      // start exactly there: far enough ahead that the message arrives first.
+      const exact = members.length > 1 || this.runListeners.size > 0;
+      const margin = exact ? GROUP_START_MARGIN_SECONDS * rate : 0;
+      const startFrame = Math.ceil((frame + margin) / 128) * 128;
+      this.starts.push({ frame: startFrame, members: members.length });
+      if (this.starts.length > 50) {
+        this.starts.shift();
+      }
+      members.forEach((member) => member.start(startFrame));
+      this.sounding = true;
+      this.emit({ kind: "start", frame: startFrame });
+    }
+  }
+
+  private clearHaltTimer() {
+    if (this.haltTimer !== null) {
+      this.timers.clearTimeout(this.haltTimer);
+      this.haltTimer = null;
+    }
+  }
+}
+
+const groups = new WeakMap<BaseAudioContext, OutputGroup>();
+/** Outputs not yet destroyed: browser tests read their stats. */
+const liveOutputs = new Set<SyncedOutput>();
+
+export function liveSyncedOutputs() {
+  return [...liveOutputs];
+}
+
+/** The group of the context's song outputs. */
+export function outputGroupFor(context: AudioContext) {
+  let group = groups.get(context);
+  if (!group) {
+    group = new OutputGroup(() => ({ frame: Math.round(context.currentTime * context.sampleRate), rate: context.sampleRate }));
+    groups.set(context, group);
+  }
+  return group;
+}
+
+/**
+ * alphaSynth's output interface (ISynthOutput) over a `synced-output` node. Plays into
+ * `destination`, or the context's destination at the moment it starts playing (the output
+ * fader redefines it).
+ */
+export class SyncedOutput implements GroupMember {
+  readonly ready = new Emitter();
+  readonly samplesPlayed = new Emitter<number>();
+  readonly sampleRequest = new Emitter();
+  playing = false;
+  running = false;
+  private samplesReady = false;
+  private resetHeld = false;
+  /** Bumped by each clear and reset: the node's "ready" reports from before them are stale. */
+  private epoch = 0;
+  private connected: AudioNode | null = null;
+  private statsRequest: ((stats: OutputStats) => void) | null = null;
+
+  private constructor(
+    readonly context: AudioContext,
+    readonly node: AudioWorkletNode,
+    private readonly group: OutputGroup,
+    private readonly destination: AudioNode | null,
+  ) {
+    node.port.onmessage = (event: MessageEvent) => this.message(event.data);
+    group.add(this);
+    liveOutputs.add(this);
+  }
+
+  static async create(context: AudioContext, bufferMs: number, destination: AudioNode | null = null) {
+    await loadProcessor(context);
+    const node = new AudioWorkletNode(context, "synced-output", {
+      numberOfInputs: 0,
+      numberOfOutputs: 1,
+      outputChannelCount: [2],
+      processorOptions: { bufferMs },
+    });
+    return new SyncedOutput(context, node, outputGroupFor(context), destination);
+  }
+
+  get sampleRate() {
+    return this.context.sampleRate;
+  }
+
+  private message(data: { cmd: string; frames?: number; count?: number; ready?: boolean; epoch?: number } & Partial<OutputStats>) {
+    switch (data.cmd) {
+      case "played":
+        this.samplesPlayed.trigger(data.frames!);
+        break;
+      case "request":
+        for (let index = 0; index < data.count!; index += 1) {
+          this.sampleRequest.trigger();
+        }
+        break;
+      case "ready":
+        if (data.epoch !== this.epoch) {
+          return;
+        }
+        this.samplesReady = Boolean(data.ready);
+        this.group.update();
+        break;
+      case "halted":
+        this.running = false;
+        this.group.update();
+        break;
+      case "stats":
+        this.statsRequest?.({ underrun: data.underrun!, played: data.played!, startFrame: data.startFrame! });
+        this.statsRequest = null;
+        break;
+    }
+  }
+
+  get hasSamples() {
+    return this.samplesReady && !this.resetHeld;
+  }
+
+  /** A reset is on its way (held back by the output fader): the samples held now will go. */
+  resetPending() {
+    this.resetHeld = true;
+  }
+
+  // --- the group's side
+
+  start(frame: number) {
+    this.running = true;
+    this.node.port.postMessage({ cmd: "start", frame });
+  }
+
+  stop() {
+    this.running = false;
+    this.node.port.postMessage({ cmd: "stop" });
+  }
+
+  // --- alphaSynth's side
+
+  open() {
+    queueMicrotask(() => this.ready.trigger());
+  }
+
+  activate() {
+    if (this.context.state === "suspended") {
+      void this.context.resume();
+    }
+  }
+
+  play() {
+    this.resetHeld = false;
+    // Samples from before the pause are stale: alphaSynth sends fresh ones after this.
+    this.node.port.postMessage({ cmd: "clear", epoch: ++this.epoch });
+    this.samplesReady = false;
+    this.running = false;
+    const target = this.destination ?? this.context.destination;
+    if (this.connected !== target) {
+      this.connected?.disconnect();
+      this.node.disconnect();
+      this.node.connect(target);
+      this.connected = target;
+    }
+    this.playing = true;
+    this.group.update();
+  }
+
+  pause() {
+    this.playing = false;
+    this.running = false;
+    this.samplesReady = false;
+    this.node.port.postMessage({ cmd: "clear", epoch: ++this.epoch });
+    this.group.update();
+  }
+
+  destroy() {
+    this.pause();
+    this.group.remove(this);
+    liveOutputs.delete(this);
+    this.node.port.onmessage = null;
+    this.node.disconnect();
+    this.connected = null;
+  }
+
+  addSamples(samples: Float32Array) {
+    const copy = samples.slice();
+    this.node.port.postMessage({ cmd: "add", samples: copy }, [copy.buffer]);
+  }
+
+  resetSamples() {
+    this.resetHeld = false;
+    this.samplesReady = false;
+    this.node.port.postMessage({ cmd: "reset", epoch: ++this.epoch });
+  }
+
+  async enumerateOutputDevices() {
+    return [];
+  }
+
+  async setOutputDevice() {}
+
+  async getOutputDevice() {
+    return null;
+  }
+
+  /** Underruns and frames played since the node last started: for tests. */
+  stats() {
+    return new Promise<OutputStats>((resolve) => {
+      this.statsRequest = resolve;
+      this.node.port.postMessage({ cmd: "stats" });
+    });
+  }
+}

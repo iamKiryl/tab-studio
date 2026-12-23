@@ -27,7 +27,7 @@ export function AudioSourceBadge({ backend }: { backend: AudioBackend }) {
       aria-label={`Sound: ${label.text}`}
       title={label.title}
       data-audio-source={backend}
-      className="inline-flex shrink-0 items-center gap-1.5 rounded bg-black/20 px-2 py-0.5 text-[10px] font-bold text-zinc-400"
+      className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold text-zinc-400"
     >
       <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${label.dot}`} />
       {label.text}

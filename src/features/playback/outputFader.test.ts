@@ -1,5 +1,14 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { OUTPUT_FADE_SECONDS, installOutputFader, type FadeableOutput } from "./outputFader";
+
+/** The song's master bus of the test being set up. */
+const bus = vi.hoisted(() => ({ current: null as null | { connect(node: unknown): void } }));
+vi.mock("./songLevel", () => ({
+  songBusFor: (_context: unknown, speakers: unknown) => {
+    bus.current!.connect(speakers);
+    return bus.current;
+  },
+}));
 
 class FakeParam {
   events: Array<{ type: string; value?: number; time: number }> = [];
@@ -24,6 +33,13 @@ class FakeParam {
 function setup() {
   const speakers = { name: "speakers" };
   const gain = new FakeParam();
+  const songBus = {
+    gain: new FakeParam(),
+    connectedTo: null as unknown,
+    connect(node: unknown) {
+      this.connectedTo = node;
+    },
+  };
   const fader = {
     gain,
     connectedTo: null as unknown,
@@ -37,6 +53,7 @@ function setup() {
     destination: speakers,
     createGain: () => fader,
   };
+  bus.current = songBus;
   const calls: string[] = [];
   const added: Float32Array[] = [];
   const output = {
@@ -64,7 +81,7 @@ function setup() {
   const runTimers = () => {
     timers.splice(0).filter((timer) => !timer.cleared).forEach((timer) => timer.callback());
   };
-  return { added, calls, context, fader, gain, output, runTimers, speakers, timers };
+  return { added, calls, context, fader, gain, output, runTimers, songBus, speakers, timers };
 }
 
 const loud = () => new Float32Array([0, 0.4, -0.3]);
@@ -72,8 +89,9 @@ const silent = () => new Float32Array(3);
 
 describe("installOutputFader", () => {
   it("routes the output through a gain to the speakers", () => {
-    const { context, fader, speakers } = setup();
-    expect(fader.connectedTo).toBe(speakers);
+    const { context, fader, songBus, speakers } = setup();
+    expect(fader.connectedTo).toBe(songBus);
+    expect(songBus.connectedTo).toBe(speakers);
     expect(context.destination).toBe(fader);
   });
 
@@ -137,5 +155,33 @@ describe("installOutputFader", () => {
     runTimers();
     expect(calls).toEqual(["play", "add", "reset", "add"]);
     expect(added.at(-1)).toBe(fromSecondJump);
+  });
+
+  it("tells the output a reset is held back, so it does not start on samples about to go", () => {
+    const { output } = setup();
+    const pending = vi.fn();
+    (output as FadeableOutput).resetPending = pending;
+    output.play();
+    output.addSamples(loud());
+    output.resetSamples();
+    expect(pending).toHaveBeenCalledTimes(1);
+  });
+
+  it("shares one fader between the outputs of a context (a synthesizer per track)", () => {
+    const { context, fader, output } = setup();
+    let gains = 0;
+    context.createGain = () => {
+      gains += 1;
+      return fader;
+    };
+    const disconnect = vi.spyOn(fader, "disconnect");
+    const second = { ...output, destroy: () => {} } satisfies FadeableOutput;
+    expect(installOutputFader(second)).toBe(fader);
+    expect(gains).toBe(0);
+    expect(context.destination).toBe(fader);
+    second.destroy();
+    expect(disconnect).not.toHaveBeenCalled();
+    output.destroy();
+    expect(disconnect).toHaveBeenCalledTimes(1);
   });
 });

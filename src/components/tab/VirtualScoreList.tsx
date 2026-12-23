@@ -20,6 +20,12 @@ export function VirtualScoreList({
   const [intersectingSystems, setIntersectingSystems] = useState<Set<number>>(
     () => initialVisibleSystems(currentSystemIndex, systems.length),
   );
+  // The observer below is rebuilt only when the systems change, starting from where the
+  // cursor is then; following the cursor is the observer's job.
+  const currentSystemIndexRef = useRef(currentSystemIndex);
+  useEffect(() => {
+    currentSystemIndexRef.current = currentSystemIndex;
+  }, [currentSystemIndex]);
 
   useEffect(() => {
     const list = listRef.current;
@@ -28,7 +34,7 @@ export function VirtualScoreList({
       return;
     }
 
-    setIntersectingSystems(initialVisibleSystems(currentSystemIndex, systems.length));
+    setIntersectingSystems(initialVisibleSystems(currentSystemIndexRef.current, systems.length));
     const observer = new IntersectionObserver(
       (entries) => {
         setIntersectingSystems((current) => {

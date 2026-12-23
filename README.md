@@ -16,3 +16,7 @@ npm run dev
 ```
 
 Run `npm test` for the tests and `npm run build` for a production build.
+`npm run lint` runs TypeScript, ESLint, and a check that the alphaTab files served from
+`public/alphatab/` match the installed package; after updating alphaTab, run
+`npm run alphatab:copy`. Browser tests: `npm run test:e2e` (system Chrome and Playwright WebKit).
+GitHub Actions runs lint, unit tests, and the build on every pull request.

@@ -19,6 +19,14 @@ import {
 import { songToAlphaTex } from "./songToAlphaTex";
 import { songTotalBeats } from "../../utils/musicTime";
 import { installOutputFader } from "./outputFader";
+import { getTrackMixState, isTrackAudible } from "../song-reader/songSelectors";
+import { applyPanOverrides, panOverrides, panOverridesKey } from "./midiPan";
+import { SyncedOutput, outputGroupFor } from "./syncedOutput";
+import { channelPlan, type ChannelSetting } from "./trackSynths";
+import { EffectRack } from "../effects/rack";
+import type { TrackEffectsMap } from "../effects/trackEffects";
+import type { SongRunListener } from "./songRuns";
+import type { SoundBank, SoundQuality } from "../sound-bank/loadSoundBank";
 
 interface AudioLoopRange {
   startBeat: number;
@@ -48,13 +56,40 @@ interface GeneratedMidi {
   transpositionPitches: Map<number, number>;
 }
 
-interface AlphaSynthSession {
-  generatedMidi: GeneratedMidi;
+/** A synthesizer (alphaSynth in its worker) and the output it plays into. */
+interface SynthUnit {
   output: AlphaSynthOutput;
-  outputMode: "audio-worklet" | "script-processor";
   player: synth.IAlphaSynth;
-  score: model.Score;
   worker: Worker;
+}
+
+/**
+ * A track with effects: a synthesizer of its own that sounds only the track's channels, into
+ * the track's effect rack and from there into the song's bus. Its output is in the same group
+ * as the shared synthesizer's, so they start on the same frame.
+ */
+interface TrackSynth extends SynthUnit {
+  trackIndex: number;
+  rack: EffectRack;
+  /** Loaded and set up like the shared synthesizer: takes part in playback. */
+  ready: boolean;
+}
+
+interface AlphaSynthSession extends SynthUnit {
+  generatedMidi: GeneratedMidi;
+  outputMode: "audio-worklet" | "script-processor";
+  score: model.Score;
+  settings: Settings;
+  runtime: InternalSynthRuntime;
+  /** The small bank every session starts with, and the one its synthesizers have now. */
+  standardBank: Uint8Array;
+  soundFontBytes: Uint8Array;
+  /** The context the session made (AudioWorklet mode); closed with the session. */
+  context: AudioContext | null;
+  /** Synthesizers of the tracks with effects, by track index (AudioWorklet mode only). */
+  trackSynths: Map<number, TrackSynth>;
+  /** The mixer pans in the MIDI the synth has loaded. */
+  loadedPanKey: string;
 }
 
 type AlphaTabModule = typeof import("@coderline/alphatab");
@@ -62,8 +97,18 @@ type AlphaTabModule = typeof import("@coderline/alphatab");
 const SYNTH_BUFFER_TIME_MS = 320;
 /** Metronome and count-in click volume (alphaSynth range 0–3). */
 const CLICK_VOLUME = 1;
+/**
+ * A track's own synthesizer plays the count-in too, so its music starts with the shared one's,
+ * at a volume nobody hears (alphaSynth skips the count-in at 0).
+ */
+const SILENT_CLICK_VOLUME = 1e-4;
+/** Pan changes are applied this long after the pan slider stops, since each loads the MIDI. */
+const PAN_RELOAD_DELAY_MS = 250;
+/** A bank that arrives during a count-in is tried again this often until the music starts. */
+const COUNT_IN_RETRY_MS = 200;
 /** After a seek, reports from before it are ignored until the synth confirms or this passes. */
 const SEEK_SETTLE_SECONDS = 0.5;
+const NO_TRACK_EFFECTS: TrackEffectsMap = {};
 const assetRoot = `${import.meta.env.BASE_URL}alphatab/`;
 const generatedMidiCache = new WeakMap<model.Score, GeneratedMidi>();
 const workletLoads = new WeakMap<AudioContext, Promise<void>>();
@@ -159,51 +204,85 @@ async function createSession(source: ScoreSource) {
   const createRuntimeSession = (
     output: AlphaSynthOutput,
     outputMode: AlphaSynthSession["outputMode"],
+    context: AudioContext | null,
   ): AlphaSynthSession => {
-    const worker = new Worker(assetUrl("alphaTab.worker.mjs"), {
-      name: "Tab Studio audio synth",
-      type: "module",
-    });
-    const player = new runtime.AlphaSynthWebWorkerApi(output, settings, worker);
-    // The player has opened the output; fade it on stop, seek and loop jumps.
-    installOutputFader(output);
-    return { generatedMidi, output, outputMode, player, score, worker };
+    const unit = createSynthUnit(runtime, settings, output, "Tab Studio audio synth");
+    return {
+      ...unit,
+      generatedMidi,
+      outputMode,
+      score,
+      settings,
+      runtime,
+      standardBank: soundFontBytes,
+      soundFontBytes,
+      context,
+      trackSynths: new Map(),
+      loadedPanKey: "",
+    };
   };
 
-  let session: AlphaSynthSession;
   if (typeof AudioWorkletNode === "undefined") {
-    session = createRuntimeSession(
-      new runtime.AlphaSynthScriptProcessorOutput(),
-      "script-processor",
-    );
-  } else {
-    session = createRuntimeSession(
-      new runtime.AlphaSynthAudioWorkletOutput(settings),
-      "audio-worklet",
-    );
-    try {
-      const context = session.output.context;
-      if (!context) {
-        throw new Error("AudioWorklet output did not create an AudioContext");
-      }
-      await ensureAudioWorkletLoaded(context);
-    } catch (error: unknown) {
-      console.warn("AudioWorklet is unavailable; using ScriptProcessor output.", error);
-      destroySession(session);
-      session = createRuntimeSession(
-        new runtime.AlphaSynthScriptProcessorOutput(),
-        "script-processor",
-      );
-    }
+    return createRuntimeSession(new runtime.AlphaSynthScriptProcessorOutput(), "script-processor", null);
   }
+  const context = new AudioContext();
+  try {
+    const output = await SyncedOutput.create(context, SYNTH_BUFFER_TIME_MS);
+    return createRuntimeSession(output as unknown as AlphaSynthOutput, "audio-worklet", context);
+  } catch (error: unknown) {
+    console.warn("AudioWorklet is unavailable; using ScriptProcessor output.", error);
+    void context.close();
+    return createRuntimeSession(new runtime.AlphaSynthScriptProcessorOutput(), "script-processor", null);
+  }
+}
 
-  return { ...session, soundFontBytes };
+function createSynthUnit(
+  runtime: InternalSynthRuntime,
+  settings: Settings,
+  output: AlphaSynthOutput,
+  name: string,
+): SynthUnit {
+  const worker = new Worker(assetUrl("alphaTab.worker.mjs"), { name, type: "module" });
+  const player = new runtime.AlphaSynthWebWorkerApi(output, settings, worker);
+  // The player has opened the output; fade it on stop, seek and loop jumps.
+  installOutputFader(output);
+  return { output, player, worker };
+}
+
+function destroyUnit(unit: SynthUnit) {
+  unit.player.pause();
+  unit.output.destroy();
+  unit.worker.terminate();
+}
+
+function destroyTrackSynth(trackSynth: TrackSynth) {
+  // A synthesizer still being made has no player yet; it is dropped when its output arrives.
+  if (trackSynth.player) {
+    destroyUnit(trackSynth);
+  }
+  trackSynth.rack.detach();
 }
 
 function destroySession(session: AlphaSynthSession) {
-  session.player.pause();
-  session.output.destroy();
-  session.worker.terminate();
+  session.trackSynths.forEach(destroyTrackSynth);
+  session.trackSynths.clear();
+  destroyUnit(session);
+  void session.context?.close();
+}
+
+/** Every synthesizer that takes part in playback: the shared one first. */
+function playersOf(session: AlphaSynthSession) {
+  const players = [session.player];
+  session.trackSynths.forEach((trackSynth) => {
+    if (trackSynth.ready) {
+      players.push(trackSynth.player);
+    }
+  });
+  return players;
+}
+
+function trackSynthPlayers(session: AlphaSynthSession) {
+  return playersOf(session).slice(1);
 }
 
 // The synth plays the performance timeline (repeats unrolled); the app shows score beats.
@@ -235,34 +314,69 @@ function toPerformanceBeat(
 }
 
 function outputLatencySeconds(session: AlphaSynthSession) {
-  const context = session.output.context;
+  const context = session.output.context as AudioContext | null;
   return context ? (context.baseLatency || 0) + (context.outputLatency || 0) : 0;
 }
 
-function applyTrackMix(session: AlphaSynthSession, song: Song, trackMix: TrackMix) {
-  session.player.resetChannelStates();
-  session.score.tracks.forEach((alphaTrack, trackIndex) => {
-    const track = song.tracks[trackIndex];
-    if (!track) {
-      return;
-    }
+/** The mix as channels of each synthesizer; `withEffects` are the tracks meant to be split. */
+function planChannels(session: AlphaSynthSession, song: Song, trackMix: TrackMix, withEffects: ReadonlySet<number>) {
+  return channelPlan(
+    session.score.tracks.map((alphaTrack, trackIndex) => {
+      const track = song.tracks[trackIndex];
+      return {
+        channels: [alphaTrack.playbackInfo.primaryChannel, alphaTrack.playbackInfo.secondaryChannel],
+        audible: track ? isTrackAudible(track, trackMix) : true,
+        volume: track ? getTrackMixState(track, trackMix).volume : 1,
+      };
+    }),
+    withEffects,
+  );
+}
 
-    const state = trackMix[track.id] ?? {
-      muted: track.muted,
-      solo: track.solo,
-      volume: track.volume ?? 0.9,
-    };
-    const channels = new Set([
-      alphaTrack.playbackInfo.primaryChannel,
-      alphaTrack.playbackInfo.secondaryChannel,
-    ]);
-
-    channels.forEach((channel) => {
-      session.player.setChannelMute(channel, state.muted);
-      session.player.setChannelSolo(channel, state.solo);
-      session.player.setChannelVolume(channel, state.volume);
-    });
+function applyChannels(player: synth.IAlphaSynth, settings: ChannelSetting[]) {
+  player.resetChannelStates();
+  settings.forEach(({ channel, mute, volume }) => {
+    player.setChannelMute(channel, mute);
+    player.setChannelVolume(channel, volume);
   });
+}
+
+/** Mute, solo and volume of each track, in the synthesizer that plays it. */
+function applyTrackMix(session: AlphaSynthSession, song: Song, trackMix: TrackMix) {
+  const ready = new Set([...session.trackSynths.values()].filter((item) => item.ready).map((item) => item.trackIndex));
+  const plan = planChannels(session, song, trackMix, ready);
+  applyChannels(session.player, plan.main);
+  session.trackSynths.forEach((trackSynth) => {
+    const own = plan.tracks.get(trackSynth.trackIndex);
+    if (trackSynth.ready && own) {
+      applyChannels(trackSynth.player, own);
+    }
+  });
+}
+
+/** The mixer's pans for the session's channels. */
+function mixerPans(session: AlphaSynthSession, song: Song, trackMix: TrackMix) {
+  return panOverrides(
+    session.score.tracks.flatMap((alphaTrack, trackIndex) => {
+      const track = song.tracks[trackIndex];
+      if (!track) {
+        return [];
+      }
+      return [
+        {
+          channels: [alphaTrack.playbackInfo.primaryChannel, alphaTrack.playbackInfo.secondaryChannel],
+          pan: trackMix[track.id]?.pan,
+        },
+      ];
+    }),
+  );
+}
+
+/** Writes the mixer's pans into the session's MIDI; returns their key. */
+function writeMixerPans(session: AlphaSynthSession, song: Song, trackMix: TrackMix) {
+  const overrides = mixerPans(session, song, trackMix);
+  applyPanOverrides(session.generatedMidi.file.tracks, overrides);
+  return panOverridesKey(overrides);
 }
 
 function applyLoopRange(
@@ -270,10 +384,13 @@ function applyLoopRange(
   song: Song,
   nearPerformanceBeat: number,
   loopRange?: AudioLoopRange,
+  players = playersOf(session),
 ) {
   if (!loopRange) {
-    session.player.playbackRange = null;
-    session.player.isLooping = false;
+    players.forEach((player) => {
+      player.playbackRange = null;
+      player.isLooping = false;
+    });
     return;
   }
 
@@ -281,11 +398,31 @@ function applyLoopRange(
   const range = order
     ? scoreRangeToPerformance(song, order, loopRange, nearPerformanceBeat)
     : loopRange;
-  session.player.playbackRange = {
-    startTick: performanceBeatToMidiTick(session, range.startBeat),
-    endTick: performanceBeatToMidiTick(session, range.endBeat),
-  };
-  session.player.isLooping = true;
+  players.forEach((player) => {
+    player.playbackRange = {
+      startTick: performanceBeatToMidiTick(session, range.startBeat),
+      endTick: performanceBeatToMidiTick(session, range.endBeat),
+    };
+    player.isLooping = true;
+  });
+}
+
+/** Loads the session's MIDI (and its transpositions) into a synthesizer. */
+function loadSong(session: AlphaSynthSession, player: synth.IAlphaSynth) {
+  player.loadMidiFile(session.generatedMidi.file);
+  player.applyTranspositionPitches(session.generatedMidi.transpositionPitches);
+}
+
+/**
+ * Moves every synthesizer to one position: each drops what it had buffered, and their outputs
+ * start again together (on the same frame). Reports from before that are not shown.
+ */
+function restartTogether(session: AlphaSynthSession, performanceBeat: number, resumeTickRef: { current: number | null }) {
+  const tick = performanceBeatToMidiTick(session, performanceBeat);
+  resumeTickRef.current = tick;
+  playersOf(session).forEach((player) => {
+    player.tickPosition = tick;
+  });
 }
 
 export function useAlphaSynthAudio(
@@ -298,6 +435,9 @@ export function useAlphaSynthAudio(
   loopRange: AudioLoopRange | undefined,
   countInEnabled: boolean,
   metronomeEnabled: boolean,
+  trackEffects: TrackEffectsMap = NO_TRACK_EFFECTS,
+  bpm = 120,
+  highBank: SoundBank | null = null,
 ) {
   const importedScore = getImportedAlphaTabScore(song);
   const score = useMemo<ScoreSource | null>(
@@ -315,19 +455,49 @@ export function useAlphaSynthAudio(
     performanceBeat: number;
   } | null>(null);
   const countInEnabledRef = useRef(countInEnabled);
-  countInEnabledRef.current = countInEnabled;
   const speedRef = useRef(speed);
-  speedRef.current = speed;
+  // Read when the MIDI is loaded again for a pan change, to set the synth up as it was.
+  const latestRef = useRef({ song, trackMix, isPlaying, metronomeEnabled, loopRange, trackEffects, bpm });
+  // While the MIDI is loaded again mid-song: the tick it resumes at. Positions the synth
+  // reports before it gets there (the start, after loading) are not shown.
+  const resumeTickRef = useRef<number | null>(null);
+  // Who hears the song's runs (a take being recorded or played back).
+  const runListenersRef = useRef(new Set<SongRunListener>());
+  // Listens to the session's output group, while anyone listens to the runs: a listening group
+  // starts a little ahead (to be exact), which is not wanted the rest of the time.
+  const runsRef = useRef<{ attach: () => () => void; detach: (() => void) | null } | null>(null);
+  // Play was pressed with a count-in: the next run is the count-in, not the music.
+  const countInRunRef = useRef(false);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [outputMode, setOutputMode] = useState<AlphaSynthSession["outputMode"] | null>(null);
+  // The bank the synthesizer has unpacked and plays.
+  const [bankInUse, setBankInUse] = useState<SoundQuality>("standard");
+  // The output the session plays through, and its audio context (the guitar input joins it).
+  const [output, setOutput] = useState<{
+    mode: AlphaSynthSession["outputMode"];
+    context: AudioContext | null;
+  } | null>(null);
+
+  // Read by the playback effects below; this effect runs before them in the same commit.
+  useEffect(() => {
+    countInEnabledRef.current = countInEnabled;
+    speedRef.current = speed;
+    latestRef.current = { song, trackMix, isPlaying, metronomeEnabled, loopRange, trackEffects, bpm };
+  }, [bpm, countInEnabled, isPlaying, loopRange, metronomeEnabled, song, speed, trackEffects, trackMix]);
 
   useEffect(() => {
     let disposed = false;
     let unregisterEvents: Array<() => void> = [];
+    const unregisterRuns = () => {
+      runsRef.current?.detach?.();
+      runsRef.current = null;
+    };
+    // A new score replaces the session: its state starts over, together with the worker below.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     setReady(false);
     setFailed(false);
-    setOutputMode(null);
+    setOutput(null);
+    setBankInUse("standard");
     performanceBeatRef.current = 0;
 
     if (!score) {
@@ -336,15 +506,41 @@ export function useAlphaSynthAudio(
     }
 
     void createSession(score)
-      .then((createdSession) => {
-        const { soundFontBytes, ...session } = createdSession;
+      .then((session) => {
         if (disposed) {
           destroySession(session);
           return;
         }
 
         sessionRef.current = session;
-        setOutputMode(session.outputMode);
+        setOutput({ mode: session.outputMode, context: session.output.context });
+        if (session.context) {
+          // A synthesizer fell out of step (it dropped its buffer alone): start all together again.
+          outputGroupFor(session.context).onOutOfStep = () => {
+            if (sessionRef.current === session && latestRef.current.isPlaying) {
+              restartTogether(session, performanceBeatRef.current, resumeTickRef);
+            }
+          };
+          // Each run starts where the main synthesizer was moved to: every start follows a seek
+          // (by the app, a loop end or the end of the count-in), reported before its samples.
+          const context = session.context;
+          const attach = () => outputGroupFor(context).addRunListener((event) => {
+            if (sessionRef.current !== session) {
+              return;
+            }
+            if (event.kind === "stop") {
+              runListenersRef.current.forEach((listener) => listener(event));
+              return;
+            }
+            const countIn = countInRunRef.current;
+            countInRunRef.current = false;
+            const tick = session.player.tickPosition;
+            const scoreBeat = toScoreBeat(session, latestRef.current.song, midiTickToPerformanceBeat(session, tick));
+            const run = { kind: "start" as const, frame: event.frame, tick: countIn ? null : tick, scoreBeat, speed: speedRef.current, division: session.generatedMidi.division };
+            runListenersRef.current.forEach((listener) => listener(run));
+          });
+          runsRef.current = { attach, detach: runListenersRef.current.size > 0 ? attach() : null };
+        }
         const handleFailure = (error: Error) => {
           if (disposed || sessionRef.current !== session) {
             return;
@@ -354,7 +550,7 @@ export function useAlphaSynthAudio(
           destroySession(session);
           setReady(false);
           setFailed(true);
-          setOutputMode(null);
+          setOutput(null);
         };
         unregisterEvents = [
           session.player.readyForPlayback.on(() => {
@@ -366,23 +562,23 @@ export function useAlphaSynthAudio(
           session.player.midiLoadFailed.on(handleFailure),
         ];
 
-        session.player.loadMidiFile(session.generatedMidi.file);
-        session.player.applyTranspositionPitches(
-          session.generatedMidi.transpositionPitches,
-        );
-        session.player.loadSoundFont(soundFontBytes, false);
+        const { song: latestSong, trackMix: latestMix } = latestRef.current;
+        session.loadedPanKey = writeMixerPans(session, latestSong, latestMix);
+        loadSong(session, session.player);
+        session.player.loadSoundFont(session.soundFontBytes, false);
       })
       .catch((error: unknown) => {
         if (!disposed) {
           console.warn("AlphaSynth audio initialization failed; using oscillator fallback.", error);
           setFailed(true);
-          setOutputMode(null);
+          setOutput(null);
         }
       });
 
     return () => {
       disposed = true;
       unregisterEvents.forEach((unregister) => unregister());
+      unregisterRuns();
       const session = sessionRef.current;
       sessionRef.current = null;
       if (session) {
@@ -398,10 +594,206 @@ export function useAlphaSynthAudio(
     }
   }, [ready, song, trackMix]);
 
+  // Tracks with effects on, as indexes: a synthesizer of their own is made or dropped when this changes.
+  const effectTracksKey = song.tracks
+    .flatMap((track, index) => (trackEffects[track.id]?.enabled ? [index] : []))
+    .join(",");
+
   useEffect(() => {
     const session = sessionRef.current;
-    if (ready && session) {
-      session.player.playbackSpeed = speed;
+    const context = session?.context;
+    if (!ready || !session || !context) {
+      return;
+    }
+    const wanted = new Set(effectTracksKey ? effectTracksKey.split(",").map(Number) : []);
+    const latest = latestRef.current;
+    const split = new Set(planChannels(session, latest.song, latest.trackMix, wanted).split);
+
+    let changed = false;
+    session.trackSynths.forEach((trackSynth, index) => {
+      if (!split.has(index)) {
+        session.trackSynths.delete(index);
+        destroyTrackSynth(trackSynth);
+        changed = trackSynth.ready || changed;
+      }
+    });
+    if (changed) {
+      // Back in the shared synthesizer: it plays the track again from the next restart.
+      applyTrackMix(session, latest.song, latest.trackMix);
+      if (latest.isPlaying) {
+        restartTogether(session, performanceBeatRef.current, resumeTickRef);
+      }
+    }
+
+    split.forEach((trackIndex) => {
+      if (session.trackSynths.has(trackIndex)) {
+        return;
+      }
+      const rack = new EffectRack();
+      const input = context.createGain();
+      // The rack plays into the song's fader (the context's destination, as redefined).
+      rack.attach(context, input, context.destination);
+      const track = latest.song.tracks[trackIndex];
+      rack.setBoard(latest.trackEffects[track.id]?.board ?? [], true);
+      rack.setTempo(latest.bpm);
+      const placeholder: TrackSynth = {
+        trackIndex,
+        rack,
+        ready: false,
+        output: null as unknown as AlphaSynthOutput,
+        player: null as unknown as synth.IAlphaSynth,
+        worker: null as unknown as Worker,
+      };
+      session.trackSynths.set(trackIndex, placeholder);
+      void SyncedOutput.create(context, SYNTH_BUFFER_TIME_MS, input).then((output) => {
+        if (sessionRef.current !== session || session.trackSynths.get(trackIndex) !== placeholder) {
+          output.destroy();
+          rack.detach();
+          return;
+        }
+        const unit = createSynthUnit(
+          session.runtime,
+          session.settings,
+          output as unknown as AlphaSynthOutput,
+          `Tab Studio track ${trackIndex + 1}`,
+        );
+        Object.assign(placeholder, unit);
+        placeholder.player.readyForPlayback.on(() => {
+          if (sessionRef.current !== session || session.trackSynths.get(trackIndex) !== placeholder || placeholder.ready) {
+            return;
+          }
+          const now = latestRef.current;
+          const player = placeholder.player;
+          player.playbackSpeed = speedRef.current;
+          player.metronomeVolume = 0;
+          applyLoopRange(session, now.song, performanceBeatRef.current, now.loopRange, [player]);
+          placeholder.ready = true;
+          // The track moves from the shared synthesizer to its own: both drop their buffers and
+          // start together with the new channels.
+          applyTrackMix(session, now.song, now.trackMix);
+          if (now.isPlaying) {
+            restartTogether(session, performanceBeatRef.current, resumeTickRef);
+            player.countInVolume = 0;
+            player.play();
+          }
+        });
+        loadSong(session, placeholder.player);
+        placeholder.player.loadSoundFont(session.soundFontBytes, false);
+      });
+    });
+  }, [effectTracksKey, ready]);
+
+  // Effect settings of the tracks that have a synthesizer of their own.
+  useEffect(() => {
+    const session = sessionRef.current;
+    if (!ready || !session) {
+      return;
+    }
+    session.trackSynths.forEach((trackSynth) => {
+      const track = song.tracks[trackSynth.trackIndex];
+      const effects = track ? trackEffects[track.id] : undefined;
+      if (effects) {
+        trackSynth.rack.setBoard(effects.board, true);
+      }
+      trackSynth.rack.setTempo(bpm);
+    });
+  }, [bpm, effectTracksKey, ready, song, trackEffects]);
+
+  // Loads the MIDI again, then sets the synths up as they were and, if the song is playing,
+  // carries on from the same place.
+  const reloadSong = useCallback((session: AlphaSynthSession) => {
+    const latest = latestRef.current;
+    session.loadedPanKey = writeMixerPans(session, latest.song, latest.trackMix);
+    const players = playersOf(session);
+    players.forEach((player) => {
+      loadSong(session, player);
+      player.playbackSpeed = speedRef.current;
+    });
+    applyTrackMix(session, latest.song, latest.trackMix);
+    session.player.metronomeVolume = latest.metronomeEnabled ? CLICK_VOLUME : 0;
+    applyLoopRange(session, latest.song, performanceBeatRef.current, latest.loopRange);
+    if (latest.isPlaying && !countInRef.current) {
+      const tick = performanceBeatToMidiTick(session, performanceBeatRef.current);
+      resumeTickRef.current = tick;
+      players.forEach((player) => {
+        player.countInVolume = 0;
+        player.tickPosition = tick;
+        player.play();
+      });
+    }
+  }, []);
+
+  // Another bank goes into the synthesizers there are, so the audio context (and the guitar in
+  // it) stays. The MIDI is loaded after it: instruments have other numbers in another bank.
+  useEffect(() => {
+    const session = sessionRef.current;
+    if (!ready || !session) {
+      return;
+    }
+    const wanted = highBank?.read() ?? session.standardBank;
+    if (session.soundFontBytes === wanted) {
+      return;
+    }
+    let timer = 0;
+    let unregister = () => {};
+    const swap = () => {
+      if (sessionRef.current !== session) {
+        return;
+      }
+      if (countInRef.current) {
+        // Loading stops the synthesizer: not in the middle of a count-in.
+        timer = window.setTimeout(swap, COUNT_IN_RETRY_MS);
+        return;
+      }
+      session.soundFontBytes = wanted;
+      unregister = session.player.readyForPlayback.on(() => {
+        unregister();
+        if (sessionRef.current === session) {
+          setBankInUse(wanted === session.standardBank ? "standard" : "high");
+        }
+      });
+      session.player.loadSoundFont(wanted, false);
+      // One still being made without a player takes the session's bank when it gets there.
+      session.trackSynths.forEach((trackSynth) => trackSynth.player?.loadSoundFont(wanted, false));
+      reloadSong(session);
+    };
+    swap();
+    return () => {
+      window.clearTimeout(timer);
+      unregister();
+    };
+  }, [highBank, ready, reloadSong]);
+
+  // A pan change loads the MIDI again with the new pans.
+  useEffect(() => {
+    const session = sessionRef.current;
+    if (!ready || !session) {
+      return;
+    }
+    const wanted = panOverridesKey(mixerPans(session, song, trackMix));
+    if (wanted === session.loadedPanKey) {
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      if (sessionRef.current !== session) {
+        return;
+      }
+      reloadSong(session);
+    }, PAN_RELOAD_DELAY_MS);
+    return () => window.clearTimeout(timer);
+  }, [ready, reloadSong, song, trackMix]);
+
+  useEffect(() => {
+    const session = sessionRef.current;
+    if (!ready || !session) {
+      return;
+    }
+    playersOf(session).forEach((player) => {
+      player.playbackSpeed = speed;
+    });
+    // Each synthesizer changes speed at its own sample: put them back in step.
+    if (session.trackSynths.size > 0 && latestRef.current.isPlaying && !countInRef.current) {
+      restartTogether(session, performanceBeatRef.current, resumeTickRef);
     }
   }, [ready, speed]);
 
@@ -413,12 +805,18 @@ export function useAlphaSynthAudio(
     }
   }, [metronomeEnabled, ready]);
 
+  const loopStartBeat = loopRange?.startBeat;
+  const loopEndBeat = loopRange?.endBeat;
   useEffect(() => {
     const session = sessionRef.current;
     if (ready && session) {
-      applyLoopRange(session, song, performanceBeatRef.current, loopRange);
+      const range =
+        loopStartBeat !== undefined && loopEndBeat !== undefined
+          ? { startBeat: loopStartBeat, endBeat: loopEndBeat }
+          : undefined;
+      applyLoopRange(session, song, performanceBeatRef.current, range);
     }
-  }, [loopRange?.endBeat, loopRange?.startBeat, ready, song]);
+  }, [loopEndBeat, loopStartBeat, ready, song]);
 
   useEffect(() => {
     const session = sessionRef.current;
@@ -428,14 +826,18 @@ export function useAlphaSynthAudio(
 
     if (!isPlaying) {
       countInRef.current = null;
-      session.player.pause();
+      countInRunRef.current = false;
+      playersOf(session).forEach((player) => player.pause());
       return;
     }
 
     const scoreBeat = readCurrentBeat();
     const startBeat = toPerformanceBeat(session, song, scoreBeat, performanceBeatRef.current);
     performanceBeatRef.current = startBeat;
-    session.player.tickPosition = performanceBeatToMidiTick(session, startBeat);
+    const startTick = performanceBeatToMidiTick(session, startBeat);
+    playersOf(session).forEach((player) => {
+      player.tickPosition = startTick;
+    });
     // The synth plays one measure of clicks first, at the tempo and speed where it starts.
     countInRef.current = countInEnabledRef.current
       ? {
@@ -446,7 +848,11 @@ export function useAlphaSynthAudio(
         }
       : null;
     session.player.countInVolume = countInRef.current ? CLICK_VOLUME : 0;
-    session.player.play();
+    countInRunRef.current = countInRef.current !== null;
+    trackSynthPlayers(session).forEach((player) => {
+      player.countInVolume = countInRef.current ? SILENT_CLICK_VOLUME : 0;
+    });
+    playersOf(session).forEach((player) => player.play());
   }, [isPlaying, readCurrentBeat, ready, song]);
 
   useEffect(() => {
@@ -474,6 +880,13 @@ export function useAlphaSynthAudio(
     const unregisterPosition = session.player.positionChanged.on((args) => {
       if (ended) {
         return;
+      }
+      const resumeTick = resumeTickRef.current;
+      if (resumeTick !== null) {
+        if (Math.abs(args.currentTick - resumeTick) > session.generatedMidi.division) {
+          return;
+        }
+        resumeTickRef.current = null;
       }
       const receivedAt = nowSeconds();
       if (seekRequestedAt !== null) {
@@ -534,7 +947,10 @@ export function useAlphaSynthAudio(
           countInRef.current = { ...countInRef.current, scoreBeat: beat, performanceBeat };
         }
         performanceBeatRef.current = performanceBeat;
-        session.player.tickPosition = performanceBeatToMidiTick(session, performanceBeat);
+        const tick = performanceBeatToMidiTick(session, performanceBeat);
+        playersOf(session).forEach((player) => {
+          player.tickPosition = tick;
+        });
         seekRequestedAt = nowSeconds();
         ended = false;
         report = { performanceBeat, receivedAt: seekRequestedAt };
@@ -549,6 +965,22 @@ export function useAlphaSynthAudio(
     };
   }, [isPlaying, ready, setExternalClock, song, speed]);
 
+  const subscribeRuns = useCallback((listener: SongRunListener) => {
+    runListenersRef.current.add(listener);
+    const runs = runsRef.current;
+    if (runs && !runs.detach) {
+      runs.detach = runs.attach();
+    }
+    return () => {
+      runListenersRef.current.delete(listener);
+      const current = runsRef.current;
+      if (current?.detach && runListenersRef.current.size === 0) {
+        current.detach();
+        current.detach = null;
+      }
+    };
+  }, []);
+
   const prepareAudio = useCallback(async () => {
     const context = sessionRef.current?.output.context;
     if (context && (context.state === "suspended" || context.state === "interrupted")) {
@@ -558,8 +990,14 @@ export function useAlphaSynthAudio(
 
   return {
     available: Boolean(score) && !failed,
-    outputMode,
+    /** The synthesizer's audio context once it can play; null before that and on failure. */
+    audioContext: Boolean(score) && !failed && ready ? (output?.context ?? null) : null,
+    outputMode: output?.mode ?? null,
+    /** Whether tracks can have effects: the synthesizer plays through the AudioWorklet output. */
+    trackEffectsSupported: Boolean(score) && !failed && ready && output?.mode === "audio-worklet",
     prepareAudio,
+    bankInUse,
+    subscribeRuns,
     ready: Boolean(score) && !failed && ready,
   } as const;
 }

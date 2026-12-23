@@ -1,5 +1,6 @@
 import type { DrumPiece, FrettedNoteEvent, NoteEvent, Track } from "../../types/song";
 import { frettedNoteToFrequency, noteToMidi } from "../../utils/guitar";
+import { songBusFor } from "./songLevel";
 
 let audioContext: AudioContext | null = null;
 let masterBus: DynamicsCompressorNode | null = null;
@@ -13,6 +14,11 @@ export const STOP_FADE_SECONDS = 0.012;
 function getAudioContext() {
   audioContext ??= new AudioContext();
   return audioContext;
+}
+
+/** The oscillator engine's audio context, created on first use. */
+export function getEngineAudioContext() {
+  return getAudioContext();
 }
 
 function getMasterBus() {
@@ -30,9 +36,16 @@ function getMasterBus() {
   input.release.setValueAtTime(0.18, context.currentTime);
   output.gain.setValueAtTime(0.78, context.currentTime);
   input.connect(output);
-  output.connect(context.destination);
+  output.connect(songBusFor(context, context.destination));
   masterBus = input;
   return masterBus;
+}
+
+/** Where the note being started goes: its track's panner while one is set, else the master. */
+let notePanner: StereoPannerNode | null = null;
+
+function noteDestination(): AudioNode {
+  return notePanner ?? getMasterBus();
 }
 
 export async function resumeAudio() {
@@ -127,7 +140,7 @@ function playOscillator(
   gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
   oscillator.connect(gain);
-  gain.connect(getMasterBus());
+  gain.connect(noteDestination());
   trackSource(oscillator, gain);
   oscillator.start(now);
   oscillator.stop(now + duration + 0.025);
@@ -190,7 +203,7 @@ function playPitchedVoice(
   harmonic.connect(harmonicLevel);
   harmonicLevel.connect(filter);
   filter.connect(envelope);
-  envelope.connect(getMasterBus());
+  envelope.connect(noteDestination());
 
   trackSource(fundamental, envelope);
   trackSource(harmonic, envelope);
@@ -238,7 +251,7 @@ function playNoise(
 
   source.connect(filter);
   filter.connect(gain);
-  gain.connect(getMasterBus());
+  gain.connect(noteDestination());
   trackSource(source, gain);
   source.start(now, Math.random() * Math.max(0.01, 1 - duration), duration);
 }
@@ -255,7 +268,7 @@ function playKick(velocity: number, startAt?: number) {
   gain.gain.setValueAtTime(Math.max(0.02, velocity * 0.24), now);
   gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.19);
   oscillator.connect(gain);
-  gain.connect(getMasterBus());
+  gain.connect(noteDestination());
   trackSource(oscillator, gain);
   oscillator.start(now);
   oscillator.stop(now + 0.21);
@@ -334,6 +347,28 @@ export function playNoteEvent(track: Track, event: NoteEvent, secondsPerBeat: nu
 
 /** Plays an event at an absolute audio context time; times already rendered start now. */
 export function playNoteEventWithVolume(
+  track: Track,
+  event: NoteEvent,
+  secondsPerBeat: number,
+  volume: number,
+  startAt?: number,
+  pan = 0,
+) {
+  if (pan === 0) {
+    playEvent(track, event, secondsPerBeat, volume, startAt);
+    return;
+  }
+  const panner = new StereoPannerNode(getAudioContext(), { pan: Math.max(-1, Math.min(1, pan)) });
+  panner.connect(getMasterBus());
+  notePanner = panner;
+  try {
+    playEvent(track, event, secondsPerBeat, volume, startAt);
+  } finally {
+    notePanner = null;
+  }
+}
+
+function playEvent(
   track: Track,
   event: NoteEvent,
   secondsPerBeat: number,

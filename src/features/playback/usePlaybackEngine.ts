@@ -23,12 +23,12 @@ const COUNT_IN_BEATS = 4;
 const UI_FRAME_INTERVAL_MS = 1000 / 30;
 const MAX_ANCHOR_EXTRAPOLATION_SECONDS = 0.1;
 
-export function usePlaybackEngine(song: Song) {
+export function usePlaybackEngine(song: Song, initialSpeed = 1) {
   const [isPlaying, setIsPlaying] = useState(false);
   const [isCountingIn, setIsCountingIn] = useState(false);
   const [countInRemaining, setCountInRemaining] = useState(0);
   const [currentBeat, setCurrentBeat] = useState(0);
-  const [speed, setSpeed] = useState(1);
+  const [speed, setSpeed] = useState(initialSpeed);
   const [loopSectionId, setLoopSectionId] = useState<string | null>(null);
   const [loopMeasureNumber, setLoopMeasureNumberState] = useState<number | null>(null);
   const [countInEnabled, setCountInEnabled] = useState(false);
@@ -82,6 +82,8 @@ export function usePlaybackEngine(song: Song) {
   }, []);
 
   useEffect(() => {
+    // A new song: stop, clear the count-in timer and loops, and return to the start.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     clearCountIn();
     setIsPlaying(false);
     beatRef.current = 0;

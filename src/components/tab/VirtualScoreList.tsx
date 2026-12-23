@@ -69,7 +69,7 @@ export function VirtualScoreList({
   }, [systems]);
 
   return (
-    <div ref={listRef} className="grid gap-2" data-testid="virtual-score-list">
+    <div ref={listRef} className="grid grid-cols-[minmax(0,1fr)] gap-2" data-testid="virtual-score-list">
       {systems.map((measures, systemIndex) => (
         <VirtualScoreSystem
           key={measures[0].number}

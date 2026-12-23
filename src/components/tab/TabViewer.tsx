@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FileMusic, LayoutGrid, Moon, Music2, Sun } from "lucide-react";
 import type {
   DrumPiece,
@@ -15,6 +15,7 @@ import {
   getSystemIndexForMeasure,
   measureColumnGridTrack,
   scoreSystemMinWidth,
+  TAB_LABEL_WIDTH,
 } from "../../features/song-reader/scoreSystems";
 import { cn } from "../../utils/classNames";
 import { measureScrollTarget, readVisibleBand } from "./autoScroll";
@@ -54,6 +55,13 @@ interface TabViewerProps {
 const NO_VERDICTS: ReadonlyMap<string, NoteVerdict> = new Map();
 
 const MEASURES_PER_SYSTEM = 4;
+const NARROW_MEASURES_PER_SYSTEM = 2;
+/** The width of the lane names left of a drum or piano system. */
+const LANE_LABEL_WIDTH = 58;
+/** A system's border and padding, both sides. */
+const SYSTEM_FRAME_WIDTH = 18;
+/** How close the cursor comes to the edge of a system that scrolls. */
+const CURSOR_MARGIN = 40;
 
 export function TabViewer(props: TabViewerProps) {
   if (isFrettedTrack(props.track)) {
@@ -66,15 +74,11 @@ export function TabViewer(props: TabViewerProps) {
 }
 
 function FrettedTabView({ song, track, currentBeat, onSeek, verdicts = NO_VERDICTS, paper, onPaperChange }: TabViewerProps) {
-  const measuresPerSystem = useMeasuresPerSystem();
   const currentMeasure = beatToMeasureNumber(song, currentBeat);
-  const currentSystemIndex = getSystemIndexForMeasure(track.measures, currentMeasure, measuresPerSystem);
+  const { systems, currentSystemIndex, setList, systemWidth } = useScoreSystems(track.measures, currentMeasure, TAB_LABEL_WIDTH);
   const viewerRef = useMeasureAutoScroll(currentMeasure, currentSystemIndex);
+  useCursorFollow(viewerRef, currentBeat, systems[currentSystemIndex], systemWidth, TAB_LABEL_WIDTH);
   const strings = useMemo(() => getDisplayStrings(track), [track]);
-  const systems = useMemo(
-    () => chunkMeasureSystems(track.measures, measuresPerSystem),
-    [measuresPerSystem, track.measures],
-  );
   // The row for techniques is there in every system or in none: systems keep one height.
   const hasTechniques = useMemo(
     () =>
@@ -113,7 +117,7 @@ function FrettedTabView({ song, track, currentBeat, onSeek, verdicts = NO_VERDIC
       />
 
       <div className="min-w-0 max-w-full bg-paper-desk p-1.5 sm:p-2">
-        <div className="mx-auto max-w-[1280px] min-w-0">
+        <div ref={setList} className="mx-auto max-w-[1280px] min-w-0">
           <VirtualScoreList
             key={track.id}
             currentSystemIndex={currentSystemIndex}
@@ -168,7 +172,7 @@ function FrettedSystem({
   hasTechniques,
   onSeek,
 }: FrettedSystemProps) {
-  const columns = `38px ${measures
+  const columns = `${TAB_LABEL_WIDTH}px ${measures
     .map(measureColumnGridTrack)
     .join(" ")}`;
 
@@ -295,6 +299,7 @@ const FrettedLane = memo(function FrettedLane({
       <span data-lane-line className="pointer-events-none absolute inset-x-0 top-1/2 h-px bg-paper-line" />
       {activeMeasure && (
         <span
+          data-cursor
           className="pointer-events-none absolute inset-y-0 z-20 w-px bg-paper-cursor shadow-[0_0_0_1px_rgba(223,53,46,0.12)]"
           style={{ left: `${Math.min(100, localBeat / duration * 100)}%` }}
         />
@@ -361,14 +366,10 @@ function areFrettedLanePropsEqual(previous: FrettedLaneProps, next: FrettedLaneP
 }
 
 function DrumTabView({ song, track, currentBeat, onSeek, paper, onPaperChange }: TabViewerProps) {
-  const measuresPerSystem = useMeasuresPerSystem();
   const currentMeasure = beatToMeasureNumber(song, currentBeat);
-  const currentSystemIndex = getSystemIndexForMeasure(track.measures, currentMeasure, measuresPerSystem);
+  const { systems, currentSystemIndex, setList, systemWidth } = useScoreSystems(track.measures, currentMeasure, LANE_LABEL_WIDTH);
   const viewerRef = useMeasureAutoScroll(currentMeasure, currentSystemIndex);
-  const systems = useMemo(
-    () => chunkMeasureSystems(track.measures, measuresPerSystem),
-    [measuresPerSystem, track.measures],
-  );
+  useCursorFollow(viewerRef, currentBeat, systems[currentSystemIndex], systemWidth, LANE_LABEL_WIDTH);
   const activeEventIds = getActiveEventIds(song, track, currentBeat);
 
   return (
@@ -388,7 +389,7 @@ function DrumTabView({ song, track, currentBeat, onSeek, paper, onPaperChange }:
         onPaperChange={onPaperChange}
       />
       <div className="min-w-0 max-w-full bg-paper-desk p-1.5 sm:p-2">
-        <div className="mx-auto max-w-[1280px]">
+        <div ref={setList} className="mx-auto max-w-[1280px]">
           <VirtualScoreList
             key={track.id}
             currentSystemIndex={currentSystemIndex}
@@ -396,7 +397,7 @@ function DrumTabView({ song, track, currentBeat, onSeek, paper, onPaperChange }:
             systems={systems}
             renderSystem={(measures) => (
               <div className="max-w-full overflow-x-auto border border-paper-edge bg-paper-sheet shadow-sm">
-                <div className="p-2" style={{ minWidth: scoreSystemMinWidth(measures, 58) }}>
+                <div className="p-2" style={{ minWidth: scoreSystemMinWidth(measures, LANE_LABEL_WIDTH) }}>
                   <LaneSystem
                     song={song}
                     measures={measures}
@@ -432,7 +433,6 @@ function DrumTabView({ song, track, currentBeat, onSeek, paper, onPaperChange }:
 }
 
 function KeyboardRollView({ song, track, currentBeat, onSeek, paper, onPaperChange }: TabViewerProps) {
-  const measuresPerSystem = useMeasuresPerSystem();
   const keyboardEvents = useMemo(
     () =>
       track.measures.flatMap((measure) =>
@@ -449,12 +449,9 @@ function KeyboardRollView({ song, track, currentBeat, onSeek, paper, onPaperChan
     [keyboardEvents],
   );
   const currentMeasure = beatToMeasureNumber(song, currentBeat);
-  const currentSystemIndex = getSystemIndexForMeasure(track.measures, currentMeasure, measuresPerSystem);
+  const { systems, currentSystemIndex, setList, systemWidth } = useScoreSystems(track.measures, currentMeasure, LANE_LABEL_WIDTH);
   const viewerRef = useMeasureAutoScroll(currentMeasure, currentSystemIndex);
-  const systems = useMemo(
-    () => chunkMeasureSystems(track.measures, measuresPerSystem),
-    [measuresPerSystem, track.measures],
-  );
+  useCursorFollow(viewerRef, currentBeat, systems[currentSystemIndex], systemWidth, LANE_LABEL_WIDTH);
   const activeEventIds = getActiveEventIds(song, track, currentBeat);
 
   if (lanes.length === 0) {
@@ -478,7 +475,7 @@ function KeyboardRollView({ song, track, currentBeat, onSeek, paper, onPaperChan
         onPaperChange={onPaperChange}
       />
       <div className="min-w-0 max-w-full bg-paper-desk p-1.5 sm:p-2">
-        <div className="mx-auto max-w-[1280px]">
+        <div ref={setList} className="mx-auto max-w-[1280px]">
           <VirtualScoreList
             key={track.id}
             currentSystemIndex={currentSystemIndex}
@@ -486,7 +483,7 @@ function KeyboardRollView({ song, track, currentBeat, onSeek, paper, onPaperChan
             systems={systems}
             renderSystem={(measures) => (
               <div className="max-w-full overflow-x-auto border border-paper-edge bg-paper-sheet shadow-sm">
-                <div className="p-2" style={{ minWidth: scoreSystemMinWidth(measures, 58) }}>
+                <div className="p-2" style={{ minWidth: scoreSystemMinWidth(measures, LANE_LABEL_WIDTH) }}>
                   <LaneSystem
                     song={song}
                     measures={measures}
@@ -544,7 +541,7 @@ function LaneSystem({
   onSeek,
   hasEvent,
 }: LaneSystemProps) {
-  const columns = `58px ${measures
+  const columns = `${LANE_LABEL_WIDTH}px ${measures
     .map(measureColumnGridTrack)
     .join(" ")}`;
 
@@ -590,6 +587,7 @@ function LaneSystem({
               <span data-lane-line className="absolute inset-x-0 top-1/2 h-px bg-paper-line" />
               {activeMeasure && (
                 <span
+                  data-cursor
                   className="absolute inset-y-0 z-20 w-px bg-paper-cursor"
                   style={{ left: `${beatWithinMeasure(song, currentBeat) / duration * 100}%` }}
                 />
@@ -708,16 +706,71 @@ function useMeasureAutoScroll(currentMeasure: number, currentSystemIndex: number
   return viewerRef;
 }
 
+/** The song in systems that fit the page; `setList` takes the element that holds them. */
+function useScoreSystems(measures: Measure[], currentMeasure: number, labelWidth: number) {
+  const [list, setList] = useState<HTMLElement | null>(null);
+  const [systemWidth, setSystemWidth] = useState(Infinity);
+  const measuresPerSystem = useMeasuresPerSystem();
+
+  useLayoutEffect(() => {
+    if (!list) {
+      return;
+    }
+    const measure = () => setSystemWidth(Math.floor(list.clientWidth) - SYSTEM_FRAME_WIDTH);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [list]);
+
+  // The systems stay the same objects while the window changes without moving a measure.
+  const lengths = chunkMeasureSystems(measures, measuresPerSystem, systemWidth, labelWidth)
+    .map((system) => system.length)
+    .join(",");
+  const systems = useMemo(() => {
+    let start = 0;
+    return measures.length === 0
+      ? []
+      : lengths.split(",").map((length) => measures.slice(start, (start += Number(length))));
+  }, [lengths, measures]);
+
+  return { systems, currentSystemIndex: getSystemIndexForMeasure(systems, currentMeasure), setList, systemWidth };
+}
+
+/** In a system too wide for the page (one very dense measure), scrolls it along with the cursor. */
+function useCursorFollow(
+  viewerRef: { readonly current: HTMLElement | null },
+  currentBeat: number,
+  system: Measure[] | undefined,
+  systemWidth: number,
+  labelWidth: number,
+) {
+  const tooWide = system !== undefined && scoreSystemMinWidth(system, labelWidth) > systemWidth;
+
+  useEffect(() => {
+    const cursor = tooWide ? viewerRef.current?.querySelector<HTMLElement>("[data-cursor]") : null;
+    const scroller = cursor?.closest<HTMLElement>("[data-system-index]")?.firstElementChild;
+    if (!cursor || !scroller) {
+      return;
+    }
+    const { left, right } = scroller.getBoundingClientRect();
+    const cursorLeft = cursor.getBoundingClientRect().left;
+    if (cursorLeft < left || cursorLeft > right - CURSOR_MARGIN) {
+      scroller.scrollLeft += cursorLeft - left - CURSOR_MARGIN;
+    }
+  }, [currentBeat, tooWide, viewerRef]);
+}
+
 function useMeasuresPerSystem() {
   const [measuresPerSystem, setMeasuresPerSystem] = useState(() =>
     typeof window !== "undefined" && window.matchMedia("(max-width: 639px)").matches
-      ? 2
+      ? NARROW_MEASURES_PER_SYSTEM
       : MEASURES_PER_SYSTEM,
   );
 
   useEffect(() => {
     const query = window.matchMedia("(max-width: 639px)");
-    const updateSystemSize = () => setMeasuresPerSystem(query.matches ? 2 : MEASURES_PER_SYSTEM);
+    const updateSystemSize = () => setMeasuresPerSystem(query.matches ? NARROW_MEASURES_PER_SYSTEM : MEASURES_PER_SYSTEM);
     updateSystemSize();
     query.addEventListener("change", updateSystemSize);
     return () => query.removeEventListener("change", updateSystemSize);

@@ -142,6 +142,28 @@ input[type="range"] {
   break-inside: avoid;
 }
 
+/* Fingers: sliders one can hit, and that do not catch a page scroll. */
+@media (pointer: coarse) {
+  .reader-range,
+  .mixer-range {
+    height: 28px;
+    touch-action: pan-y;
+  }
+
+  .reader-range::-webkit-slider-thumb,
+  .mixer-range::-webkit-slider-thumb {
+    width: 20px;
+    height: 20px;
+    margin-top: -8.5px;
+  }
+
+  /* Safari on iPhone zooms the page into a field with smaller text. */
+  select,
+  input:not([type="range"]) {
+    font-size: 16px !important;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     scroll-behavior: auto !important;

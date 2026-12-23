@@ -144,7 +144,7 @@ export const TrackList = memo(function TrackList({
       </div>
 
       <div
-        className="flex min-w-0 snap-x overflow-x-auto overscroll-x-contain lg:grid lg:grid-cols-1 lg:overflow-visible"
+        className="flex min-w-0 snap-x overflow-x-auto overscroll-x-contain max-sm:grid max-sm:grid-cols-1 max-sm:overflow-visible lg:grid lg:grid-cols-1 lg:overflow-visible"
         aria-label="Tracks"
       >
         {song.tracks.map((track, index) => {
@@ -229,7 +229,7 @@ function TrackRow({
   return (
     <div
       className={cn(
-        "relative w-[270px] shrink-0 snap-start border-b border-r border-black/30 px-2 py-2.5 transition lg:w-auto lg:border-r-0",
+        "relative w-[270px] shrink-0 snap-start border-b border-r border-black/30 px-2 py-2.5 transition max-sm:w-auto max-sm:border-r-0 lg:w-auto lg:border-r-0",
         selected ? "bg-[#353b43]" : "bg-[#292e35] hover:bg-[#30363e]",
         !audible && "opacity-55",
       )}

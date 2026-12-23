@@ -20,8 +20,8 @@ export const SectionNavigator = memo(function SectionNavigator({
   onLoopSectionChange,
 }: SectionNavigatorProps) {
   return (
-    <div className="flex h-[58px] min-w-0 items-stretch overflow-x-auto px-2 sm:px-3">
-      <div className="flex shrink-0 items-center border-r border-white/10 pr-3 text-[10px] font-bold uppercase text-zinc-500">
+    <div className="flex h-[58px] min-w-0 items-stretch overflow-x-auto sm:px-3">
+      <div className="hidden shrink-0 items-center border-r border-white/10 pr-3 text-[10px] font-bold uppercase text-zinc-500 sm:flex">
         Sections
       </div>
       {song.sections.map((section) => {

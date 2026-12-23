@@ -86,6 +86,7 @@ test("the tuner follows the selected bass track's tuning down to a low E", async
   await page.evaluate(() => (window as unknown as { __setTone: (hz: number) => void }).__setTone(41.203));
   const tuner = await openTuner(page);
   await expect(tuner).toHaveAttribute("data-tuner-string", "E1");
-  expect(Math.abs(await tunerCents(tuner))).toBeLessThan(2);
+  // The very first reading may still have the silence before the tone in it.
+  await expect.poll(async () => Math.abs(await tunerCents(tuner)), { timeout: 3_000 }).toBeLessThan(2);
   await expect(tuner).toContainText("String 4");
 });

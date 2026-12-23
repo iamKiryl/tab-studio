@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import type { Track } from "../../types/song";
 import type { useGuitarInput } from "../../features/guitar-input/useGuitarInput";
 import type { GuitarEffects } from "../../features/effects/useGuitarEffects";
+import type { GuitarDrop } from "../../features/guitar-drop/useGuitarDrop";
+import { GuitarDropPanel } from "./GuitarDropPanel";
 import { GuitarEffectsPanel } from "./GuitarEffectsPanel";
 import { GuitarTuner } from "./GuitarTuner";
 import { NoteCheckPanel } from "./NoteCheckPanel";
@@ -32,6 +34,7 @@ interface GuitarInputPanelProps {
   onSongLevelChange: (db: number) => void;
   tunerPresetId: string;
   onTunerPresetChange: (presetId: string) => void;
+  drop: GuitarDrop;
   effects: GuitarEffects;
   take: TakeControl;
   roundTrip: { ms: number; measured: boolean } | null;
@@ -51,6 +54,7 @@ export function GuitarInputPanel({
   onSongLevelChange,
   tunerPresetId,
   onTunerPresetChange,
+  drop,
   effects,
   take,
   roundTrip,
@@ -208,6 +212,8 @@ export function GuitarInputPanel({
             </span>
           </div>
 
+          <GuitarDropPanel drop={drop} track={track} />
+
           <GuitarEffectsPanel effects={effects} />
 
           <button
@@ -225,12 +231,19 @@ export function GuitarInputPanel({
             Tuner
           </button>
           {tunerOpen && (
-            <GuitarTuner
-              readSignal={input.readSignal}
-              track={track}
-              presetId={tunerPresetId}
-              onPresetChange={onTunerPresetChange}
-            />
+            <>
+              {drop.shift !== 0 && (
+                <p className="text-[10px] leading-snug text-zinc-400">
+                  The tuner hears the strings before Drop: tune to the guitar's own tuning, not the track's.
+                </p>
+              )}
+              <GuitarTuner
+                readSignal={input.readSignal}
+                track={track}
+                presetId={tunerPresetId}
+                onPresetChange={onTunerPresetChange}
+              />
+            </>
           )}
 
           <div className="space-y-1 text-[10px] text-zinc-400" data-testid="guitar-latency">

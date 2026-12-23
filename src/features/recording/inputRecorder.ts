@@ -10,13 +10,19 @@ const CHUNK_FRAMES = 4096;
  */
 function recorderProcessor() {
   class TakeRecorderProcessor extends AudioWorkletProcessor {
-    armed = false;
-    buffer = new Float32Array(CHUNK_FRAMES_IN);
-    filled = 0;
-    firstFrame = 0;
+    declare armed: boolean;
+    declare buffer: Float32Array;
+    declare filled: number;
+    declare firstFrame: number;
 
     constructor() {
       super();
+      // Set here, not as class fields: the production build turns those into calls to a helper
+      // outside this function, and only the function's own text reaches the audio thread.
+      this.armed = false;
+      this.buffer = new Float32Array(CHUNK_FRAMES_IN);
+      this.filled = 0;
+      this.firstFrame = 0;
       this.port.onmessage = (event: MessageEvent<{ cmd: string }>) => {
         if (event.data.cmd === "arm") {
           this.armed = true;

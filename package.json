@@ -10,6 +10,7 @@
     "lint": "tsc -b --pretty false && eslint . && npm run alphatab:check",
     "test": "vitest run",
     "test:e2e": "playwright test",
+    "screenshots": "playwright test -c e2e/readme",
     "alphatab:copy": "node scripts/alphatab-assets.mjs",
     "alphatab:check": "node scripts/alphatab-assets.mjs --check",
     "sounds:get": "node scripts/sound-bank.mjs"

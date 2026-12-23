@@ -1,22 +1,101 @@
 # Tab Studio
 
-Tab Studio is a browser app for practising guitar and bass with interactive tablature. Follow the notes on a virtual fretboard, slow down playback, loop a tricky passage, or mute and solo individual tracks.
+**Practise guitar and bass in the browser: open a tab, slow it down, plug in your guitar, and see which notes you hit in time.**
 
-Play the built-in song to try it out, or use **Open score** to load a Guitar Pro 3–8, MusicXML, or CapXML file. Scores are processed locally in your browser. For an import example, try [the sample MusicXML score](test-fixtures/basic.musicxml). Older Guitar Pro `.gtp` files need to be converted first.
+![Tab Studio playing a song: the notes light up on the fretboard and in the tab, with the mixer on the left](docs/images/player.png)
 
-Built with React, TypeScript, Vite, alphaTab, and Web Audio.
+Tab Studio plays Guitar Pro and MusicXML scores with a moving cursor, a live fretboard and a full mixer. Connect a guitar through an audio interface and it is also a tuner, a pedalboard, a recorder and a teacher that checks your timing and pitch. There is nothing to sign up for, and your scores stay in your browser.
+
+## What you can do
+
+- **Read and play.** Open Guitar Pro 3–8, MusicXML and CapXML files. Follow the notes in the tab and on the fretboard, with rhythm, ties and techniques shown. Use dark or light paper.
+- **Practise.** Play at 0.5x to 1.25x speed, loop a measure or a whole section, and turn on a count-in or a metronome.
+- **Mix.** Set the volume and pan of every track, mute or solo it, watch its level, and add effects to it.
+- **Plug in your guitar.** Tune up, build a sound from eight effects or start from a preset, and take over a track of the song. The Drop pedal shifts your guitar up to 12 semitones down or up without retuning.
+- **Record a take.** Play over the song, listen back in time with it, and download a WAV file.
+- **Check your playing.** Each note turns green when you play it in time and red when it is early, late, wrong or missed, with a score for every measure.
+
+![Note check: the first three measures of a bass part are green, the fourth is red because it was played late](docs/images/note-check.png)
+
+<table>
+  <tr>
+    <th>Every track has its own effects</th>
+    <th>It works on a phone too</th>
+  </tr>
+  <tr valign="top">
+    <td align="center"><img src="docs/images/mixer.png" width="250" alt="The mixer: volume, pan and level of a guitar track, and its effects with the Drive pedal open"></td>
+    <td align="center"><img src="docs/images/phone.png" width="390" alt="Tab Studio on a phone: the player at the top, then the fretboard and the tab"></td>
+  </tr>
+</table>
+
+## Quick start: your first five minutes
+
+[Start the app](#run-locally), then:
+
+1. **Listen.** Press **Play** (or <kbd>Space</kbd>). A built-in song is ready.
+2. **Open your own song.** Press **Open score** and choose a file. No file at hand? Download [this short band score](test-fixtures/gp/band.gp): guitar, bass and drums, with a verse and a chorus.
+3. **Pick your part.** Click a track under **Tracks & mixer**. The tab and the fretboard now show it.
+4. **Loop the hard bit.** Press the loop button next to a section in the **Sections** bar at the bottom, and set the speed at the top to **0.75x**.
+5. **Plug in.** Connect your guitar to an audio interface, put headphones on, and press **Connect guitar**. Allow the microphone when the browser asks: that is how it hears the interface.
+6. **Tune.** Press **Tuner** and play one string at a time.
+7. **Take over.** Press **Play … myself** to silence that track in the song and play it yourself.
+8. **Check yourself.** Pick a track with single notes (in the built-in song, **Lead Guitar** or **Bass**), turn on **Note check** at the end of the guitar panel, press **Play** and follow the tab.
+
+Steps 1–4 need no guitar.
+
+### Shortcuts
+
+| Key | What it does |
+|---|---|
+| <kbd>Space</kbd> | Play or pause |
+| <kbd>←</kbd> <kbd>→</kbd> | Previous or next measure |
+| <kbd>L</kbd> | Loop the current section |
+
+## Good to know
+
+- **Note check covers single notes that you pick.** It skips chords, tied notes, and legato such as hammer-ons, and it does not appear for a track that has only those.
+- **Wear headphones** and turn off Direct Monitor on your interface, or you will hear the guitar twice.
+- **For the most exact timing**, connect the interface's output to its input with a cable once and press **Measure with a cable**.
+- **Old `.gtp` files** have to be converted to a newer Guitar Pro format first.
+- **On a phone**, the mixer and the guitar input open with the **Tracks** button at the bottom.
 
 ## Run locally
 
-Use Node.js 22.
+You need Node.js 22.
 
 ```bash
 npm ci
 npm run dev
 ```
 
-Run `npm test` for the tests and `npm run build` for a production build.
-`npm run lint` runs TypeScript, ESLint, and a check that the alphaTab files served from
-`public/alphatab/` match the installed package; after updating alphaTab, run
-`npm run alphatab:copy`. Browser tests: `npm run test:e2e` (system Chrome and Playwright WebKit).
-GitHub Actions runs lint, unit tests, and the build on every pull request.
+Open the address it prints, usually <http://localhost:5173>.
+
+For richer instrument sounds, run `npm run sounds:get` once (a 38 MB download), then choose **High** under **Sounds** in the mixer.
+
+## How it works
+
+Everything runs in the browser; there is no server.
+
+1. [alphaTab](https://alphatab.net) reads the score file, and the app turns it into its own model of the song.
+2. alphaTab's synthesizer plays the song from a sound bank. A track with effects gets a synthesizer of its own, kept in step with the others.
+3. The effects, the mixer and the guitar input are built on Web Audio. The time-critical parts run on the audio thread.
+4. The cursor follows the audio clock, not a timer, so what you see stays with what you hear.
+5. Note check finds the start and the pitch of each note you play, takes off the delay of your audio interface, and compares the result with the tab.
+
+Built with React, TypeScript, Vite and Tailwind CSS.
+
+## Development
+
+| Command | What it does |
+|---|---|
+| `npm run lint` | Type check, ESLint, and a check that the files in `public/alphatab/` match the installed alphaTab |
+| `npm test` | Unit tests |
+| `npm run test:e2e` | Browser tests in Chrome and WebKit, Safari's engine |
+| `npm run build` | Production build |
+| `npm run screenshots` | Takes the pictures on this page again |
+
+GitHub Actions runs lint, unit tests and the build on every pull request; browser tests run locally. They need Google Chrome and `npx playwright install webkit`. After updating alphaTab, run `npm run alphatab:copy`.
+
+## Third-party licences
+
+alphaTab is under [MPL-2.0](public/alphatab/ALPHATAB-LICENSE.txt). The standard sound bank is under [Apache 2.0](public/alphatab/SOUNDFONT-LICENSE.txt), and the optional one, MuseScore General, is under [MIT](public/soundbanks/MuseScore_General-LICENSE.md).

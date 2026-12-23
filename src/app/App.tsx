@@ -7,6 +7,7 @@ import { useSoundBank } from "../features/sound-bank/useSoundBank";
 import { useNoteCheck } from "../features/note-check/useNoteCheck";
 import { rackLatencyMs } from "../features/recording/rackLatency";
 import { TRACK_TUNING, TUNING_PRESETS } from "../features/guitar-input/tunerTarget";
+import { useGuitarDrop } from "../features/guitar-drop/useGuitarDrop";
 import { useGuitarInput, type GuitarInputSettings } from "../features/guitar-input/useGuitarInput";
 import { useGuitarEffects } from "../features/effects/useGuitarEffects";
 import { useTrackEffects } from "../features/effects/useTrackEffects";
@@ -141,7 +142,9 @@ export function App() {
     }),
     [songAudio.trackEffectsSupported, trackEffects.effects, trackEffects.panelFor, trackEffects.toggle],
   );
-  const guitarInput = useGuitarInput(songAudio.audioContext, initialGuitarInput, guitarEffects.rack);
+  const guitarDrop = useGuitarDrop();
+  const guitarInserts = useMemo(() => [guitarDrop.pedal, guitarEffects.rack], [guitarDrop.pedal, guitarEffects.rack]);
+  const guitarInput = useGuitarInput(songAudio.audioContext, initialGuitarInput, guitarInserts);
   const guitarOn = guitarInput.status === "on";
   // A take is moved back by the round trip: measured with a cable if it was, else as reported.
   const roundTrip = useMemo(() => {
@@ -151,8 +154,8 @@ export function App() {
     return guitarInput.latency ? { ms: reportedRoundTripMs(guitarInput.latency), measured: false } : null;
   }, [guitarInput.latency, guitarInput.measuredMs]);
   const measureEffectsLatency = useCallback(
-    () => (songAudio.audioContext ? rackLatencyMs(guitarEffects.rack, songAudio.audioContext.sampleRate) : Promise.resolve(0)),
-    [guitarEffects.rack, songAudio.audioContext],
+    () => (songAudio.audioContext ? rackLatencyMs(guitarEffects.rack, songAudio.audioContext.sampleRate, guitarDrop.pedal) : Promise.resolve(0)),
+    [guitarDrop.pedal, guitarEffects.rack, songAudio.audioContext],
   );
   const take = useTake({
     songId: song.id,
@@ -179,6 +182,7 @@ export function App() {
     readCheckSource: guitarInput.readCheckSource,
     roundTripMs: roundTrip?.ms ?? null,
     subscribeRuns: songAudio.subscribeRuns,
+    shift: guitarDrop.shift,
   });
 
   // The song is turned down against the guitar only while the guitar is connected.
@@ -330,6 +334,7 @@ export function App() {
             onSongLevelChange={setSongLevelDb}
             tunerPresetId={tunerPresetId}
             onTunerPresetChange={setTunerPresetId}
+            drop={guitarDrop}
             effects={guitarEffects}
             take={take}
             roundTrip={roundTrip}

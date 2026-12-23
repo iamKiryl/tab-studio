@@ -27,6 +27,8 @@ export interface NoteCheckDeps {
   /** Output plus input latency, in ms; null if unknown. */
   roundTripMs: number | null;
   subscribeRuns: SubscribeSongRuns | null;
+  /** Semitones the drop pedal shifts the guitar by: what is heard is what is checked. */
+  shift: number;
 }
 
 interface Pass {
@@ -63,7 +65,7 @@ const sameVerdict = (a: NoteVerdict | undefined, b: NoteVerdict) =>
  * a frame of the pass, and so at a beat of the song.
  */
 export function useNoteCheck(deps: NoteCheckDeps) {
-  const { song, track, context, inputOn, readCheckSource, roundTripMs, subscribeRuns } = deps;
+  const { song, track, context, inputOn, readCheckSource, roundTripMs, subscribeRuns, shift } = deps;
   const [on, setOn] = useState(false);
   const key = `${song.id}/${track?.id ?? ""}`;
   const [result, setResult] = useState<CheckResult>({ key, verdicts: EMPTY, pass: null });
@@ -72,6 +74,10 @@ export function useNoteCheck(deps: NoteCheckDeps) {
   const supported = subscribeRuns !== null && expected.length > 0;
   const active = on && supported && inputOn && context !== null && roundTripMs !== null;
   const passCount = useRef(0);
+  const shiftRef = useRef(shift);
+  useEffect(() => {
+    shiftRef.current = shift;
+  }, [shift]);
 
   useEffect(() => {
     if (!active || !context || !subscribeRuns || roundTripMs === null) {
@@ -166,7 +172,7 @@ export function useNoteCheck(deps: NoteCheckDeps) {
           passes.find((candidate) => heard < candidate.clock.frame && heard >= candidate.clock.frame - earlyFrames);
         pass?.attempts.push({
           beat: beatAtFrame(song, pass.clock, heard, rate),
-          midi: note.frequency === null ? null : frequencyToMidi(note.frequency),
+          midi: note.frequency === null ? null : frequencyToMidi(note.frequency) + shiftRef.current,
         });
       }
       // Notes are found a little behind the input: judge only as far as they have been looked for.

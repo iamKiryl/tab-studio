@@ -187,16 +187,19 @@ function isMissingDevice(caught: unknown) {
   return caught instanceof DOMException && (caught.name === "OverconstrainedError" || caught.name === "NotFoundError");
 }
 
-/** Something that sits between the selected channel and the guitar's volume: the effects. */
+/** Something that sits between the selected channel and the guitar's volume: a pedal, the effects. */
 export interface GuitarInsert {
   attach(context: BaseAudioContext, input: AudioNode, output: AudioNode): void;
   detach(): void;
 }
 
+const NO_INSERTS: readonly GuitarInsert[] = [];
+
 export function useGuitarInput(
   context: AudioContext | null,
   saved: GuitarInputSettings = DEFAULT_GUITAR_INPUT_SETTINGS,
-  insert?: GuitarInsert,
+  /** In order; keep the array the same between renders. */
+  inserts: readonly GuitarInsert[] = NO_INSERTS,
 ) {
   const [status, setStatus] = useState<GuitarInputStatus>("off");
   const [error, setError] = useState<string | null>(null);
@@ -289,9 +292,11 @@ export function useGuitarInput(
     }
     const graph = buildGraph(context, stream, channelCount);
     graphRef.current = graph;
-    if (insert) {
-      insert.attach(context, graph.selected, graph.recordTap);
-    } else {
+    const joints = inserts.slice(1).map(() => new GainNode(context, { channelCount: 1, channelCountMode: "explicit" }));
+    inserts.forEach((insert, index) =>
+      insert.attach(context, joints[index - 1] ?? graph.selected, joints[index] ?? graph.recordTap),
+    );
+    if (inserts.length === 0) {
       graph.selected.connect(graph.recordTap);
     }
     const { channel: selected, listening: on, monitorGainDb: gainDb } = settingsRef.current;
@@ -306,13 +311,14 @@ export function useGuitarInput(
     });
 
     return () => {
-      insert?.detach();
+      inserts.forEach((insert) => insert.detach());
+      joints.forEach((joint) => joint.disconnect());
       teardown(graph);
       if (graphRef.current === graph) {
         graphRef.current = null;
       }
     };
-  }, [channelCount, context, status, deviceId, insert]);
+  }, [channelCount, context, status, deviceId, inserts]);
 
   useEffect(() => {
     settingsRef.current = { channel, listening, monitorGainDb };

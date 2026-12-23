@@ -1,17 +1,20 @@
 import { EffectRack } from "../effects/rack";
+import { DropPedal, isShifting } from "../guitar-drop/dropPedal";
 
 /** Where the test click goes in: after the new chain has faded in. */
 const CLICK_AT_SECONDS = 0.1;
 const RENDER_SECONDS = 0.4;
 
 /**
- * How late the guitar's effects make it, in ms: a compressor looks ahead, an oversampled
- * shaper filters. Measured, not added up: the same board is built in an offline context and a
- * click is timed through it. A take is moved back by this as well as by the round trip.
+ * How late the guitar's effects (and the drop pedal before them) make it, in ms: an oversampled
+ * shaper filters, a pitch shifter reads from a memory. Measured, not added up: the same chain is
+ * built in an offline context and a click is timed through it. A take is moved back by this as
+ * well as by the round trip.
  */
-export async function rackLatencyMs(rack: EffectRack, sampleRate: number) {
+export async function rackLatencyMs(rack: EffectRack, sampleRate: number, drop?: DropPedal) {
   const { board, enabled, bpm } = rack.snapshot();
-  if (!enabled || board.every((effect) => !effect.enabled)) {
+  const shifting = drop !== undefined && isShifting(drop.snapshot());
+  if (!shifting && (!enabled || board.every((effect) => !effect.enabled))) {
     return 0;
   }
   const offline = new OfflineAudioContext(1, Math.round(sampleRate * RENDER_SECONDS), sampleRate);
@@ -21,8 +24,16 @@ export async function rackLatencyMs(rack: EffectRack, sampleRate: number) {
   const input = new GainNode(offline);
   const output = new GainNode(offline);
   output.connect(offline.destination);
-  copy.attach(offline, input, output);
-  await copy.ready();
+  const pedal = new DropPedal();
+  if (shifting) {
+    pedal.set(drop.snapshot());
+    const dropped = new GainNode(offline);
+    pedal.attach(offline, input, dropped);
+    copy.attach(offline, dropped, output);
+  } else {
+    copy.attach(offline, input, output);
+  }
+  await Promise.all([copy.ready(), pedal.ready()]);
   const click = offline.createBuffer(1, 32, sampleRate);
   click.getChannelData(0).fill(0.5);
   const source = new AudioBufferSourceNode(offline, { buffer: click });
@@ -31,6 +42,7 @@ export async function rackLatencyMs(rack: EffectRack, sampleRate: number) {
   source.start(at / sampleRate);
   const rendered = (await offline.startRendering()).getChannelData(0);
   copy.detach();
+  pedal.detach();
   return firstOnset(rendered, at) * (1000 / sampleRate);
 }
 

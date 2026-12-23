@@ -78,6 +78,18 @@ test("played late, the notes are red and late", async ({ page }) => {
   await expect(late).toHaveAttribute("title", /Late \(\+1[0-4]\d ms\)/);
 });
 
+test("with the drop pedal on, the notes are checked as they sound, not as they are fretted", async ({ page }) => {
+  await startCheck(page);
+  const drop = page.getByRole("group", { name: "Drop", exact: true });
+  await press(drop.getByRole("button", { name: "Drop on" }));
+  await expect(drop.getByRole("status")).toHaveText(/^2 semitones down/);
+  // The right strings and frets, sounding a tone lower than the part.
+  const verdicts = await playAndRead(page);
+  expect(verdicts.total).toBeGreaterThanOrEqual(9);
+  expect(verdicts.hit).toBe(0);
+  expect(verdicts.wrong).toBeGreaterThanOrEqual(verdicts.total - 1);
+});
+
 test("played at the wrong pitch, the notes are red and wrong", async ({ page }) => {
   await startCheck(page);
   await page.evaluate(() => (window as unknown as { __cable: { wrongNote(hz: number): void } }).__cable.wrongNote(300));

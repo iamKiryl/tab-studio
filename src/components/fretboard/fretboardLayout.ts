@@ -31,7 +31,7 @@ export function fretMarkerPositions(fret: number, stringCount: number): number[]
  * a note still fits (then it scrolls); "large" is easier to read from a distance, and scrolls.
  */
 export const FRETBOARD_SIZES = {
-  fit: { labelWidth: 44, minFretWidth: 28, maxFretWidth: "1fr", rowHeight: 24 },
+  fit: { labelWidth: 44, minFretWidth: 28, maxFretWidth: "1fr", rowHeight: 22 },
   large: { labelWidth: 44, minFretWidth: 64, maxFretWidth: "64px", rowHeight: 34 },
 } as const;
 

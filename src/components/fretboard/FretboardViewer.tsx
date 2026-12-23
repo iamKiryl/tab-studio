@@ -111,20 +111,42 @@ export function FretboardViewer({
       data-testid="fretboard-viewer"
       className="w-full min-w-0 max-w-full overflow-hidden border border-zinc-500 bg-[#20252b] shadow-[0_5px_18px_rgba(0,0,0,0.28)]"
     >
-      <div className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b border-black/40 bg-[#30363d] px-2.5 py-1.5 text-zinc-100">
-        <div>
-          <h2 className="text-xs font-semibold">{track.name} · Fretboard</h2>
-          <p className="text-[9px] font-medium uppercase text-zinc-500">
-            Measure {beatToMeasureNumber(song, currentBeat)}
-          </p>
-        </div>
+      {/* One row, whatever is playing: the notes take the space that is left and never wrap,
+          so the tab under the panel does not jump. */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-black/40 bg-[#30363d] px-2.5 py-1 text-zinc-100">
+        <h2 className="min-w-0 max-w-[45%] truncate text-xs font-semibold" title={`${track.name} · Fretboard`}>
+          {track.name} · Fretboard
+        </h2>
+        <span className="shrink-0 text-[9px] font-medium uppercase tabular-nums text-zinc-400">
+          Measure {beatToMeasureNumber(song, currentBeat)}
+        </span>
 
-        <div className="flex flex-wrap items-center gap-1.5">
-          {chordActive && (
-            <span className="rounded bg-[#e6a029] px-2 py-1 text-[9px] font-bold uppercase text-[#252a30]">
+        <div data-playing-notes className="flex h-5 min-w-0 flex-1 items-center gap-1 overflow-hidden">
+          {!isCollapsed &&
+            activeNotes.slice(0, 10).map((note) => (
+              <span
+                key={`${note.eventId}-${note.stringNumber}-${note.fret}`}
+                className={cn(
+                  "shrink-0 rounded px-1.5 py-0.5 text-[9px] font-semibold text-white",
+                  note.isChordTone ? "bg-[#c77f18]" : "bg-[#3b82b8]",
+                )}
+              >
+                S{playerStringNumber(note.stringNumber, strings.length)} {note.noteName} F{note.fret}
+              </span>
+            ))}
+          {!isCollapsed && chordActive && (
+            <span className="shrink-0 rounded bg-[#e6a029] px-1.5 py-0.5 text-[9px] font-bold uppercase text-[#252a30]">
               chord
             </span>
           )}
+          {!isCollapsed && activeNotes.length === 0 && (
+            <span className="shrink-0 rounded bg-black/20 px-2 py-0.5 text-[9px] font-semibold uppercase text-zinc-400">
+              rest
+            </span>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
           <SegmentedControl
             label="Fretboard orientation"
             value={orientation}
@@ -157,7 +179,7 @@ export function FretboardViewer({
           <button
             type="button"
             onClick={() => setIsCollapsed((collapsed) => !collapsed)}
-            className="grid h-7 w-7 place-items-center rounded border border-white/15 bg-black/15 text-zinc-300 transition hover:bg-white/10 hover:text-white"
+            className="grid h-6 w-6 place-items-center rounded border border-white/15 bg-black/15 text-zinc-300 transition hover:bg-white/10 hover:text-white"
             aria-label={isCollapsed ? "Expand fretboard" : "Collapse fretboard"}
             title={isCollapsed ? "Expand fretboard" : "Collapse fretboard"}
           >
@@ -171,55 +193,34 @@ export function FretboardViewer({
       </div>
 
       {!isCollapsed && (
-        <>
-          <div className="flex min-h-7 flex-wrap items-center gap-1 border-b border-black/40 bg-[#252a30] px-2.5 py-1">
-            {activeNotes.slice(0, 10).map((note) => (
-              <span
-                key={`${note.eventId}-${note.stringNumber}-${note.fret}`}
-                className={cn(
-                  "rounded px-1.5 py-0.5 text-[9px] font-semibold text-white",
-                  note.isChordTone ? "bg-[#c77f18]" : "bg-[#3b82b8]",
-                )}
-              >
-                S{playerStringNumber(note.stringNumber, strings.length)} {note.noteName} F{note.fret}
-              </span>
-            ))}
-            {activeNotes.length === 0 && (
-              <span className="rounded bg-black/20 px-2 py-0.5 text-[9px] font-semibold uppercase text-zinc-500">
-                rest
-              </span>
-            )}
-          </div>
-
-          <div
-            ref={boardScrollerRef}
-            className={cn(
-              "max-w-full bg-[#171b20] p-1.5",
-              orientation === "horizontal"
-                ? "overflow-x-auto overflow-y-hidden"
-                : "max-h-[280px] overflow-auto",
-            )}
-          >
-            {orientation === "horizontal" ? (
-              <HorizontalFretboard
-                strings={strings}
-                size={size}
-                activeByPosition={activeByPosition}
-                nextByPosition={nextByPosition}
-                noteDisplay={noteDisplay}
-                trackColor={track.color}
-              />
-            ) : (
-              <VerticalFretboard
-                strings={strings}
-                activeByPosition={activeByPosition}
-                nextByPosition={nextByPosition}
-                noteDisplay={noteDisplay}
-                trackColor={track.color}
-              />
-            )}
-          </div>
-        </>
+        <div
+          ref={boardScrollerRef}
+          className={cn(
+            "max-w-full bg-[#171b20] px-1.5 pb-1",
+            orientation === "horizontal"
+              ? "overflow-x-auto overflow-y-hidden"
+              : "max-h-[280px] overflow-auto",
+          )}
+        >
+          {orientation === "horizontal" ? (
+            <HorizontalFretboard
+              strings={strings}
+              size={size}
+              activeByPosition={activeByPosition}
+              nextByPosition={nextByPosition}
+              noteDisplay={noteDisplay}
+              trackColor={track.color}
+            />
+          ) : (
+            <VerticalFretboard
+              strings={strings}
+              activeByPosition={activeByPosition}
+              nextByPosition={nextByPosition}
+              noteDisplay={noteDisplay}
+              trackColor={track.color}
+            />
+          )}
+        </div>
       )}
     </section>
   );
@@ -234,7 +235,7 @@ interface SegmentedControlProps<T extends string> {
 
 function SegmentedControl<T extends string>({ label, value, options, onChange }: SegmentedControlProps<T>) {
   return (
-    <div className="flex h-7 overflow-hidden rounded border border-white/15 bg-black/15" aria-label={label}>
+    <div className="flex h-6 overflow-hidden rounded border border-white/15 bg-black/15" aria-label={label}>
       {options.map((option) => (
         <button
           key={option.value}
@@ -283,7 +284,7 @@ function HorizontalFretboard({
         className="relative grid"
         style={{
           gridTemplateColumns: `${labelWidth}px repeat(${FRETS.length}, minmax(${minFretWidth}px, ${maxFretWidth}))`,
-          gridTemplateRows: `20px repeat(${strings.length}, ${rowHeight}px)`,
+          gridTemplateRows: `18px repeat(${strings.length}, ${rowHeight}px)`,
         }}
       >
         <FretMarkers stringCount={strings.length} orientation="horizontal" />
@@ -293,7 +294,7 @@ function HorizontalFretboard({
             key={fret}
             data-fret-number={fret}
             className={cn(
-              "flex h-5 items-center justify-center border-b border-zinc-700 text-[9px] font-bold tabular-nums text-zinc-500",
+              "flex items-center justify-center border-b border-zinc-700 text-[9px] font-bold tabular-nums text-zinc-500",
               fret === 0 && "text-zinc-300",
             )}
           >

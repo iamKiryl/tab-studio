@@ -116,3 +116,69 @@ test("the next note is outlined, through repeats", async ({ page }) => {
   }
   expect(changes.slice(0, 4)).toEqual(["0>2", "2>0", "0>3", "3>5"]);
 });
+
+/** Whether the system with a measure is wholly between the fretboard and the footer. */
+function systemInView(page: Page, measure: number) {
+  return page.evaluate((measure) => {
+    const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+    const board = box("[data-instrument-monitor]");
+    const system = document
+      .querySelector(`button[data-measure="${measure}"]`)
+      ?.closest(".score-system")
+      ?.getBoundingClientRect();
+    return {
+      boardOnScreen: board.top >= box("[data-app-header]").bottom - 1,
+      systemOnScreen: Boolean(system && system.top >= board.bottom && system.bottom <= box("[data-app-footer]").top),
+    };
+  }, measure);
+}
+
+// 2.6: a small window shows the fretboard and a whole system of the tab under it.
+test("981x729 shows the fretboard and a whole system, at the start and while playing", async ({ page }) => {
+  await page.setViewportSize({ width: 981, height: 729 });
+  await page.goto("/");
+  const inView = { boardOnScreen: true, systemOnScreen: true };
+  expect(await systemInView(page, 1)).toEqual(inView);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+
+  await expect(page.locator('html[data-audio-backend="soundfont"]')).toHaveCount(1, { timeout: 20_000 });
+  await page.getByRole("button", { name: /^Verse/ }).first().click();
+  await play(page);
+  // The verse is measures 5-8, the second system. Chords, single notes and rests go by.
+  await expect.poll(() => systemInView(page, 5)).toEqual(inView);
+  const heights = await page.evaluate(async () => {
+    const seen = new Set<number>();
+    const start = performance.now();
+    while (performance.now() - start < 5_000) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      seen.add(document.querySelector("[data-instrument-monitor]")!.getBoundingClientRect().height);
+    }
+    return [...seen];
+  });
+  // What is playing does not change the panel's height, so the tab does not jump.
+  expect(heights).toHaveLength(1);
+  expect(await systemInView(page, 5)).toEqual(inView);
+});
+
+test("the side panel folds into a bar on a narrow window only", async ({ page }) => {
+  await page.setViewportSize({ width: 981, height: 729 });
+  await page.goto("/");
+  const bar = page.getByRole("button", { name: /Guitar, tracks & mixer/ });
+  const mute = page.getByRole("button", { name: "Mute Bass" });
+  await expect(bar).toHaveAttribute("aria-expanded", "false");
+  await expect(bar).toContainText("Rhythm Guitar");
+  await expect(mute).toBeHidden();
+
+  await bar.click();
+  await expect(mute).toBeVisible();
+  await expect(page.getByRole("button", { name: "Connect guitar" })).toBeVisible();
+  await page.reload();
+  await expect(mute).toBeVisible();
+  await bar.click();
+  await expect(mute).toBeHidden();
+
+  // Beside the score there is room: always open, whatever was chosen on a narrow window.
+  await page.setViewportSize({ width: 1400, height: 800 });
+  await expect(bar).toBeHidden();
+  await expect(mute).toBeVisible();
+});

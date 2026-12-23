@@ -328,6 +328,7 @@ export function App() {
           songImport={<SongImportButton onSongLoaded={loadSong} />}
         />
       }
+      sidebarNote={selectedTrack.name}
       sidebar={
         <>
           <GuitarInputPanel

@@ -1,8 +1,13 @@
 import { useEffect, useRef, type PropsWithChildren, type ReactNode } from "react";
+import { ChevronDown, ChevronUp, SlidersHorizontal } from "lucide-react";
+import { isBoolean, usePersistentState } from "../../features/settings/settings";
+import { cn } from "../../utils/classNames";
 
 interface AppLayoutProps extends PropsWithChildren {
   header: ReactNode;
   sidebar: ReactNode;
+  /** What the sidebar's bar says next to its name on a narrow window: the selected track. */
+  sidebarNote: string;
   footer: ReactNode;
 }
 
@@ -27,9 +32,13 @@ function useHeightVariable(name: string) {
   return ref;
 }
 
-export function AppLayout({ header, sidebar, footer, children }: AppLayoutProps) {
+export function AppLayout({ header, sidebar, sidebarNote, footer, children }: AppLayoutProps) {
   const headerRef = useHeightVariable("--header-height");
   const footerRef = useHeightVariable("--footer-height");
+  // On a narrow window the sidebar is above the score and would push it off the screen: it is
+  // folded into a bar there. Beside the score (lg) it is always open.
+  const [sidebarOpen, setSidebarOpen] = usePersistentState("side-panel-open", isBoolean, false);
+  const FoldIcon = sidebarOpen ? ChevronUp : ChevronDown;
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#d7d9d6] text-zinc-900">
@@ -39,7 +48,21 @@ export function AppLayout({ header, sidebar, footer, children }: AppLayoutProps)
 
       <main className="grid min-w-0 grid-cols-[minmax(0,1fr)] lg:grid-cols-[252px_minmax(0,1fr)]">
         <aside className="min-w-0 border-r border-black/50 bg-[#292e35] lg:sticky lg:top-[var(--header-height)] lg:h-[calc(100vh_-_var(--header-height)_-_var(--footer-height))] lg:overflow-y-auto">
-          {sidebar}
+          <button
+            type="button"
+            aria-expanded={sidebarOpen}
+            aria-controls="side-panel"
+            onClick={() => setSidebarOpen((open) => !open)}
+            className="flex h-9 w-full min-w-0 items-center gap-2 border-b border-black/40 px-3 text-left text-zinc-200 hover:bg-white/5 lg:hidden"
+          >
+            <SlidersHorizontal aria-hidden="true" className="h-4 w-4 shrink-0 text-[#e5a02a]" />
+            <span className="shrink-0 text-[11px] font-bold uppercase">Guitar, tracks & mixer</span>
+            <span className="min-w-0 flex-1 truncate text-[11px] text-zinc-400">{sidebarNote}</span>
+            <FoldIcon aria-hidden="true" className="h-4 w-4 shrink-0 text-zinc-400" />
+          </button>
+          <div id="side-panel" className={cn(!sidebarOpen && "hidden", "lg:block")}>
+            {sidebar}
+          </div>
         </aside>
         <section className="min-w-0 p-2.5 sm:p-3">{children}</section>
       </main>

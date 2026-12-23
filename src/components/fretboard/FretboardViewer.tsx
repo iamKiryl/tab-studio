@@ -62,12 +62,13 @@ export function FretboardViewer({
     if (orientation === "horizontal") {
       const { labelWidth, minFretWidth } = FRETBOARD_SIZES[size];
       const targetLeft = fretCenter(activeFret, scroller.scrollWidth, labelWidth);
-      const visibleStart = scroller.scrollLeft + minFretWidth;
+      // The string names stay at the left edge, over the neck.
+      const visibleStart = scroller.scrollLeft + labelWidth + minFretWidth;
       const visibleEnd = scroller.scrollLeft + scroller.clientWidth - minFretWidth;
       if (targetLeft < visibleStart || targetLeft > visibleEnd) {
         scroller.scrollTo({
           behavior: "smooth",
-          left: Math.max(0, targetLeft - scroller.clientWidth / 2),
+          left: Math.max(0, targetLeft - (labelWidth + scroller.clientWidth) / 2),
         });
       }
       return;
@@ -114,14 +115,14 @@ export function FretboardViewer({
       {/* One row, whatever is playing: the notes take the space that is left and never wrap,
           so the tab under the panel does not jump. */}
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-black/40 bg-[#30363d] px-2.5 py-1 text-zinc-100">
-        <h2 className="min-w-0 max-w-[45%] truncate text-xs font-semibold" title={`${track.name} · Fretboard`}>
+        <h2 className="min-w-0 max-w-[45%] truncate text-xs font-semibold max-sm:sr-only" title={`${track.name} · Fretboard`}>
           {track.name} · Fretboard
         </h2>
-        <span className="shrink-0 text-[9px] font-medium uppercase tabular-nums text-zinc-400">
+        <span className="shrink-0 text-[9px] font-medium uppercase tabular-nums text-zinc-400 max-sm:hidden">
           Measure {beatToMeasureNumber(song, currentBeat)}
         </span>
 
-        <div data-playing-notes className="flex h-5 min-w-0 flex-1 items-center gap-1 overflow-hidden">
+        <div data-playing-notes className="flex h-5 min-w-0 flex-1 items-center gap-1 overflow-hidden max-sm:hidden">
           {!isCollapsed &&
             activeNotes.slice(0, 10).map((note) => (
               <span
@@ -146,7 +147,7 @@ export function FretboardViewer({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 max-sm:w-full max-sm:justify-between max-sm:gap-1">
           <SegmentedControl
             label="Fretboard orientation"
             value={orientation}
@@ -179,7 +180,7 @@ export function FretboardViewer({
           <button
             type="button"
             onClick={() => setIsCollapsed((collapsed) => !collapsed)}
-            className="grid h-6 w-6 place-items-center rounded border border-white/15 bg-black/15 text-zinc-300 transition hover:bg-white/10 hover:text-white"
+            className="grid h-6 w-6 place-items-center rounded border max-sm:h-8 max-sm:w-8 border-white/15 bg-black/15 text-zinc-300 transition hover:bg-white/10 hover:text-white"
             aria-label={isCollapsed ? "Expand fretboard" : "Collapse fretboard"}
             title={isCollapsed ? "Expand fretboard" : "Collapse fretboard"}
           >
@@ -235,7 +236,7 @@ interface SegmentedControlProps<T extends string> {
 
 function SegmentedControl<T extends string>({ label, value, options, onChange }: SegmentedControlProps<T>) {
   return (
-    <div className="flex h-6 overflow-hidden rounded border border-white/15 bg-black/15" aria-label={label}>
+    <div className="flex h-6 overflow-hidden rounded border border-white/15 bg-black/15 max-sm:h-8" aria-label={label}>
       {options.map((option) => (
         <button
           key={option.value}
@@ -288,7 +289,7 @@ function HorizontalFretboard({
         }}
       >
         <FretMarkers stringCount={strings.length} orientation="horizontal" />
-        <span />
+        <span className="sticky left-0 z-20 bg-[#171b20]" />
         {FRETS.map((fret) => (
           <span
             key={fret}
@@ -376,7 +377,7 @@ function HorizontalString({
 }: HorizontalStringProps) {
   return (
     <>
-      <span className="flex items-center border-r border-zinc-600 pr-2 text-[10px] font-semibold text-zinc-400">
+      <span className="sticky left-0 z-20 flex items-center border-r border-zinc-600 bg-[#171b20] pr-2 text-[10px] font-semibold text-zinc-400">
         {stringName}
       </span>
       {FRETS.map((fret) => (

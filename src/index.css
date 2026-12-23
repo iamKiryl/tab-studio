@@ -7,11 +7,50 @@
   --header-height: 116px;
   --footer-height: 58px;
   color: #1f2328;
-  background: #d7d9d6;
+  /* Seen only past the ends of the page, next to the dark header and footer. */
+  background: #20242a;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+}
+
+/*
+ * The score's paper. Text and the strings' lines keep a contrast of 4.5:1 or more with what is
+ * under them, the current measure included (e2e/paper.e2e.ts).
+ */
+:root {
+  --paper-page: #15181c;
+  --paper-desk: #191d21;
+  --paper-panel: #30363d;
+  --paper-sheet: #20252b;
+  --paper-hover: #2a3037;
+  --paper-current: #2e2c27;
+  --paper-current-head: #4a3d1f;
+  --paper-note: #2b3138;
+  --paper-edge: #464e58;
+  --paper-line: #98a1ab;
+  --paper-frame: #c5cbd2;
+  --paper-ink: #f1f3f5;
+  --paper-muted: #b4bbc4;
+  --paper-cursor: #ff5a52;
+}
+
+[data-paper="light"] {
+  --paper-page: #d7d9d6;
+  --paper-desk: #cbcdca;
+  --paper-panel: #f1f1ed;
+  --paper-sheet: #ffffff;
+  --paper-hover: #fafafa;
+  --paper-current: #fffaf0;
+  --paper-current-head: #fff3cf;
+  --paper-note: #ffffff;
+  --paper-edge: #d4d4d8;
+  --paper-line: #52525b;
+  --paper-frame: #3f3f46;
+  --paper-ink: #18181b;
+  --paper-muted: #52525b;
+  --paper-cursor: #df352e;
 }
 
 * {
@@ -101,6 +140,28 @@ input[type="range"] {
 
 .score-system {
   break-inside: avoid;
+}
+
+/* Fingers: sliders one can hit, and that do not catch a page scroll. */
+@media (pointer: coarse) {
+  .reader-range,
+  .mixer-range {
+    height: 28px;
+    touch-action: pan-y;
+  }
+
+  .reader-range::-webkit-slider-thumb,
+  .mixer-range::-webkit-slider-thumb {
+    width: 20px;
+    height: 20px;
+    margin-top: -8.5px;
+  }
+
+  /* Safari on iPhone zooms the page into a field with smaller text. */
+  select,
+  input:not([type="range"]) {
+    font-size: 16px !important;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

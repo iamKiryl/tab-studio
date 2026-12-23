@@ -41,7 +41,8 @@ export function getActiveEventIds(song: Song, track: Track, beat: number) {
 }
 
 /**
- * The notes to play after `beat`: the next one, or a whole chord. `measuresAhead` is what is
+ * The notes to play after `beat`: the next one, or a whole chord. Tied notes are not among
+ * them: they are sounding already. `measuresAhead` is what is
  * played after the current measure, with repeats (null: straight on). A loop around `beat`
  * starts over after its last measure.
  */
@@ -81,7 +82,7 @@ function firstNotesAfter(song: Song, track: Track, measureNumber: number, afterB
   }
   const events = measure.events.filter(
     (event): event is FrettedNoteEvent =>
-      event.type === "fretted" && event.notes.length > 0 && eventAbsoluteBeat(song, measure, event) > afterBeat,
+      event.type === "fretted" && event.notes.some((note) => !note.tied) && eventAbsoluteBeat(song, measure, event) > afterBeat,
   );
   if (events.length === 0) {
     return null;
@@ -89,7 +90,8 @@ function firstNotesAfter(song: Song, track: Track, measureNumber: number, afterB
   const start = Math.min(...events.map((event) => event.startBeat));
   return events
     .filter((event) => event.startBeat - start < BEAT_EPSILON)
-    .flatMap((event) => event.notes.map((note) => ({ ...note, noteName: frettedNoteName(track, note) })));
+    .flatMap((event) => event.notes.filter((note) => !note.tied))
+    .map((note) => ({ ...note, noteName: frettedNoteName(track, note) }));
 }
 
 function getActiveTrackState(song: Song, track: Track, beat: number) {

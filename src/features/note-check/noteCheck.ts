@@ -63,7 +63,7 @@ const PITCH_TOLERANCE = 0.5;
  */
 const LEGATO = new Set(["hammer-on", "pull-off"]);
 
-/** The tab's single notes, in time order; chords and legato notes are left out. */
+/** The tab's single notes, in time order; chords, legato and tied notes are left out. */
 export function expectedNotes(song: Song, track: Track): ExpectedNote[] {
   if (!isFrettedTrack(track) || !track.tuning?.length) {
     return [];
@@ -75,7 +75,7 @@ export function expectedNotes(song: Song, track: Track): ExpectedNote[] {
         continue;
       }
       const note = event.notes[0];
-      if (LEGATO.has(note.technique ?? event.technique ?? "")) {
+      if (note.tied || LEGATO.has(note.technique ?? event.technique ?? "")) {
         continue;
       }
       notes.push({
@@ -94,7 +94,7 @@ export function attackBeats(song: Song, track: Track): number[] {
   const beats = new Set<number>();
   for (const measure of track.measures) {
     for (const event of measure.events) {
-      if (event.type === "fretted") {
+      if (event.type === "fretted" && event.notes.some((note) => !note.tied)) {
         beats.add(eventAbsoluteBeat(song, measure, event));
       }
     }

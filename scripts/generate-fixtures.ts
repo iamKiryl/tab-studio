@@ -48,6 +48,11 @@ const rhythm = String.raw`\title "Rhythm Check" \tempo 90
 :1 0.6 | :2 0.6 :4 0.6 {d} :8 0.6 | :8 0.6 {d} :16 0.6 :16 0.6 :8 0.6 {d} :8 0.6 :16 0.6 0.6 :16 0.6 0.6 :8 0.6 | :32 0.6 * 8 :16 0.6 * 4 :8 0.6 0.6 :4 0.6 |
 :4 {tu 3} 0.6 2.6 3.6 :8 {tu 3} 5.6 r 3.6 :4 0.6 | r.2 r.4 r.8 0.6.8 | r.16 0.6.16 r.8 r.32 0.6.32 r.16 0.6.8 :2 0.6 | r.1`;
 
+/** Notes held over: within a measure, across a bar line and a system, and one string of a chord. */
+const ties = String.raw`\title "Tie Check" \tempo 90
+\track "Guitar" ${GUITAR}
+:4 5.3 -.3 7.3 5.3 | :4 12.2 -.2 :2 3.5 | -.5 :2 5.3 | :4 (0.1 1.2) (-.1 3.2) :2 7.3 | -.3 :2 5.3 | :1 0.5`;
+
 /** Guitar, bass and drums with tempo changes at a bar line and inside a bar. */
 const band = String.raw`\title "Band Check" \tempo 100
 \track "Rhythm Guitar" ${GUITAR}
@@ -83,6 +88,7 @@ const scores: Record<string, string> = {
   "meter.gp": meter,
   "techniques.gp": techniques,
   "rhythm.gp": rhythm,
+  "ties.gp": ties,
   "band.gp": band,
   "long.gp": longScore(),
 };

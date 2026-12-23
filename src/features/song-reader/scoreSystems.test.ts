@@ -23,9 +23,33 @@ describe("score systems", () => {
   });
 
   it("finds the system that owns a measure", () => {
-    expect(getSystemIndexForMeasure(measures, 1)).toBe(0);
-    expect(getSystemIndexForMeasure(measures, 65)).toBe(16);
-    expect(getSystemIndexForMeasure(measures, 129)).toBe(32);
+    const systems = chunkMeasureSystems(measures);
+    expect(getSystemIndexForMeasure(systems, 1)).toBe(0);
+    expect(getSystemIndexForMeasure(systems, 4)).toBe(0);
+    expect(getSystemIndexForMeasure(systems, 65)).toBe(16);
+    expect(getSystemIndexForMeasure(systems, 129)).toBe(32);
+    expect(getSystemIndexForMeasure(systems, 500)).toBe(32);
+    expect(getSystemIndexForMeasure([], 1)).toBe(0);
+  });
+
+  it("puts in a system only the measures that fit", () => {
+    const withBeats = (number: number, count: number): Measure => ({
+      number,
+      events: [],
+      rhythm: Array.from({ length: count }, (_, index) => ({ startBeat: index / 8, writtenBeat: index / 8, value: 32, dots: 0, rest: true })),
+    });
+    // 116, 116, 248, 116, 360 and 116 px wide; 38 px of string names.
+    const song = [withBeats(1, 1), withBeats(2, 1), withBeats(3, 16), withBeats(4, 1), withBeats(5, 32), withBeats(6, 1)];
+    const numbers = (width: number) =>
+      chunkMeasureSystems(song, 4, width).map((system) => system.map((measure) => measure.number));
+
+    expect(numbers(634)).toEqual([[1, 2, 3, 4], [5, 6]]);
+    expect(numbers(633)).toEqual([[1, 2, 3], [4, 5, 6]]);
+    // A phone; the 398 px of measure 5 do not fit, so it is alone.
+    expect(numbers(320)).toEqual([[1, 2], [3], [4], [5], [6]]);
+    for (const system of chunkMeasureSystems(song, 4, 420)) {
+      expect(scoreSystemMinWidth(system)).toBeLessThanOrEqual(420);
+    }
   });
 
   it("widens rhythmically dense measures while keeping sparse systems compact", () => {

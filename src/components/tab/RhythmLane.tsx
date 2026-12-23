@@ -43,7 +43,7 @@ export const RhythmLane = memo(function RhythmLane({ measure, duration, signatur
     <div
       aria-hidden="true"
       data-rhythm={measure.number}
-      className={cn("pointer-events-none relative min-w-0 text-zinc-700", isCurrent && "bg-[#fffaf0]")}
+      className={cn("pointer-events-none relative min-w-0 text-paper-ink", isCurrent && "bg-paper-current")}
       style={{ height: RHYTHM_LANE_HEIGHT }}
     >
       {layout.notes.map(({ beat, beamed }) => (
@@ -180,7 +180,7 @@ export const TechniqueLane = memo(function TechniqueLane({ measure, duration, is
   );
   return (
     <div
-      className={cn("relative min-w-0", isCurrent && "bg-[#fffaf0]")}
+      className={cn("relative min-w-0", isCurrent && "bg-paper-current")}
       style={{ height: TECHNIQUE_LANE_HEIGHT }}
     >
       {marks.map((mark) => {
@@ -192,7 +192,7 @@ export const TechniqueLane = memo(function TechniqueLane({ measure, duration, is
             data-technique={mark.technique}
             title={formatTechnique(mark.technique)}
             className={cn(
-              "absolute top-0 flex items-center gap-1 whitespace-nowrap text-[8px] font-semibold italic leading-[12px] text-zinc-600",
+              "absolute top-0 flex items-center gap-1 whitespace-nowrap text-[8px] font-semibold italic leading-[12px] text-paper-muted",
               single && "-translate-x-1/2",
             )}
             style={
@@ -206,7 +206,7 @@ export const TechniqueLane = memo(function TechniqueLane({ measure, duration, is
             }
           >
             {mark.text}
-            {!single && <span className="h-1.5 min-w-0 flex-1 border-r border-t border-dashed border-zinc-500" />}
+            {!single && <span className="h-1.5 min-w-0 flex-1 border-r border-t border-dashed border-paper-line" />}
           </span>
         );
       })}

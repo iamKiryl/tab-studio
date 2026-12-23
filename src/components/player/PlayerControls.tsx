@@ -78,7 +78,7 @@ export function PlayerControls({
 
   return (
     <div className="text-zinc-100">
-      <div data-header-controls className="flex min-w-0 flex-wrap items-center gap-2 px-3 py-2 sm:px-4 lg:gap-3">
+      <div data-header-controls className="flex min-w-0 flex-wrap items-center gap-2 px-3 py-2 max-sm:gap-y-1.5 max-sm:py-1.5 sm:px-4 lg:gap-3">
         <div className="hidden shrink-0 items-center gap-2 border-r border-white/10 pr-3 lg:flex">
           <span className="grid h-9 w-9 place-items-center rounded bg-[#e59b23] text-sm font-black text-[#20242a]">
             TS
@@ -88,12 +88,12 @@ export function PlayerControls({
 
         {songImport}
 
-        <div className="min-w-[120px] flex-1 basis-[140px] lg:border-l lg:border-white/10 lg:pl-3">
+        <div className="min-w-[80px] flex-1 basis-[80px] sm:min-w-[120px] sm:basis-[140px] lg:border-l lg:border-white/10 lg:pl-3">
           <h1 className="truncate text-sm font-semibold text-white">{song.title}</h1>
           <p className="mt-0.5 truncate text-xs text-zinc-400">{song.artist}</p>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1 rounded border border-white/10 bg-black/15 p-1">
+        <div className="flex shrink-0 items-center gap-1 rounded border border-white/10 bg-black/15 p-1 max-sm:gap-0 max-sm:border-0 max-sm:bg-transparent max-sm:p-0">
           <IconButton
             label="Previous measure"
             onClick={() => onSeek(previousMeasureStartBeat(song, currentBeat))}
@@ -103,7 +103,7 @@ export function PlayerControls({
           <button
             type="button"
             onClick={handlePlay}
-            className="grid h-9 min-w-9 place-items-center rounded bg-[#e59b23] px-2 text-[#1f2328] transition hover:bg-[#f0ac3e]"
+            className="grid h-9 min-w-9 place-items-center rounded bg-[#e59b23] max-sm:h-10 max-sm:min-w-11 px-2 text-[#1f2328] transition hover:bg-[#f0ac3e]"
             title={isCountingIn ? "Cancel count-in" : isPlaying ? "Pause" : "Play"}
             aria-label={isCountingIn ? "Cancel count-in" : isPlaying ? "Pause" : "Play"}
           >
@@ -123,17 +123,17 @@ export function PlayerControls({
           </IconButton>
         </div>
 
-        <div className="flex min-w-0 flex-wrap items-center gap-1">
-          <label className="relative">
+        <div className="flex min-w-0 flex-wrap items-center gap-1 max-sm:w-full max-sm:flex-nowrap">
+          <label className="relative shrink-0">
             <Gauge
               aria-hidden="true"
-              className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400"
+              className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400 max-sm:hidden"
             />
             <select
               aria-label="Playback speed"
               value={speed}
               onChange={(event) => onSpeedChange(Number(event.target.value))}
-              className="h-9 rounded border border-white/15 bg-white/10 pl-7 pr-2 text-xs font-semibold text-zinc-100"
+              className="h-9 rounded border border-white/15 bg-white/10 pl-7 pr-2 text-xs max-sm:pl-2 max-sm:pr-0 font-semibold text-zinc-100"
             >
               <option className="text-zinc-950" value={0.5}>0.5x</option>
               <option className="text-zinc-950" value={0.75}>0.75x</option>
@@ -172,7 +172,7 @@ export function PlayerControls({
         </div>
       </div>
 
-      <div className="grid h-[48px] min-w-0 grid-cols-[92px_minmax(0,1fr)] items-center gap-3 border-t border-black/40 bg-[#191d22] px-3 sm:grid-cols-[170px_minmax(0,1fr)_170px] sm:px-4">
+      <div className="grid h-[48px] min-w-0 max-sm:h-10 grid-cols-[92px_minmax(0,1fr)] items-center gap-3 border-t border-black/40 bg-[#191d22] px-3 sm:grid-cols-[170px_minmax(0,1fr)_170px] sm:px-4">
         <div className="min-w-0">
           <span className="block truncate text-[10px] font-bold uppercase text-[#e9a32f]">
             {currentSection?.name ?? "End"}
@@ -215,7 +215,7 @@ function IconButton({ label, onClick, children }: IconButtonProps) {
     <button
       type="button"
       onClick={onClick}
-      className="grid h-9 w-9 place-items-center rounded text-zinc-300 transition hover:bg-white/10 hover:text-white"
+      className="grid h-9 w-9 place-items-center rounded text-zinc-300 max-sm:h-10 max-sm:w-10 transition hover:bg-white/10 hover:text-white"
       title={label}
       aria-label={label}
     >
@@ -237,7 +237,7 @@ function ToggleButton({ label, active, onClick, children }: ToggleButtonProps) {
       aria-label={label}
       title={label}
       className={cn(
-        "flex h-9 min-w-9 items-center justify-center gap-1 rounded border px-2 text-xs font-bold transition [&>svg]:h-4 [&>svg]:w-4",
+        "flex h-9 min-w-9 shrink-0 items-center justify-center gap-1 rounded border px-2 text-xs font-bold transition [&>svg]:h-4 [&>svg]:w-4",
         active
           ? "border-[#e9a32f] bg-[#e9a32f] text-[#1f2328]"
           : "border-white/15 bg-white/5 text-zinc-300 hover:bg-white/10 hover:text-white",
@@ -259,14 +259,14 @@ function LoopSectionSelect({ sections, value, currentSection, onChange }: LoopSe
   return (
     <div
       className={cn(
-        "flex h-9 overflow-hidden rounded border",
+        "flex h-9 overflow-hidden rounded border max-sm:min-w-0 max-sm:flex-1",
         value ? "border-[#e9a32f] bg-[#e9a32f] text-[#1f2328]" : "border-white/15 bg-white/5 text-zinc-300",
       )}
     >
       <button
         type="button"
         onClick={() => onChange(value ? null : currentSection?.id ?? sections[0]?.id ?? null)}
-        className="grid w-9 place-items-center transition hover:bg-black/10"
+        className="grid w-9 shrink-0 place-items-center transition hover:bg-black/10"
         title="Loop section"
         aria-label="Loop section"
         aria-pressed={Boolean(value)}
@@ -277,7 +277,7 @@ function LoopSectionSelect({ sections, value, currentSection, onChange }: LoopSe
         aria-label="Loop section selection"
         value={value ?? ""}
         onChange={(event) => onChange(event.target.value || null)}
-        className="max-w-[108px] border-l border-current/20 bg-transparent px-1.5 text-xs font-semibold"
+        className="max-w-[108px] border-l max-sm:w-full max-sm:min-w-0 max-sm:max-w-none border-current/20 bg-transparent px-1.5 text-xs font-semibold"
       >
         <option className="text-zinc-950" value="">Section</option>
         {sections.map((section) => (

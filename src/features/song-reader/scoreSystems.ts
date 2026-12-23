@@ -2,28 +2,39 @@ import type { Measure } from "../../types/song";
 
 const DEFAULT_MEASURES_PER_SYSTEM = 4;
 
+/** The width of the string names left of a tab system. */
+export const TAB_LABEL_WIDTH = 38;
+
+/**
+ * Splits the song into systems: as many measures in each as fit the width, up to
+ * `measuresPerSystem`. A measure wider than that has a system of its own (and scrolls in it).
+ */
 export function chunkMeasureSystems(
   measures: Measure[],
   measuresPerSystem = DEFAULT_MEASURES_PER_SYSTEM,
+  availableWidth = Infinity,
+  labelWidth = TAB_LABEL_WIDTH,
 ) {
-  const systemSize = Math.max(1, Math.round(measuresPerSystem));
-  return Array.from({ length: Math.ceil(measures.length / systemSize) }, (_, index) =>
-    measures.slice(index * systemSize, (index + 1) * systemSize),
-  );
+  const systems: Measure[][] = [];
+  let width = 0;
+  for (const measure of measures) {
+    const system = systems.at(-1);
+    const measureWidth = measureColumnMinWidth(measure);
+    if (system && system.length < measuresPerSystem && width + measureWidth <= availableWidth) {
+      system.push(measure);
+      width += measureWidth;
+    } else {
+      systems.push([measure]);
+      width = labelWidth + measureWidth;
+    }
+  }
+  return systems;
 }
 
-export function getSystemIndexForMeasure(
-  measures: Measure[],
-  currentMeasure: number,
-  measuresPerSystem = DEFAULT_MEASURES_PER_SYSTEM,
-) {
-  if (measures.length === 0) {
-    return 0;
-  }
-
-  const systemSize = Math.max(1, Math.round(measuresPerSystem));
-  const currentMeasureIndex = findClosestMeasureIndex(measures, currentMeasure);
-  return Math.floor(currentMeasureIndex / systemSize);
+/** The system with the measure; between two (a gap in the numbers), the later one. */
+export function getSystemIndexForMeasure(systems: Measure[][], currentMeasure: number) {
+  const index = systems.findIndex((system) => system[system.length - 1].number >= currentMeasure);
+  return index >= 0 ? index : Math.max(0, systems.length - 1);
 }
 
 export function measureColumnMinWidth(measure: Measure) {
@@ -40,16 +51,6 @@ export function measureColumnGridTrack(measure: Measure) {
   return `minmax(${minWidth}px, ${densityWeight.toFixed(2)}fr)`;
 }
 
-export function scoreSystemMinWidth(measures: Measure[], labelWidth = 38) {
+export function scoreSystemMinWidth(measures: Measure[], labelWidth = TAB_LABEL_WIDTH) {
   return labelWidth + measures.reduce((width, measure) => width + measureColumnMinWidth(measure), 0);
-}
-
-function findClosestMeasureIndex(measures: Measure[], currentMeasure: number) {
-  const exactIndex = measures.findIndex((measure) => measure.number === currentMeasure);
-  if (exactIndex >= 0) {
-    return exactIndex;
-  }
-
-  const nextMeasureIndex = measures.findIndex((measure) => measure.number > currentMeasure);
-  return nextMeasureIndex >= 0 ? nextMeasureIndex : measures.length - 1;
 }

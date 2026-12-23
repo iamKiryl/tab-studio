@@ -17,7 +17,7 @@ function backgrounds(className: string) {
 describe("tab note classes", () => {
   it("gives a playing single note one background, blue with white text", () => {
     const className = tabNoteClassName(true, false);
-    expect(backgrounds(className)).toEqual(["bg-[#2f80c9]"]);
+    expect(backgrounds(className)).toEqual(["bg-[#2874ba]"]);
     expect(classes(className)).toContain("text-white");
   });
 
@@ -27,10 +27,18 @@ describe("tab note classes", () => {
     expect(classes(className)).not.toContain("text-white");
   });
 
-  it("keeps idle notes white with dark text", () => {
+  it("keeps idle notes in the colours of the paper", () => {
     const className = tabNoteClassName(false, true);
-    expect(backgrounds(className)).toEqual(["bg-white"]);
-    expect(classes(className)).toContain("text-zinc-900");
+    expect(backgrounds(className)).toEqual(["bg-paper-note"]);
+    expect(classes(className)).toContain("text-paper-ink");
+  });
+
+  it("keeps a tied note paler than a struck one, and highlights it the same", () => {
+    const idle = tabNoteClassName(false, false, undefined, true);
+    expect(backgrounds(idle)).toEqual(["bg-paper-note"]);
+    expect(classes(idle)).toContain("text-paper-muted");
+    expect(classes(idle)).not.toContain("text-paper-ink");
+    expect(backgrounds(tabNoteClassName(true, false, undefined, true))).toEqual(["bg-[#2874ba]"]);
   });
 
   it("switches the highlight instantly, without animation or transition", () => {
@@ -44,21 +52,21 @@ describe("tab note classes", () => {
   });
 
   it("does the same for drum and keyboard hits", () => {
-    expect(backgrounds(laneHitClassName(true))).toEqual(["bg-[#2f80c9]"]);
-    expect(backgrounds(laneHitClassName(false))).toEqual(["bg-white"]);
+    expect(backgrounds(laneHitClassName(true))).toEqual(["bg-[#2874ba]"]);
+    expect(backgrounds(laneHitClassName(false))).toEqual(["bg-paper-note"]);
   });
 });
 
 describe("note check colours", () => {
   it("paints a note in time green and any other verdict red, with one background", () => {
-    expect(backgrounds(tabNoteClassName(false, false, "hit"))).toEqual(["bg-emerald-500"]);
+    expect(backgrounds(tabNoteClassName(false, false, "hit"))).toEqual(["bg-emerald-700"]);
     for (const kind of ["early", "late", "wrong", "missed"] as const) {
       expect(backgrounds(tabNoteClassName(false, false, kind))).toEqual(["bg-rose-600"]);
     }
   });
 
   it("lets the playing highlight win over a verdict", () => {
-    expect(backgrounds(tabNoteClassName(true, false, "missed"))).toEqual(["bg-[#2f80c9]"]);
+    expect(backgrounds(tabNoteClassName(true, false, "missed"))).toEqual(["bg-[#2874ba]"]);
   });
 
   it("says what was wrong, with the offset", () => {

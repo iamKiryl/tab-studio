@@ -18,6 +18,8 @@ export function SongImportButton({ onSongLoaded }: SongImportButtonProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [importState, setImportState] = useState<ImportState>({ status: "idle" });
   const [dragActive, setDragActive] = useState(false);
+  // iPhone does not know these file types and would grey out every score in its picker.
+  const touchScreen = window.matchMedia("(pointer: coarse)").matches;
 
   const loadFile = async (file?: File) => {
     if (!file) {
@@ -69,7 +71,7 @@ export function SongImportButton({ onSongLoaded }: SongImportButtonProps) {
         aria-hidden="true"
         tabIndex={-1}
         type="file"
-        accept={SCORE_FILE_ACCEPT}
+        accept={touchScreen ? undefined : SCORE_FILE_ACCEPT}
         onChange={handleFileChange}
       />
       <button
@@ -83,7 +85,7 @@ export function SongImportButton({ onSongLoaded }: SongImportButtonProps) {
         onDragLeave={() => setDragActive(false)}
         onDrop={handleDrop}
         className={cn(
-          "flex h-9 shrink-0 items-center gap-2 rounded border px-3 text-xs font-semibold text-white transition",
+          "flex h-9 shrink-0 items-center gap-2 rounded border px-3 text-xs font-semibold text-white transition max-sm:h-10 max-sm:w-10 max-sm:justify-center max-sm:px-0",
           dragActive
             ? "border-amber-300 bg-amber-500/30"
             : "border-white/15 bg-white/10 hover:border-white/30 hover:bg-white/15",
@@ -95,7 +97,7 @@ export function SongImportButton({ onSongLoaded }: SongImportButtonProps) {
         ) : (
           <FolderOpen aria-hidden="true" className="h-4 w-4" />
         )}
-        Open score
+        <span className="max-sm:sr-only">Open score</span>
       </button>
       <span
         className={cn(
@@ -103,6 +105,8 @@ export function SongImportButton({ onSongLoaded }: SongImportButtonProps) {
           // Loading and errors are shown; a loaded file is named in the track panel, so its
           // note stays visually hidden (still read out) to keep the header on one row.
           importState.status === "loading" || importState.status === "error" ? "flex" : "sr-only",
+          // On a phone the button's spinner says it: a note would move the header's rows.
+          importState.status === "loading" && "max-sm:sr-only",
           importState.status === "error"
             ? "text-rose-300"
             : importState.status === "success"

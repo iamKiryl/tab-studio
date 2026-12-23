@@ -141,6 +141,8 @@ export function useSongAudio(
     prepareAudio,
     /** The next measures as they are played, repeats included; null: straight through. */
     readMeasuresAhead: alphaSynth.readMeasuresAhead,
+    /** How loud each track is, for the mixer's meters; null: the oscillator engine has no levels. */
+    readTrackPeaks: backend === "oscillator" ? null : alphaSynth.readTrackPeaks,
     /** Tracks can have effects only with the synthesizer's AudioWorklet output. */
     trackEffectsSupported: alphaSynth.trackEffectsSupported,
     /** A take can be recorded over the song only where tracks can have effects (same output). */

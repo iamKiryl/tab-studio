@@ -35,8 +35,8 @@ export function createPitchShifter(sampleRate: number, options: PitchShifterOpti
   const size = 2 ** Math.ceil(Math.log2(sampleRate * 0.25));
   const mask = size - 1;
   const memory = new Float32Array(size);
-  // The same sound at a quarter of the rate, for a first, rough search.
-  const COARSE = 4;
+  // The same sound at about 12 kHz, for a first, rough search that costs the same at any rate.
+  const COARSE = 4 * 2 ** Math.max(0, Math.round(Math.log2(sampleRate / 48_000)));
   const coarse = new Float32Array(size / COARSE);
   const coarseMask = size / COARSE - 1;
   let coarseSum = 0;
@@ -173,7 +173,7 @@ export function createPitchShifter(sampleRate: number, options: PitchShifterOpti
         memory[written & mask] = sample;
         coarseSum += sample;
         if ((written & (COARSE - 1)) === COARSE - 1) {
-          coarse[(written >> 2) & coarseMask] = coarseSum / COARSE;
+          coarse[Math.floor(written / COARSE) & coarseMask] = coarseSum / COARSE;
           coarseSum = 0;
         }
         written += 1;
@@ -213,7 +213,9 @@ export function createPitchShifter(sampleRate: number, options: PitchShifterOpti
             }
           } else if (ratio > 1 && delay <= nearest + (ratio - 1) * fadeFrames + 1) {
             const farthest = Math.floor(longest - delay);
-            const jump = match ? bestJump(shortestJump, farthest, -1) : { distance: farthest, alike: 0, peak: false };
+            // Far enough back that the cross-fade does not catch up with the newest sample.
+            const closest = Math.max(shortestJump, Math.ceil((ratio - 1) * (fadeFrames + 1)));
+            const jump = match ? bestJump(closest, farthest, -1) : { distance: farthest, alike: 0, peak: false };
             jumpTo(head - jump.distance, fadeFrames, jump.alike);
           } else if (ratio === 1 && delay > nearest + 1) {
             jumpTo(written - nearest, fadeFrames, 0);
@@ -229,10 +231,11 @@ export function createPitchShifter(sampleRate: number, options: PitchShifterOpti
           const alike = Math.max(0, likeness);
           const power = Math.sqrt(up * up + down * down + 2 * up * down * alike);
           value = (value * up + read(oldHead) * down) / power;
-          oldHead += ratio;
+          oldHead = Math.min(oldHead + ratio, written + 1 - nearest);
           fadeLeft -= 1;
         }
-        head += ratio;
+        // Never past what has been written (the ratio may have changed since the last jump).
+        head = Math.min(head + ratio, written + 1 - nearest);
         output[frame] = value;
       }
     },

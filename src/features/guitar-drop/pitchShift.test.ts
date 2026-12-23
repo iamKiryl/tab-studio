@@ -4,8 +4,8 @@ import { createPitchShifter, type PitchShifterOptions } from "./pitchShift";
 
 const RATE = 48_000;
 
-function shift(input: Float32Array, semitones: number, options?: PitchShifterOptions) {
-  const shifter = createPitchShifter(RATE, options);
+function shift(input: Float32Array, semitones: number, options?: PitchShifterOptions, rate = RATE) {
+  const shifter = createPitchShifter(rate, options);
   shifter.setRatio(2 ** (semitones / 12));
   const output = new Float32Array(input.length);
   for (let start = 0; start + 128 <= input.length; start += 128) {
@@ -23,8 +23,8 @@ function rms(samples: Float32Array) {
   return Math.sqrt(samples.reduce((sum, sample) => sum + sample * sample, 0) / samples.length);
 }
 
-function amplitudeAt(samples: Float32Array, frequency: number) {
-  const omega = (2 * Math.PI * frequency) / RATE;
+function amplitudeAt(samples: Float32Array, frequency: number, rate = RATE) {
+  const omega = (2 * Math.PI * frequency) / rate;
   let real = 0;
   let imaginary = 0;
   samples.forEach((sample, index) => {
@@ -79,6 +79,21 @@ describe("pitch shifter", () => {
       expect(heard).toBeGreaterThan(0);
       expect((heard - at) / RATE).toBeLessThan(0.012);
     }
+  });
+
+  it("plays nothing from long ago when shifted far up", () => {
+    // A low tone, then a high one: 100 ms after the change nothing of the low one may be left.
+    const input = tones([440, 881], 1);
+    input.set(tones([200], 0.5));
+    const output = shift(input, 12).subarray(RATE * 0.6);
+    expect(amplitudeAt(output, 880)).toBeGreaterThan(0.19);
+    expect(amplitudeAt(output, 400)).toBeLessThan(0.005);
+  });
+
+  it.each([96_000, 192_000])("shifts the same at %i samples a second", (rate) => {
+    const input = new Float32Array(rate).map((_, index) => 0.2 * Math.sin((2 * Math.PI * 110 * index) / rate));
+    const output = shift(input, -12, {}, rate).subarray(rate / 2);
+    expect(amplitudeAt(output, 55, rate)).toBeGreaterThan(0.195);
   });
 
   it("stays silent in silence", () => {

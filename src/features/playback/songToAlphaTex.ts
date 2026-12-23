@@ -62,18 +62,26 @@ export function songToAlphaTex(song: Song): string | null {
   ].join("\n");
 }
 
-/** Standard lengths in quarter-note beats, longest first, with their alphaTex duration. */
-const LENGTHS: ReadonlyArray<{ beats: number; tex: string }> = [
-  { beats: 4, tex: ".1" },
-  { beats: 3, tex: ".2 {d}" },
-  { beats: 2, tex: ".2" },
-  { beats: 1.5, tex: ".4 {d}" },
-  { beats: 1, tex: ".4" },
-  { beats: 0.75, tex: ".8 {d}" },
-  { beats: 0.5, tex: ".8" },
-  { beats: 0.375, tex: ".16 {d}" },
-  { beats: 0.25, tex: ".16" },
-  { beats: 0.125, tex: ".32" },
+/** A standard length: in quarter-note beats, as written, and as an alphaTex duration. */
+export interface StandardLength {
+  beats: number;
+  value: number;
+  dots: number;
+  tex: string;
+}
+
+/** Longest first. */
+const LENGTHS: readonly StandardLength[] = [
+  { beats: 4, value: 1, dots: 0, tex: ".1" },
+  { beats: 3, value: 2, dots: 1, tex: ".2 {d}" },
+  { beats: 2, value: 2, dots: 0, tex: ".2" },
+  { beats: 1.5, value: 4, dots: 1, tex: ".4 {d}" },
+  { beats: 1, value: 4, dots: 0, tex: ".4" },
+  { beats: 0.75, value: 8, dots: 1, tex: ".8 {d}" },
+  { beats: 0.5, value: 8, dots: 0, tex: ".8" },
+  { beats: 0.375, value: 16, dots: 1, tex: ".16 {d}" },
+  { beats: 0.25, value: 16, dots: 0, tex: ".16" },
+  { beats: 0.125, value: 32, dots: 0, tex: ".32" },
 ];
 const GRID_BEATS = 0.125;
 const EPSILON = 1e-6;
@@ -251,8 +259,9 @@ function velocityToDynamics(velocity: number) {
   return DYNAMICS[Math.max(0, Math.min(DYNAMICS.length - 1, level))];
 }
 
-function closestLength(wanted: number, room: number) {
-  let best: (typeof LENGTHS)[number] | null = null;
+/** The standard length closest to the wanted one that fits. */
+export function closestLength(wanted: number, room: number) {
+  let best: StandardLength | null = null;
   for (const length of LENGTHS) {
     if (length.beats > room + EPSILON) {
       continue;
@@ -266,11 +275,16 @@ function closestLength(wanted: number, room: number) {
 }
 
 function rests(beats: number) {
-  const result: string[] = [];
+  return standardLengths(beats).map((length) => `r${length.tex}`);
+}
+
+/** Standard lengths, longest first, that fill a gap. */
+export function standardLengths(beats: number) {
+  const result: StandardLength[] = [];
   let left = beats;
   for (const length of LENGTHS) {
     while (left >= length.beats - EPSILON) {
-      result.push(`r${length.tex}`);
+      result.push(length);
       left -= length.beats;
     }
   }

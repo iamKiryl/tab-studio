@@ -7,6 +7,7 @@ import type {
   KeyboardNoteEvent,
   Measure,
   NoteEvent,
+  RhythmBeat,
   Section,
   Song,
   Technique,
@@ -141,7 +142,38 @@ function convertMeasure(
     timeSignature: signature,
     ...(Math.abs(playedBeats - signatureBeats) > 1e-9 && playedBeats > 0 ? { durationBeats: playedBeats } : {}),
     events,
+    ...(isStringed ? { rhythm: convertRhythm(bar) } : {}),
   };
+}
+
+/**
+ * The written rhythm of a measure: of its first voice with notes, as a tab has room for one row
+ * of stems. Grace notes have no place in it.
+ */
+function convertRhythm(bar: model.Bar): RhythmBeat[] {
+  const voice = bar.voices.find((candidate) => candidate.beats.some((beat) => !beat.isEmpty && !beat.isRest));
+  if (!voice) {
+    return [{ startBeat: 0, writtenBeat: 0, value: 1, dots: 0, rest: true, wholeMeasure: true }];
+  }
+  const groups: Array<model.Beat["tupletGroup"]> = [];
+  return voice.beats
+    .filter((beat) => !beat.isEmpty && beat.graceType === 0)
+    .map((beat) => {
+      if (beat.hasTuplet && !groups.includes(beat.tupletGroup)) {
+        groups.push(beat.tupletGroup);
+      }
+      return {
+        startBeat: Math.max(0, beat.playbackStart / MIDI_TICKS_PER_QUARTER),
+        writtenBeat: beat.displayStart / MIDI_TICKS_PER_QUARTER,
+        // Double whole notes and longer have no stem either.
+        value: Math.max(1, beat.duration),
+        dots: beat.dots,
+        rest: beat.isRest,
+        ...(beat.hasTuplet
+          ? { tuplet: { number: beat.tupletNumerator, group: groups.indexOf(beat.tupletGroup) } }
+          : {}),
+      };
+    });
 }
 
 function convertBeat(

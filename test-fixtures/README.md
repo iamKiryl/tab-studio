@@ -11,6 +11,7 @@ Scores you do not own (downloaded tabs and the like) go into `test-fixtures/loca
 | `gp/jumps.gp` | Segno, To Coda, D.S. al Coda; frets 0 2 3 5 7 8 | Order 1 2 3 4 2 3 5 6 |
 | `gp/meter.gp` | Pickup (one quarter), eighth triplets, 3/4, 7/8, 6/8, 5/4 with quintuplets, 2/2, dotted notes | The cursor does not jump after the pickup; tuplets sit evenly in the tab |
 | `gp/techniques.gp` | Bends, release bend, vibrato, hammer-on, pull-off, slides, palm mute, dead notes, let ring, harmonics, grace note, tie; a 16th-note run at 160 BPM | Technique labels; the grace note; the highlight stays readable in the fast run |
+| `gp/rhythm.gp` | Every note value and rest, dots, dotted eighth + sixteenth both ways round, 32nds, a triplet of quarters, a triplet with a rest, an empty measure | Stems, beams, flags, rests and tuplet numbers under the tab |
 | `gp/band.gp` | Rhythm guitar, bass (4 strings, E1 A1 D2 G2), drums; Verse and Chorus; 100 → 140 BPM at measure 5, back to 100 inside measure 7 | Instrument types, drum tab, mixer; tempo changes in step with the sound |
 | `gp/long.gp` | 10 guitar tracks × 320 measures of eighth notes, 132 BPM | Time to first sound, scrolling and cursor smoothness on a large score |
 

@@ -6,6 +6,7 @@ const SCORES = [
   { file: "gp/jumps.gp", title: "Jump Check", maxBpm: 120 },
   { file: "gp/meter.gp", title: "Meter Check", maxBpm: 100 },
   { file: "gp/techniques.gp", title: "Technique Check", maxBpm: 160 },
+  { file: "gp/rhythm.gp", title: "Rhythm Check", maxBpm: 90 },
   { file: "gp/band.gp", title: "Band Check", maxBpm: 140 },
   { file: "gp/long.gp", title: "Long Check", maxBpm: 132 },
 ];

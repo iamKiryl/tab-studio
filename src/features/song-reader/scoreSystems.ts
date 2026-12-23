@@ -27,7 +27,10 @@ export function getSystemIndexForMeasure(
 }
 
 export function measureColumnMinWidth(measure: Measure) {
-  const rhythmicPositions = new Set(measure.events.map((event) => event.startBeat)).size;
+  // Rests take room under the strings too.
+  const rhythmicPositions = new Set(
+    [...measure.events, ...(measure.rhythm ?? [])].map((beat) => beat.startBeat),
+  ).size;
   return Math.max(116, Math.min(360, rhythmicPositions * 14 + 24));
 }
 

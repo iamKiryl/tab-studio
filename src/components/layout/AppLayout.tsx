@@ -1,6 +1,7 @@
 import { useEffect, useRef, type PropsWithChildren, type ReactNode } from "react";
 import { ChevronDown, ChevronUp, SlidersHorizontal } from "lucide-react";
 import { isBoolean, usePersistentState } from "../../features/settings/settings";
+import type { PaperTheme } from "../../types/song";
 import { cn } from "../../utils/classNames";
 
 interface AppLayoutProps extends PropsWithChildren {
@@ -9,6 +10,7 @@ interface AppLayoutProps extends PropsWithChildren {
   /** What the sidebar's bar says next to its name on a narrow window: the selected track. */
   sidebarNote: string;
   footer: ReactNode;
+  paper: PaperTheme;
 }
 
 /** Publishes an element's height as a CSS variable on the root, so sticky offsets follow it. */
@@ -32,7 +34,7 @@ function useHeightVariable(name: string) {
   return ref;
 }
 
-export function AppLayout({ header, sidebar, sidebarNote, footer, children }: AppLayoutProps) {
+export function AppLayout({ header, sidebar, sidebarNote, footer, paper, children }: AppLayoutProps) {
   const headerRef = useHeightVariable("--header-height");
   const footerRef = useHeightVariable("--footer-height");
   // On a narrow window the sidebar is above the score and would push it off the screen: it is
@@ -41,7 +43,7 @@ export function AppLayout({ header, sidebar, sidebarNote, footer, children }: Ap
   const FoldIcon = sidebarOpen ? ChevronUp : ChevronDown;
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-[#d7d9d6] text-zinc-900">
+    <div data-paper={paper} className="min-h-screen w-full max-w-full overflow-x-clip bg-paper-page text-paper-ink">
       <header ref={headerRef} data-app-header className="sticky top-0 z-40 border-b border-black/60 bg-[#20242a] shadow-lg">
         {header}
       </header>

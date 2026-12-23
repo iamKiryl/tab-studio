@@ -39,7 +39,7 @@ import { usePlaybackEngine } from "../features/playback/usePlaybackEngine";
 import { useReaderShortcuts } from "../features/playback/useReaderShortcuts";
 import { useSongAudio } from "../features/playback/useSongAudio";
 import { createInitialTrackMix, getTrackById, withPlayAlong } from "../features/song-reader/songSelectors";
-import type { FretboardNoteDisplay, FretboardOrientation, FretboardSize, Song, Track, TrackMix } from "../types/song";
+import type { FretboardNoteDisplay, FretboardOrientation, FretboardSize, PaperTheme, Song, Track, TrackMix } from "../types/song";
 import { isFrettedTrack } from "../utils/guitar";
 import { getSectionAtBeat, measureBeatRange, sectionEndBeat, sectionStartBeat } from "../utils/musicTime";
 
@@ -83,6 +83,7 @@ export function App() {
     isOneOf("fret", "note"),
     "note",
   );
+  const [paper, setPaper] = usePersistentState<PaperTheme>("paper", isOneOf("dark", "light"), "dark");
   const [songLevelDb, setSongLevelDb] = usePersistentState(
     "song-level-db",
     isNumberIn(SONG_LEVEL_DB.min, SONG_LEVEL_DB.max),
@@ -304,6 +305,7 @@ export function App() {
 
   return (
     <AppLayout
+      paper={paper}
       header={
         <PlayerControls
           song={song}
@@ -411,6 +413,8 @@ export function App() {
           currentBeat={playback.currentBeat}
           onSeek={playback.seek}
           verdicts={noteCheck.verdicts}
+          paper={paper}
+          onPaperChange={setPaper}
         />
       </div>
     </AppLayout>

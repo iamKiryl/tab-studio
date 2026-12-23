@@ -1,10 +1,11 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { FileMusic, LayoutGrid, Music2 } from "lucide-react";
+import { FileMusic, LayoutGrid, Moon, Music2, Sun } from "lucide-react";
 import type {
   DrumPiece,
   FrettedNoteEvent,
   KeyboardNoteEvent,
   Measure,
+  PaperTheme,
   Song,
   Track,
 } from "../../types/song";
@@ -46,6 +47,8 @@ interface TabViewerProps {
   onSeek: (beat: number) => void;
   /** What the note check says of each note played, by event id. */
   verdicts?: ReadonlyMap<string, NoteVerdict>;
+  paper: PaperTheme;
+  onPaperChange: (paper: PaperTheme) => void;
 }
 
 const NO_VERDICTS: ReadonlyMap<string, NoteVerdict> = new Map();
@@ -62,7 +65,7 @@ export function TabViewer(props: TabViewerProps) {
   return <KeyboardRollView {...props} />;
 }
 
-function FrettedTabView({ song, track, currentBeat, onSeek, verdicts = NO_VERDICTS }: TabViewerProps) {
+function FrettedTabView({ song, track, currentBeat, onSeek, verdicts = NO_VERDICTS, paper, onPaperChange }: TabViewerProps) {
   const measuresPerSystem = useMeasuresPerSystem();
   const currentMeasure = beatToMeasureNumber(song, currentBeat);
   const currentSystemIndex = getSystemIndexForMeasure(track.measures, currentMeasure, measuresPerSystem);
@@ -96,7 +99,7 @@ function FrettedTabView({ song, track, currentBeat, onSeek, verdicts = NO_VERDIC
     <section
       ref={viewerRef}
       data-testid="tab-viewer"
-      className="w-full min-w-0 max-w-full overflow-hidden border border-zinc-400 bg-[#f7f7f3] shadow-sm"
+      className="w-full min-w-0 max-w-full overflow-hidden border border-paper-edge bg-paper-panel shadow-sm"
     >
       <ScoreHeader
         song={song}
@@ -105,9 +108,11 @@ function FrettedTabView({ song, track, currentBeat, onSeek, verdicts = NO_VERDIC
         systemCount={systems.length}
         subtitle={track.tuning.join("  ")}
         totalMeasures={track.measures.length}
+        paper={paper}
+        onPaperChange={onPaperChange}
       />
 
-      <div className="min-w-0 max-w-full bg-[#cbcdca] p-1.5 sm:p-2">
+      <div className="min-w-0 max-w-full bg-paper-desk p-1.5 sm:p-2">
         <div className="mx-auto max-w-[1280px] min-w-0">
           <VirtualScoreList
             key={track.id}
@@ -117,7 +122,7 @@ function FrettedTabView({ song, track, currentBeat, onSeek, verdicts = NO_VERDIC
             }
             systems={systems}
             renderSystem={(measures) => (
-              <div className="max-w-full overflow-x-auto border border-zinc-300 bg-white shadow-sm">
+              <div className="max-w-full overflow-x-auto border border-paper-edge bg-paper-sheet shadow-sm">
                 <div className="p-2" style={{ minWidth: scoreSystemMinWidth(measures) }}>
                   <FrettedSystem
                     song={song}
@@ -169,7 +174,7 @@ function FrettedSystem({
 
   return (
     <div className="score-system grid min-w-0" style={{ gridTemplateColumns: columns }}>
-      <div className="border-b-2 border-zinc-800 pr-1.5 text-right text-[8px] font-bold uppercase text-zinc-400">
+      <div className="border-b-2 border-paper-frame pr-1.5 text-right text-[8px] font-bold uppercase text-paper-muted">
         TAB
       </div>
       {measures.map((measure) => {
@@ -181,8 +186,8 @@ function FrettedSystem({
             type="button"
             onClick={() => onSeek(measureStartBeat(song, measure.number))}
             className={cn(
-              "relative h-7 min-w-0 border-b-2 border-r border-zinc-500 px-1.5 text-left first:border-l-2",
-              measure.number === currentMeasure ? "bg-[#fff3cf]" : "bg-white hover:bg-zinc-50",
+              "relative h-7 min-w-0 border-b-2 border-r border-paper-line px-1.5 text-left first:border-l-2",
+              measure.number === currentMeasure ? "bg-paper-current-head" : "bg-paper-sheet hover:bg-paper-hover",
             )}
           >
             {section && (
@@ -192,8 +197,8 @@ function FrettedSystem({
                 title={section.name}
               />
             )}
-            <span className="text-[9px] font-bold tabular-nums text-zinc-700">{measure.number}</span>
-            {section && <span className="ml-1.5 truncate text-[8px] font-semibold uppercase text-zinc-400">{section.name}</span>}
+            <span className="text-[9px] font-bold tabular-nums text-paper-ink">{measure.number}</span>
+            {section && <span className="ml-1.5 truncate text-[8px] font-semibold uppercase text-paper-muted">{section.name}</span>}
           </button>
         );
       })}
@@ -202,7 +207,7 @@ function FrettedSystem({
         <div
           key={`label-${string.stringNumber}`}
           className={cn(
-            "flex h-6 items-center justify-end border-r-2 border-zinc-700 pr-1.5 font-mono text-[9px] font-bold text-zinc-500",
+            "flex h-6 items-center justify-end border-r-2 border-paper-frame pr-1.5 font-mono text-[9px] font-bold text-paper-muted",
             stringIndex === strings.length - 1 && "border-b-2",
           )}
         >
@@ -282,15 +287,15 @@ const FrettedLane = memo(function FrettedLane({
   return (
     <div
       className={cn(
-        "relative h-6 min-w-0 border-r border-zinc-500",
-        isLastString && "border-b-2 border-b-zinc-700",
-        activeMeasure && "bg-[#fffaf0]",
+        "relative h-6 min-w-0 border-r border-paper-line",
+        isLastString && "border-b-2 border-b-paper-frame",
+        activeMeasure && "bg-paper-current",
       )}
     >
-      <span className="pointer-events-none absolute inset-x-0 top-1/2 h-px bg-zinc-600" />
+      <span data-lane-line className="pointer-events-none absolute inset-x-0 top-1/2 h-px bg-paper-line" />
       {activeMeasure && (
         <span
-          className="pointer-events-none absolute inset-y-0 z-20 w-px bg-[#df352e] shadow-[0_0_0_1px_rgba(223,53,46,0.12)]"
+          className="pointer-events-none absolute inset-y-0 z-20 w-px bg-paper-cursor shadow-[0_0_0_1px_rgba(223,53,46,0.12)]"
           style={{ left: `${Math.min(100, localBeat / duration * 100)}%` }}
         />
       )}
@@ -355,7 +360,7 @@ function areFrettedLanePropsEqual(previous: FrettedLaneProps, next: FrettedLaneP
   return !wasCurrentMeasure && !isCurrentMeasure && !hadActiveEvent && !hasActiveEvent && !verdictsChanged;
 }
 
-function DrumTabView({ song, track, currentBeat, onSeek }: TabViewerProps) {
+function DrumTabView({ song, track, currentBeat, onSeek, paper, onPaperChange }: TabViewerProps) {
   const measuresPerSystem = useMeasuresPerSystem();
   const currentMeasure = beatToMeasureNumber(song, currentBeat);
   const currentSystemIndex = getSystemIndexForMeasure(track.measures, currentMeasure, measuresPerSystem);
@@ -370,7 +375,7 @@ function DrumTabView({ song, track, currentBeat, onSeek }: TabViewerProps) {
     <section
       ref={viewerRef}
       data-testid="tab-viewer"
-      className="w-full min-w-0 max-w-full overflow-hidden border border-zinc-400 bg-[#f7f7f3] shadow-sm"
+      className="w-full min-w-0 max-w-full overflow-hidden border border-paper-edge bg-paper-panel shadow-sm"
     >
       <ScoreHeader
         song={song}
@@ -379,8 +384,10 @@ function DrumTabView({ song, track, currentBeat, onSeek }: TabViewerProps) {
         systemCount={systems.length}
         subtitle="Percussion notation"
         totalMeasures={track.measures.length}
+        paper={paper}
+        onPaperChange={onPaperChange}
       />
-      <div className="min-w-0 max-w-full bg-[#cbcdca] p-1.5 sm:p-2">
+      <div className="min-w-0 max-w-full bg-paper-desk p-1.5 sm:p-2">
         <div className="mx-auto max-w-[1280px]">
           <VirtualScoreList
             key={track.id}
@@ -388,7 +395,7 @@ function DrumTabView({ song, track, currentBeat, onSeek }: TabViewerProps) {
             estimatedSystemHeight={54 + DRUM_LANES.length * 20}
             systems={systems}
             renderSystem={(measures) => (
-              <div className="max-w-full overflow-x-auto border border-zinc-300 bg-white shadow-sm">
+              <div className="max-w-full overflow-x-auto border border-paper-edge bg-paper-sheet shadow-sm">
                 <div className="p-2" style={{ minWidth: scoreSystemMinWidth(measures, 58) }}>
                   <LaneSystem
                     song={song}
@@ -424,7 +431,7 @@ function DrumTabView({ song, track, currentBeat, onSeek }: TabViewerProps) {
   );
 }
 
-function KeyboardRollView({ song, track, currentBeat, onSeek }: TabViewerProps) {
+function KeyboardRollView({ song, track, currentBeat, onSeek, paper, onPaperChange }: TabViewerProps) {
   const measuresPerSystem = useMeasuresPerSystem();
   const keyboardEvents = useMemo(
     () =>
@@ -458,7 +465,7 @@ function KeyboardRollView({ song, track, currentBeat, onSeek }: TabViewerProps) 
     <section
       ref={viewerRef}
       data-testid="tab-viewer"
-      className="w-full min-w-0 max-w-full overflow-hidden border border-zinc-400 bg-[#f7f7f3] shadow-sm"
+      className="w-full min-w-0 max-w-full overflow-hidden border border-paper-edge bg-paper-panel shadow-sm"
     >
       <ScoreHeader
         song={song}
@@ -467,8 +474,10 @@ function KeyboardRollView({ song, track, currentBeat, onSeek }: TabViewerProps) 
         systemCount={systems.length}
         subtitle="Piano-roll overview"
         totalMeasures={track.measures.length}
+        paper={paper}
+        onPaperChange={onPaperChange}
       />
-      <div className="min-w-0 max-w-full bg-[#cbcdca] p-1.5 sm:p-2">
+      <div className="min-w-0 max-w-full bg-paper-desk p-1.5 sm:p-2">
         <div className="mx-auto max-w-[1280px]">
           <VirtualScoreList
             key={track.id}
@@ -476,7 +485,7 @@ function KeyboardRollView({ song, track, currentBeat, onSeek }: TabViewerProps) 
             estimatedSystemHeight={54 + lanes.length * 20}
             systems={systems}
             renderSystem={(measures) => (
-              <div className="max-w-full overflow-x-auto border border-zinc-300 bg-white shadow-sm">
+              <div className="max-w-full overflow-x-auto border border-paper-edge bg-paper-sheet shadow-sm">
                 <div className="p-2" style={{ minWidth: scoreSystemMinWidth(measures, 58) }}>
                   <LaneSystem
                     song={song}
@@ -541,7 +550,7 @@ function LaneSystem({
 
   return (
     <div className="score-system grid" style={{ gridTemplateColumns: columns }}>
-      <div className="border-b-2 border-zinc-800" />
+      <div className="border-b-2 border-paper-frame" />
       {measures.map((measure) => (
         <button
           key={`header-${measure.number}`}
@@ -549,8 +558,8 @@ function LaneSystem({
           type="button"
           onClick={() => onSeek(measureStartBeat(song, measure.number))}
           className={cn(
-            "h-7 border-b-2 border-r border-zinc-500 px-1.5 text-left text-[9px] font-bold",
-            measure.number === currentMeasure ? "bg-[#fff3cf]" : "bg-white",
+            "h-7 border-b-2 border-r border-paper-line px-1.5 text-left text-[9px] font-bold",
+            measure.number === currentMeasure ? "bg-paper-current-head" : "bg-paper-sheet",
           )}
         >
           {measure.number}
@@ -560,7 +569,7 @@ function LaneSystem({
         <div
           key={`label-${lane.id}`}
           className={cn(
-            "flex h-5 items-center justify-end whitespace-nowrap border-r-2 border-zinc-700 pr-1.5 text-[8px] font-semibold text-zinc-500",
+            "flex h-5 items-center justify-end whitespace-nowrap border-r-2 border-paper-frame pr-1.5 text-[8px] font-semibold text-paper-muted",
             laneIndex === lanes.length - 1 && "border-b-2",
           )}
         >
@@ -573,15 +582,15 @@ function LaneSystem({
             <div
               key={`${measure.number}-${lane.id}`}
               className={cn(
-                "relative h-5 border-r border-zinc-500",
-                laneIndex === lanes.length - 1 && "border-b-2 border-b-zinc-700",
-                activeMeasure && "bg-[#fffaf0]",
+                "relative h-5 border-r border-paper-line",
+                laneIndex === lanes.length - 1 && "border-b-2 border-b-paper-frame",
+                activeMeasure && "bg-paper-current",
               )}
             >
-              <span className="absolute inset-x-0 top-1/2 h-px bg-zinc-300" />
+              <span data-lane-line className="absolute inset-x-0 top-1/2 h-px bg-paper-line" />
               {activeMeasure && (
                 <span
-                  className="absolute inset-y-0 z-20 w-px bg-[#df352e]"
+                  className="absolute inset-y-0 z-20 w-px bg-paper-cursor"
                   style={{ left: `${beatWithinMeasure(song, currentBeat) / duration * 100}%` }}
                 />
               )}
@@ -594,7 +603,8 @@ function LaneSystem({
                   className={laneHitClassName(activeEventIds.has(event.id))}
                   style={{
                     left: `${Math.max(2, Math.min(98, startBeat / duration * 100))}%`,
-                    opacity: Math.max(0.62, event.velocity),
+                    // Quiet hits are fainter; a playing one is always clear.
+                    opacity: activeEventIds.has(event.id) ? 1 : Math.max(0.62, event.velocity),
                   }}
                   aria-label={ariaLabel ?? `Event at beat ${startBeat + 1}`}
                 >
@@ -616,6 +626,8 @@ interface ScoreHeaderProps {
   systemCount: number;
   subtitle: string;
   totalMeasures: number;
+  paper: PaperTheme;
+  onPaperChange: (paper: PaperTheme) => void;
 }
 
 const ScoreHeader = memo(function ScoreHeader({
@@ -625,24 +637,28 @@ const ScoreHeader = memo(function ScoreHeader({
   systemCount,
   subtitle,
   totalMeasures,
+  paper,
+  onPaperChange,
 }: ScoreHeaderProps) {
+  const otherPaper = paper === "dark" ? "light" : "dark";
+  const PaperIcon = otherPaper === "dark" ? Moon : Sun;
   return (
-    <header className="flex min-w-0 items-center justify-between gap-2 border-b border-zinc-300 bg-[#f1f1ed] px-2.5 py-1.5 sm:px-3">
+    <header className="flex min-w-0 items-center justify-between gap-2 border-b border-paper-edge bg-paper-panel px-2.5 py-1.5 sm:px-3">
       <div className="flex min-w-0 items-center gap-2">
-        <span className="grid h-7 w-7 shrink-0 place-items-center border border-zinc-300 bg-white text-zinc-600">
+        <span className="grid h-7 w-7 shrink-0 place-items-center border border-paper-edge bg-paper-sheet text-paper-muted">
           <FileMusic aria-hidden="true" className="h-3.5 w-3.5" />
         </span>
         <div className="min-w-0">
-          <h2 className="truncate text-xs font-semibold text-zinc-900">{track.name}</h2>
-          <p className="truncate font-mono text-[8px] uppercase text-zinc-500">{subtitle}</p>
+          <h2 className="truncate text-xs font-semibold text-paper-ink">{track.name}</h2>
+          <p className="truncate font-mono text-[8px] uppercase text-paper-muted">{subtitle}</p>
         </div>
       </div>
-      <div className="flex shrink-0 items-center gap-2.5 text-[9px] font-semibold uppercase text-zinc-500">
+      <div className="flex shrink-0 items-center gap-2.5 text-[9px] font-semibold uppercase text-paper-muted">
         <span className="hidden items-center gap-1 sm:flex">
           <LayoutGrid aria-hidden="true" className="h-3 w-3" />
           M1-{totalMeasures} · {systemCount}
         </span>
-        <span className="flex items-center gap-1 text-zinc-700">
+        <span className="flex items-center gap-1 text-paper-ink">
           <Music2 aria-hidden="true" className="h-3 w-3" />
           M{currentMeasure}
         </span>
@@ -650,6 +666,15 @@ const ScoreHeader = memo(function ScoreHeader({
         <span className="hidden sm:inline">
           {Math.round(tempoAtBeat(song, measureStartBeat(song, currentMeasure)))} bpm
         </span>
+        <button
+          type="button"
+          aria-label={`Use ${otherPaper} paper`}
+          title={`Use ${otherPaper} paper`}
+          onClick={() => onPaperChange(otherPaper)}
+          className="grid h-6 w-6 place-items-center rounded border border-paper-edge text-paper-ink hover:border-paper-line"
+        >
+          <PaperIcon aria-hidden="true" className="h-3.5 w-3.5" />
+        </button>
       </div>
     </header>
   );

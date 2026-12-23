@@ -165,5 +165,7 @@ export type FretboardOrientation = "horizontal" | "vertical";
 
 /** The horizontal fretboard: the whole neck in the panel's width, or larger with scrolling. */
 export type FretboardSize = "fit" | "large";
+/** The colours of the score: the values are in src/index.css. */
+export type PaperTheme = "dark" | "light";
 
 export type FretboardNoteDisplay = "fret" | "note";

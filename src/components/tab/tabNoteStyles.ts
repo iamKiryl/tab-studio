@@ -24,11 +24,11 @@ export function tabNoteClassName(active: boolean, isChord: boolean, verdict?: Ve
     // The brackets of a tied note take the padding's room: its middle stays over the stem.
     !tied && "px-0.5",
     active && isChord && "border-[#d58a18] bg-[#e9a32f] text-[#292e35] ring-2 ring-[#f9d891]",
-    active && !isChord && "border-[#2e79bd] bg-[#2f80c9] text-white ring-2 ring-blue-200",
-    judged && verdict === "hit" && "border-emerald-600 bg-emerald-500 text-white",
-    judged && verdict !== "hit" && "border-rose-700 bg-rose-600 text-white",
-    !active && !judged && tied && "border-transparent bg-white text-zinc-500 hover:border-zinc-500",
-    !active && !judged && !tied && "border-zinc-300 bg-white text-zinc-900 hover:border-zinc-500",
+    active && !isChord && "border-[#2874ba] bg-[#2874ba] text-white ring-2 ring-blue-200",
+    judged && verdict === "hit" && "border-emerald-400 bg-emerald-700 text-white",
+    judged && verdict !== "hit" && "border-rose-400 bg-rose-600 text-white",
+    !active && !judged && tied && "border-transparent bg-paper-note text-paper-muted hover:border-paper-line",
+    !active && !judged && !tied && "border-paper-edge bg-paper-note text-paper-ink hover:border-paper-line",
   );
 }
 
@@ -53,7 +53,7 @@ export function verdictLabel(kind: VerdictKind, offsetMs: number | null, playedN
 export function laneHitClassName(active: boolean) {
   return cn(
     LANE_HIT_BASE,
-    active && "border-[#2f80c9] bg-[#2f80c9] text-white ring-2 ring-blue-200",
-    !active && "border-zinc-500 bg-white",
+    active && "border-[#2874ba] bg-[#2874ba] text-white ring-2 ring-blue-200",
+    !active && "border-paper-line bg-paper-note text-paper-ink",
   );
 }

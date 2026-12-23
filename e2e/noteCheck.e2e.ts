@@ -58,7 +58,7 @@ test("the part played right is green, note for note and in time", async ({ page 
   // Measure 1's first note is on the beat the song starts at.
   await expect(check.getByRole("list", { name: "Measures of the pass" }).getByText("1: 4/4")).toBeVisible();
   const hits = page.getByTestId("tab-viewer").locator('[data-verdict="hit"]');
-  await expect(hits.first()).toHaveClass(/bg-emerald-500/);
+  await expect(hits.first()).toHaveClass(/bg-emerald-700/);
   // Placed to within a few ms: the round trip taken off, on the run's frame clock.
   const offsets = await hits.evaluateAll((nodes) =>
     nodes.map((node) => Number(/In time \(([+-]?\d+) ms\)/.exec(node.getAttribute("title") ?? "")?.[1] ?? NaN)),

@@ -42,6 +42,12 @@ const techniques = String.raw`\title "Technique Check" \tempo 90
 :16 7.3 9.3 10.3 9.3 7.3 9.3 10.3 9.3 7.4 9.4 10.4 9.4 7.4 9.4 10.4 9.4 |
 :1 7.3`;
 
+/** Every note value and rest, dots, beams with stubs, and tuplets with and without a beam. */
+const rhythm = String.raw`\title "Rhythm Check" \tempo 90
+\track "Guitar" ${GUITAR}
+:1 0.6 | :2 0.6 :4 0.6 {d} :8 0.6 | :8 0.6 {d} :16 0.6 :16 0.6 :8 0.6 {d} :8 0.6 :16 0.6 0.6 :16 0.6 0.6 :8 0.6 | :32 0.6 * 8 :16 0.6 * 4 :8 0.6 0.6 :4 0.6 |
+:4 {tu 3} 0.6 2.6 3.6 :8 {tu 3} 5.6 r 3.6 :4 0.6 | r.2 r.4 r.8 0.6.8 | r.16 0.6.16 r.8 r.32 0.6.32 r.16 0.6.8 :2 0.6 | r.1`;
+
 /** Guitar, bass and drums with tempo changes at a bar line and inside a bar. */
 const band = String.raw`\title "Band Check" \tempo 100
 \track "Rhythm Guitar" ${GUITAR}
@@ -76,6 +82,7 @@ const scores: Record<string, string> = {
   "jumps.gp": jumps,
   "meter.gp": meter,
   "techniques.gp": techniques,
+  "rhythm.gp": rhythm,
   "band.gp": band,
   "long.gp": longScore(),
 };

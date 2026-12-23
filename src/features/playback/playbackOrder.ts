@@ -98,6 +98,21 @@ export function scoreToPerformanceBeat(
 }
 
 /**
+ * The measures played after the one at a score position, in the order they are heard. Which pass
+ * of a repeated measure it is comes from `nearPerformanceBeat`, as in `scoreToPerformanceBeat`.
+ */
+export function measuresPlayedAfter(
+  song: Song,
+  order: PlaybackOrder,
+  scoreBeat: number,
+  nearPerformanceBeat: number,
+  count: number,
+) {
+  const index = findPlayedIndex(order, scoreToPerformanceBeat(song, order, scoreBeat, nearPerformanceBeat));
+  return order.measures.slice(index + 1, index + 1 + count).map((played) => played.measureNumber);
+}
+
+/**
  * A score range (a measure or section loop) as a performance range. It starts at the pass closest
  * to `nearPerformanceBeat` and ends where that pass first reaches the range end.
  */

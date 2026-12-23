@@ -76,6 +76,22 @@ export interface KeyboardNoteEvent extends BaseEvent {
 
 export type NoteEvent = FrettedNoteEvent | DrumNoteEvent | KeyboardNoteEvent;
 
+/** A note or a rest as it is written: what the stems, beams and rests under the tab show. */
+export interface RhythmBeat {
+  /** Where it sounds, in quarter-note beats from the measure start, like an event's. */
+  startBeat: number;
+  /** Where it is written; differs with triplet feel. Beams are grouped by it. */
+  writtenBeat: number;
+  /** 1 for a whole note, 2 for a half, 4 for a quarter, and so on. */
+  value: number;
+  dots: number;
+  rest: boolean;
+  /** A rest for the whole measure, whatever the measure's length. */
+  wholeMeasure?: boolean;
+  /** The number over a triplet and the like; its beats share the group. */
+  tuplet?: { number: number; group: number };
+}
+
 export interface Measure {
   number: number;
   timeSignature?: TimeSignature;
@@ -85,6 +101,8 @@ export interface Measure {
    */
   durationBeats?: number;
   events: NoteEvent[];
+  /** The rhythm as the score has it; without it, it is worked out from the events. */
+  rhythm?: RhythmBeat[];
 }
 
 export interface Track {
@@ -143,4 +161,7 @@ export interface PlaybackState {
 
 export type FretboardOrientation = "horizontal" | "vertical";
 
-export type FretboardNoteDisplay = "fret" | "note" | "both";
+/** The horizontal fretboard: the whole neck in the panel's width, or larger with scrolling. */
+export type FretboardSize = "fit" | "large";
+
+export type FretboardNoteDisplay = "fret" | "note";

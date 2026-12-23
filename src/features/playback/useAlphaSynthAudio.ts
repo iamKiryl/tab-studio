@@ -10,6 +10,7 @@ import {
   type ExternalPlaybackClock,
 } from "./playbackClock";
 import {
+  measuresPlayedAfter,
   performanceToScoreBeat,
   playbackOrderFromTickLookup,
   scoreRangeToPerformance,
@@ -981,6 +982,15 @@ export function useAlphaSynthAudio(
     };
   }, []);
 
+  /** The next measures the synth plays after a score position; null while there is no synth. */
+  const readMeasuresAhead = useCallback(
+    (scoreBeat: number, count: number) => {
+      const order = sessionRef.current?.generatedMidi.order;
+      return order ? measuresPlayedAfter(song, order, scoreBeat, performanceBeatRef.current, count) : null;
+    },
+    [song],
+  );
+
   const prepareAudio = useCallback(async () => {
     const context = sessionRef.current?.output.context;
     if (context && (context.state === "suspended" || context.state === "interrupted")) {
@@ -997,6 +1007,7 @@ export function useAlphaSynthAudio(
     trackEffectsSupported: Boolean(score) && !failed && ready && output?.mode === "audio-worklet",
     prepareAudio,
     bankInUse,
+    readMeasuresAhead,
     subscribeRuns,
     ready: Boolean(score) && !failed && ready,
   } as const;

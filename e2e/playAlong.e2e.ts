@@ -84,7 +84,7 @@ test("settings, the mix and the last score are back after a reload", async ({ pa
   await page.getByRole("combobox", { name: "Playback speed" }).selectOption("0.75");
   await page.getByRole("button", { name: /^Mute Bass/ }).press("Enter");
   await page.getByLabel("Fretboard orientation").getByRole("button", { name: "Vertical" }).press("Enter");
-  await page.getByLabel("Note display").getByRole("button", { name: "Note" }).press("Enter");
+  await page.getByLabel("Note display").getByRole("button", { name: "Fret" }).press("Enter");
   const panel = page.getByRole("region", { name: "Guitar input" });
   await connect(panel);
   await panel.getByRole("slider", { name: "Song volume" }).fill("-12");
@@ -97,7 +97,7 @@ test("settings, the mix and the last score are back after a reload", async ({ pa
   await expect(page.getByRole("combobox", { name: "Playback speed" })).toHaveValue("0.75");
   await expect(page.getByRole("button", { name: /^Mute Bass/ })).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByLabel("Fretboard orientation").getByRole("button", { name: "Vertical" })).toHaveAttribute("aria-pressed", "true");
-  await expect(page.getByLabel("Note display").getByRole("button", { name: "Note" })).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByLabel("Note display").getByRole("button", { name: "Fret" })).toHaveAttribute("aria-pressed", "true");
   await connect(panel);
   await expect(panel.getByRole("slider", { name: "Song volume" })).toHaveValue("-12");
   await expect(panel.getByRole("slider", { name: "Guitar volume" })).toHaveValue("3");

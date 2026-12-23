@@ -30,11 +30,13 @@ import {
   beatToMeasureNumber,
   beatWithinMeasure,
   eventAbsoluteBeat,
+  getMeasureTimeSignature,
   measureDurationBeats,
   measureStartBeat,
   tempoAtBeat,
 } from "../../utils/musicTime";
 import { EmptyState } from "../song/EmptyState";
+import { RHYTHM_LANE_HEIGHT, RhythmLane, TECHNIQUE_LANE_HEIGHT, TechniqueLane } from "./RhythmLane";
 import { VirtualScoreList } from "./VirtualScoreList";
 
 interface TabViewerProps {
@@ -70,6 +72,14 @@ function FrettedTabView({ song, track, currentBeat, onSeek, verdicts = NO_VERDIC
     () => chunkMeasureSystems(track.measures, measuresPerSystem),
     [measuresPerSystem, track.measures],
   );
+  // The row for techniques is there in every system or in none: systems keep one height.
+  const hasTechniques = useMemo(
+    () =>
+      track.measures.some((measure) =>
+        measure.events.some((event) => event.type === "fretted" && (event.technique || event.notes.some((note) => note.technique))),
+      ),
+    [track.measures],
+  );
 
   if (!track.tuning?.length) {
     return (
@@ -102,7 +112,9 @@ function FrettedTabView({ song, track, currentBeat, onSeek, verdicts = NO_VERDIC
           <VirtualScoreList
             key={track.id}
             currentSystemIndex={currentSystemIndex}
-            estimatedSystemHeight={46 + strings.length * 24}
+            estimatedSystemHeight={
+              46 + strings.length * 24 + RHYTHM_LANE_HEIGHT + (hasTechniques ? TECHNIQUE_LANE_HEIGHT : 0)
+            }
             systems={systems}
             renderSystem={(measures) => (
               <div className="max-w-full overflow-x-auto border border-zinc-300 bg-white shadow-sm">
@@ -115,6 +127,7 @@ function FrettedTabView({ song, track, currentBeat, onSeek, verdicts = NO_VERDIC
                     currentMeasure={currentMeasure}
                     activeEventIds={activeEventIds}
                     verdicts={verdicts}
+                    hasTechniques={hasTechniques}
                     onSeek={onSeek}
                   />
                 </div>
@@ -135,6 +148,7 @@ interface FrettedSystemProps {
   currentMeasure: number;
   activeEventIds: Set<string>;
   verdicts: ReadonlyMap<string, NoteVerdict>;
+  hasTechniques: boolean;
   onSeek: (beat: number) => void;
 }
 
@@ -146,6 +160,7 @@ function FrettedSystem({
   currentMeasure,
   activeEventIds,
   verdicts,
+  hasTechniques,
   onSeek,
 }: FrettedSystemProps) {
   const columns = `38px ${measures
@@ -208,6 +223,30 @@ function FrettedSystem({
           />
         )),
       ])}
+
+      <span />
+      {measures.map((measure) => (
+        <RhythmLane
+          key={`rhythm-${measure.number}`}
+          measure={measure}
+          duration={measureDurationBeats(song, measure.number)}
+          signature={getMeasureTimeSignature(song, measure.number)}
+          isCurrent={measure.number === currentMeasure}
+        />
+      ))}
+      {hasTechniques && (
+        <>
+          <span />
+          {measures.map((measure) => (
+            <TechniqueLane
+              key={`technique-${measure.number}`}
+              measure={measure}
+              duration={measureDurationBeats(song, measure.number)}
+              isCurrent={measure.number === currentMeasure}
+            />
+          ))}
+        </>
+      )}
     </div>
   );
 }
@@ -287,11 +326,6 @@ const FrettedLane = memo(function FrettedLane({
               </button>
             );
           }),
-      )}
-      {isLastString && events.some((event) => event.technique) && (
-        <span className="absolute -bottom-2 left-1 text-[7px] font-semibold italic text-zinc-400">
-          {formatTechnique(events.find((event) => event.technique)?.technique)}
-        </span>
       )}
     </div>
   );

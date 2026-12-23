@@ -47,4 +47,19 @@ describe("score systems", () => {
     expect(measureColumnGridTrack(denseMeasure)).toBe("minmax(248px, 2.14fr)");
     expect(scoreSystemMinWidth([denseMeasure, ...measures.slice(0, 3)])).toBe(634);
   });
+
+  it("leaves room for rests", () => {
+    const rests: Measure = {
+      number: 1,
+      events: [],
+      rhythm: Array.from({ length: 16 }, (_, index) => ({
+        startBeat: index / 4,
+        writtenBeat: index / 4,
+        value: 16,
+        dots: 0,
+        rest: true,
+      })),
+    };
+    expect(measureColumnMinWidth(rests)).toBe(248);
+  });
 });

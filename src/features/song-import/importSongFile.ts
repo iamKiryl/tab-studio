@@ -197,6 +197,7 @@ function convertBeat(
         fret: Math.max(0, note.fret),
         noteName: midiToNoteName(note.realValue),
         technique: getTechnique(note, beat),
+        ...(note.isTieDestination ? { tied: true } : {}),
       }));
 
     if (notes.length === 0) {

@@ -2,7 +2,7 @@ import type { VerdictKind } from "../../features/note-check/noteCheck";
 import { cn } from "../../utils/classNames";
 
 const FRETTED_NOTE_BASE =
-  "absolute top-1/2 z-10 flex h-4 min-w-[14px] -translate-y-1/2 items-center justify-center rounded-sm border px-0.5 font-mono text-[9px] font-bold leading-none tabular-nums";
+  "absolute top-1/2 z-10 flex h-4 min-w-[14px] -translate-y-1/2 items-center justify-center rounded-sm border font-mono text-[9px] font-bold leading-none tabular-nums";
 
 const LANE_HIT_BASE =
   "absolute top-1/2 z-10 flex h-3 min-w-3 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border text-[8px] font-bold leading-none";
@@ -14,16 +14,21 @@ const LANE_HIT_BASE =
  *
  * The highlight switches instantly, with no animation or transition: in fast passages
  * per-note effects flicker and make the notes hard to read.
+ *
+ * A tied note, not struck again, is paler and has no frame until it plays.
  */
-export function tabNoteClassName(active: boolean, isChord: boolean, verdict?: VerdictKind) {
+export function tabNoteClassName(active: boolean, isChord: boolean, verdict?: VerdictKind, tied = false) {
   const judged = !active && verdict !== undefined;
   return cn(
     FRETTED_NOTE_BASE,
+    // The brackets of a tied note take the padding's room: its middle stays over the stem.
+    !tied && "px-0.5",
     active && isChord && "border-[#d58a18] bg-[#e9a32f] text-[#292e35] ring-2 ring-[#f9d891]",
     active && !isChord && "border-[#2e79bd] bg-[#2f80c9] text-white ring-2 ring-blue-200",
     judged && verdict === "hit" && "border-emerald-600 bg-emerald-500 text-white",
     judged && verdict !== "hit" && "border-rose-700 bg-rose-600 text-white",
-    !active && !judged && "border-zinc-300 bg-white text-zinc-900 hover:border-zinc-500",
+    !active && !judged && tied && "border-transparent bg-white text-zinc-500 hover:border-zinc-500",
+    !active && !judged && !tied && "border-zinc-300 bg-white text-zinc-900 hover:border-zinc-500",
   );
 }
 

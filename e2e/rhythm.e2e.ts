@@ -64,6 +64,22 @@ for (const width of [981, 1400]) {
   });
 }
 
+test("a note held over is in brackets, over its stem, and not outlined as the next one", async ({ page }) => {
+  await openScore(page, "gp/ties.gp", "Tie Check");
+  // From the top string down, system by system.
+  await expect(page.locator("[data-tied]")).toHaveText(["(0)", "(12)", "(5)", "(3)", "(7)"]);
+
+  for (const measure of [1, 2, 3, 4, 5]) {
+    const { worstOffset, outside } = await drawing(page, measure);
+    expect(worstOffset, `measure ${measure}`).toBeLessThan(3);
+    expect(outside, `measure ${measure}`).toBe(0);
+  }
+
+  // At the start the 5 sounds, and is held for one more beat: the 7 comes next.
+  await expect(page.locator("[data-next-fret]")).toHaveCount(1);
+  await expect(page.locator("[data-next-fret]")).toHaveAttribute("data-next-fret", "7");
+});
+
 // The demo has palm mutes in measures 1 and 5: the marks used to lie on the bottom line.
 test("technique marks have a row of their own", async ({ page }) => {
   await page.goto("/");

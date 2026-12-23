@@ -312,17 +312,20 @@ const FrettedLane = memo(function FrettedLane({
                 key={`${event.id}-${note.stringNumber}-${note.fret}`}
                 type="button"
                 onClick={() => onSeek(eventAbsoluteBeat(song, measure, event))}
-                title={[event.label, technique, judgement].filter(Boolean).join(" · ")}
+                title={[event.label, note.tied && "Tied: let it ring on", technique, judgement].filter(Boolean).join(" · ")}
                 data-playing={active || undefined}
                 data-verdict={verdict?.kind}
-                className={tabNoteClassName(active, event.notes.length > 1, verdict?.kind)}
+                data-tied={note.tied || undefined}
+                className={tabNoteClassName(active, event.notes.length > 1, verdict?.kind, note.tied)}
                 style={{
                   left: alignToMeasureEnd ? undefined : `${left}%`,
                   right: alignToMeasureEnd ? 0 : undefined,
                   maxWidth: "24px",
                 }}
               >
+                {note.tied && <span className="-mx-px">(</span>}
                 {note.fret}
+                {note.tied && <span className="-mx-px">)</span>}
               </button>
             );
           }),

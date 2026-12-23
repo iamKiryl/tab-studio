@@ -1,7 +1,9 @@
 import * as alphaTab from "@coderline/alphatab";
 import { describe, expect, it } from "vitest";
 import { playbackOrderFromTickLookup } from "../features/playback/playbackOrder";
+import { attackBeats, expectedNotes } from "../features/note-check/noteCheck";
 import { convertAlphaTabScore } from "../features/song-import/importSongFile";
+import { getNextFrettedNotes } from "../features/song-reader/noteSelectors";
 import type { Song } from "../types/song";
 import { measureDurationBeats, measureStartBeat, songTotalMeasures } from "../utils/musicTime";
 
@@ -61,7 +63,7 @@ function eventsOutsideTheirMeasure(song: Song) {
   return problems;
 }
 
-const ALL = ["jumps.gp", "meter.gp", "techniques.gp", "rhythm.gp", "band.gp", "long.gp"];
+const ALL = ["jumps.gp", "meter.gp", "techniques.gp", "rhythm.gp", "ties.gp", "band.gp", "long.gp"];
 
 describe("Guitar Pro test scores", () => {
   for (const name of ALL) {
@@ -125,6 +127,32 @@ describe("Guitar Pro test scores", () => {
     for (const technique of ["bend", "hammer-on", "pull-off", "slide", "vibrato", "palm-mute"]) {
       expect(techniques, technique).toContain(technique);
     }
+  });
+
+  it("ties.gp marks the notes held over, each string by itself", () => {
+    const { song } = loadFixture("ties.gp");
+    const frets = song.tracks[0].measures.map((measure) =>
+      measure.events
+        .map((event) =>
+          event.type === "fretted" ? event.notes.map((note) => (note.tied ? `(${note.fret})` : note.fret)).join("+") : "",
+        )
+        .join(" "),
+    );
+    expect(frets).toEqual(["5 (5) 7 5", "12 (12) 3", "(3) 5", "0+1 (0)+3 7", "(7) 5", "0"]);
+  });
+
+  it("ties.gp has no held-over note among the notes to play", () => {
+    const { song } = loadFixture("ties.gp");
+    const [track] = song.tracks;
+    // Beats 1, 5, 8 and 16 only hold a note; beat 13 also has a new one.
+    expect(expectedNotes(song, track).map((note) => note.beat)).toEqual([0, 2, 3, 4, 6, 10, 14, 18, 20]);
+    expect(attackBeats(song, track)).toEqual([0, 2, 3, 4, 6, 10, 12, 13, 14, 18, 20]);
+
+    const next = (beat: number) => getNextFrettedNotes(song, track, beat).map((note) => note.fret);
+    expect(next(0)).toEqual([7]);
+    expect(next(6)).toEqual([5]);
+    expect(next(12)).toEqual([3]);
+    expect(next(14)).toEqual([5]);
   });
 
   it("meter.gp keeps a pickup, odd meters and tuplets", () => {

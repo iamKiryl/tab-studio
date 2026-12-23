@@ -33,6 +33,14 @@ describe("tab note classes", () => {
     expect(classes(className)).toContain("text-zinc-900");
   });
 
+  it("keeps a tied note paler than a struck one, and highlights it the same", () => {
+    const idle = tabNoteClassName(false, false, undefined, true);
+    expect(backgrounds(idle)).toEqual(["bg-white"]);
+    expect(classes(idle)).toContain("text-zinc-500");
+    expect(classes(idle)).not.toContain("text-zinc-900");
+    expect(backgrounds(tabNoteClassName(true, false, undefined, true))).toEqual(["bg-[#2f80c9]"]);
+  });
+
   it("switches the highlight instantly, without animation or transition", () => {
     [
       tabNoteClassName(true, false),

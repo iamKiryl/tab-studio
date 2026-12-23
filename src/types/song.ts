@@ -46,6 +46,8 @@ export interface GuitarNote {
   fret: number;
   noteName?: string;
   technique?: Technique;
+  /** Held over from the note before it on the string: sounds on, not struck again. */
+  tied?: boolean;
 }
 
 export interface FrettedNoteEvent extends BaseEvent {

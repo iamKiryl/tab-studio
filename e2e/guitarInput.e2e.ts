@@ -112,5 +112,7 @@ test("disconnecting the guitar stops the input", async ({ page }) => {
   await press(panel.getByRole("button", { name: "Listen" }));
   await press(panel.getByRole("button", { name: "Disconnect" }));
   await expect(panel.getByRole("button", { name: "Connect guitar" })).toBeVisible();
+  // The last blocks of sound are still on their way out for some 30 ms; after them, silence.
+  await expect.poll(() => page.evaluate(outputPeak), { timeout: 500, intervals: [20] }).toBeLessThan(0.001);
   expect(await loudestOutput(page, 2000)).toBeLessThan(0.001);
 });

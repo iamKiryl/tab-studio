@@ -24,6 +24,8 @@ import { getTrackMixState, isTrackAudible } from "../song-reader/songSelectors";
 import { applyPanOverrides, panOverrides, panOverridesKey } from "./midiPan";
 import { SyncedOutput, outputGroupFor } from "./syncedOutput";
 import { channelPlan, type ChannelSetting } from "./trackSynths";
+import { followLevels, meteredWorkerUrl, type PlayedLevels } from "./channelLevels";
+import { stereoMeter } from "./stereoMeter";
 import { EffectRack } from "../effects/rack";
 import type { TrackEffectsMap } from "../effects/trackEffects";
 import type { SongRunListener } from "./songRuns";
@@ -62,6 +64,8 @@ interface SynthUnit {
   output: AlphaSynthOutput;
   player: synth.IAlphaSynth;
   worker: Worker;
+  /** How loud each MIDI channel is in what the output plays. */
+  levels: PlayedLevels;
 }
 
 /**
@@ -72,6 +76,9 @@ interface SynthUnit {
 interface TrackSynth extends SynthUnit {
   trackIndex: number;
   rack: EffectRack;
+  /** What the rack plays into, and its peak: the track's level with its effects. */
+  rackOutput: GainNode;
+  readPeak: () => number;
   /** Loaded and set up like the shared synthesizer: takes part in playback. */
   ready: boolean;
 }
@@ -243,11 +250,12 @@ function createSynthUnit(
   output: AlphaSynthOutput,
   name: string,
 ): SynthUnit {
-  const worker = new Worker(assetUrl("alphaTab.worker.mjs"), { name, type: "module" });
+  const worker = new Worker(meteredWorkerUrl(assetUrl("alphaTab.core.mjs")), { name, type: "module" });
+  const levels = followLevels(worker, output);
   const player = new runtime.AlphaSynthWebWorkerApi(output, settings, worker);
   // The player has opened the output; fade it on stop, seek and loop jumps.
   installOutputFader(output);
-  return { output, player, worker };
+  return { output, player, worker, levels };
 }
 
 function destroyUnit(unit: SynthUnit) {
@@ -262,6 +270,7 @@ function destroyTrackSynth(trackSynth: TrackSynth) {
     destroyUnit(trackSynth);
   }
   trackSynth.rack.detach();
+  trackSynth.rackOutput.disconnect();
 }
 
 function destroySession(session: AlphaSynthSession) {
@@ -632,24 +641,30 @@ export function useAlphaSynthAudio(
       }
       const rack = new EffectRack();
       const input = context.createGain();
+      const rackOutput = context.createGain();
       // The rack plays into the song's fader (the context's destination, as redefined).
-      rack.attach(context, input, context.destination);
+      rackOutput.connect(context.destination);
+      rack.attach(context, input, rackOutput);
       const track = latest.song.tracks[trackIndex];
       rack.setBoard(latest.trackEffects[track.id]?.board ?? [], true);
       rack.setTempo(latest.bpm);
       const placeholder: TrackSynth = {
         trackIndex,
         rack,
+        rackOutput,
+        readPeak: stereoMeter(context, rackOutput),
         ready: false,
         output: null as unknown as AlphaSynthOutput,
         player: null as unknown as synth.IAlphaSynth,
         worker: null as unknown as Worker,
+        levels: null as unknown as PlayedLevels,
       };
       session.trackSynths.set(trackIndex, placeholder);
       void SyncedOutput.create(context, SYNTH_BUFFER_TIME_MS, input).then((output) => {
         if (sessionRef.current !== session || session.trackSynths.get(trackIndex) !== placeholder) {
           output.destroy();
           rack.detach();
+          rackOutput.disconnect();
           return;
         }
         const unit = createSynthUnit(
@@ -991,6 +1006,21 @@ export function useAlphaSynthAudio(
     [song],
   );
 
+  /** The peak (1 = full scale) of each track since the last call, as heard before the master. */
+  const readTrackPeaks = useCallback((): number[] => {
+    const session = sessionRef.current;
+    if (!session) {
+      return [];
+    }
+    const channels = session.levels.take();
+    return session.score.tracks.map(({ playbackInfo }, trackIndex) => {
+      const trackSynth = session.trackSynths.get(trackIndex);
+      return trackSynth?.ready
+        ? trackSynth.readPeak()
+        : Math.max(channels[playbackInfo.primaryChannel] ?? 0, channels[playbackInfo.secondaryChannel] ?? 0);
+    });
+  }, []);
+
   const prepareAudio = useCallback(async () => {
     const context = sessionRef.current?.output.context;
     if (context && (context.state === "suspended" || context.state === "interrupted")) {
@@ -1008,6 +1038,7 @@ export function useAlphaSynthAudio(
     prepareAudio,
     bankInUse,
     readMeasuresAhead,
+    readTrackPeaks,
     subscribeRuns,
     ready: Boolean(score) && !failed && ready,
   } as const;

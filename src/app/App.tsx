@@ -367,6 +367,8 @@ export function App() {
             onMasterDbChange={setMasterDb}
             onRoomChange={setRoomPercent}
             trackEffects={trackEffectsProps}
+            playing={playback.isPlaying}
+            readTrackPeaks={songAudio.readTrackPeaks}
           />
         </>
       }

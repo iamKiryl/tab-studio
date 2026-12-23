@@ -80,8 +80,8 @@ export function App() {
   );
   const [fretboardNoteDisplay, setFretboardNoteDisplay] = usePersistentState<FretboardNoteDisplay>(
     "fretboard-notes",
-    isOneOf("fret", "note", "both"),
-    "both",
+    isOneOf("fret", "note"),
+    "note",
   );
   const [songLevelDb, setSongLevelDb] = usePersistentState(
     "song-level-db",
@@ -392,6 +392,8 @@ export function App() {
                 song={song}
                 track={selectedTrack}
                 currentBeat={playback.currentBeat}
+                loopRange={activeLoopRange}
+                readMeasuresAhead={songAudio.readMeasuresAhead}
                 orientation={fretboardOrientation}
                 size={fretboardSize}
                 noteDisplay={fretboardNoteDisplay}

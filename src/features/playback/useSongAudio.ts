@@ -139,6 +139,8 @@ export function useSongAudio(
     /** The sound bank the synthesizer plays. */
     bankInUse: alphaSynth.bankInUse,
     prepareAudio,
+    /** The next measures as they are played, repeats included; null: straight through. */
+    readMeasuresAhead: alphaSynth.readMeasuresAhead,
     /** Tracks can have effects only with the synthesizer's AudioWorklet output. */
     trackEffectsSupported: alphaSynth.trackEffectsSupported,
     /** A take can be recorded over the song only where tracks can have effects (same output). */

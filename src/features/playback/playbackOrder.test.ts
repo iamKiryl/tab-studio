@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import repeatsFixture from "../../../test-fixtures/repeats.musicxml?raw";
 import { convertAlphaTabScore } from "../song-import/importSongFile";
 import {
+  measuresPlayedAfter,
   performanceToScoreBeat,
   playbackOrderFromTickLookup,
   scoreRangeToPerformance,
@@ -44,6 +45,13 @@ describe("playback order", () => {
   it("unrolls nested repeats", () => {
     const { order } = load(NESTED);
     expect(order.measures.map((played) => played.measureNumber)).toEqual([1, 2, 2, 3, 1, 2, 2, 3, 4]);
+  });
+
+  it("tells what is played next in each pass of a repeat", () => {
+    const { song, order } = load(REPEAT);
+    // Measure 3 starts at score beat 8: heard at 8 in the first pass, at 16 in the second.
+    expect(measuresPlayedAfter(song, order, 11, 11.1, 2)).toEqual([2, 3]);
+    expect(measuresPlayedAfter(song, order, 11, 19.1, 2)).toEqual([4]);
   });
 
   it("moves the cursor back to the repeat start on the second pass", () => {

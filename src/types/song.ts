@@ -146,4 +146,4 @@ export type FretboardOrientation = "horizontal" | "vertical";
 /** The horizontal fretboard: the whole neck in the panel's width, or larger with scrolling. */
 export type FretboardSize = "fit" | "large";
 
-export type FretboardNoteDisplay = "fret" | "note" | "both";
+export type FretboardNoteDisplay = "fret" | "note";

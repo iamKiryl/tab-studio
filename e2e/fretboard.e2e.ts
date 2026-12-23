@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { openScore, play } from "./helpers";
 
 /** The frets whose number is fully inside the fretboard panel, without scrolling it. */
 function fretsOnScreen(page: Page) {
@@ -51,4 +52,67 @@ test("the position dots are between the strings", async ({ page }) => {
   });
   expect(dots.map((dot) => dot.fret)).toEqual([3, 5, 7, 9, 12, 12, 15, 17, 19, 21, 24, 24]);
   expect(dots.every((dot) => dot.clear)).toBe(true);
+});
+
+// 2.4: one label per note, readable at any width. The demo opens on a chord on strings 4, 5, 6.
+test("chord notes have one label each and do not overlap at 981 px", async ({ page }) => {
+  await page.setViewportSize({ width: 981, height: 800 });
+  await page.goto("/");
+  const panel = page.getByTestId("fretboard-viewer");
+  const readNotes = () =>
+    panel.locator("[data-playing]").evaluateAll((notes) =>
+      notes.map((note) => {
+        const { top, bottom, left, right } = note.getBoundingClientRect();
+        return { text: note.textContent, top, bottom, clipped: note.scrollWidth > note.clientWidth, width: right - left };
+      }),
+    );
+
+  const notes = await readNotes();
+  expect(notes.map((note) => note.text)).toEqual(["E", "B", "E"]);
+  for (let index = 1; index < notes.length; index += 1) {
+    expect(notes[index].top).toBeGreaterThanOrEqual(notes[index - 1].bottom);
+  }
+  expect(notes.some((note) => note.clipped)).toBe(false);
+  // Strings are numbered as players do: 6 is the low E.
+  await expect(panel.getByText("S6 E F0")).toBeVisible();
+
+  await page.getByLabel("Note display").getByRole("button", { name: "Fret" }).click();
+  expect((await readNotes()).map((note) => note.text)).toEqual(["2", "2", "0"]);
+});
+
+// repeats.musicxml plays measures 1 2 1 3 4 4 4 5; each measure is one fret on string 5.
+test("the next note is outlined, through repeats", async ({ page }) => {
+  await openScore(page, "repeats.musicxml", "Repeat Check");
+  await play(page);
+  const samples = await page.evaluate(async () => {
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="Timeline"]');
+    const out: Array<{ beat: number; playing: string; next: string; moving: boolean }> = [];
+    const start = performance.now();
+    while (performance.now() - start < 9_500) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      const playing = document.querySelector<HTMLElement>("[data-playing][data-fret]");
+      const next = document.querySelector<HTMLElement>("[data-next-fret]");
+      const style = next && getComputedStyle(next);
+      out.push({
+        beat: Number(input?.value),
+        playing: playing?.dataset.fret ?? "",
+        next: next?.dataset.nextFret ?? "",
+        moving: Boolean(style && (style.animationName !== "none" || parseFloat(style.transitionDuration) > 0)),
+      });
+    }
+    return out;
+  });
+
+  expect(samples.some((sample) => sample.moving)).toBe(false);
+  // The last note of each measure: what is outlined is the fret of the measure played next.
+  const changes: string[] = [];
+  for (const { beat, playing, next } of samples) {
+    if (beat % 4 > 3.2 && beat % 4 < 3.8 && next) {
+      const change = `${playing}>${next}`;
+      if (changes.at(-1) !== change) {
+        changes.push(change);
+      }
+    }
+  }
+  expect(changes.slice(0, 4)).toEqual(["0>2", "2>0", "0>3", "3>5"]);
 });

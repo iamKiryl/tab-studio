@@ -1,7 +1,14 @@
 import { memo, useEffect, useRef, useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import type { FretboardNoteDisplay, FretboardOrientation, FretboardSize, Song, Track } from "../../types/song";
-import { getActiveFrettedNotes, type ActiveFrettedNote } from "../../features/song-reader/noteSelectors";
+import { playerStringNumber } from "../../features/guitar-input/tunerTarget";
+import {
+  getActiveFrettedNotes,
+  getNextFrettedNotes,
+  NEXT_NOTE_MEASURES,
+  type ActiveFrettedNote,
+  type NextFrettedNote,
+} from "../../features/song-reader/noteSelectors";
 import { cn } from "../../utils/classNames";
 import { formatTechnique, getDisplayStrings, isFrettedTrack } from "../../utils/guitar";
 import { beatToMeasureNumber } from "../../utils/musicTime";
@@ -12,6 +19,9 @@ interface FretboardViewerProps {
   song: Song;
   track: Track;
   currentBeat: number;
+  loopRange?: { startBeat: number; endBeat: number };
+  /** The measures played after a beat, repeats included; null: straight through. */
+  readMeasuresAhead: (beat: number, count: number) => readonly number[] | null;
   orientation: FretboardOrientation;
   size: FretboardSize;
   noteDisplay: FretboardNoteDisplay;
@@ -24,6 +34,8 @@ export function FretboardViewer({
   song,
   track,
   currentBeat,
+  loopRange,
+  readMeasuresAhead,
   orientation,
   size,
   noteDisplay,
@@ -83,6 +95,14 @@ export function FretboardViewer({
 
   const strings = getDisplayStrings(track);
   const activeByPosition = new Map(activeNotes.map((note) => [`${note.stringNumber}:${note.fret}`, note]));
+  const nextNotes = getNextFrettedNotes(
+    song,
+    track,
+    currentBeat,
+    readMeasuresAhead(currentBeat, NEXT_NOTE_MEASURES),
+    loopRange,
+  );
+  const nextByPosition = new Map(nextNotes.map((note) => [`${note.stringNumber}:${note.fret}`, note]));
   const chordActive = activeNotes.some((note) => note.isChordTone);
 
   return (
@@ -131,7 +151,6 @@ export function FretboardViewer({
             options={[
               { label: "Fret", value: "fret" },
               { label: "Note", value: "note" },
-              { label: "Both", value: "both" },
             ]}
             onChange={onNoteDisplayChange}
           />
@@ -162,7 +181,7 @@ export function FretboardViewer({
                   note.isChordTone ? "bg-[#c77f18]" : "bg-[#3b82b8]",
                 )}
               >
-                S{note.stringNumber} {note.noteName} F{note.fret}
+                S{playerStringNumber(note.stringNumber, strings.length)} {note.noteName} F{note.fret}
               </span>
             ))}
             {activeNotes.length === 0 && (
@@ -186,6 +205,7 @@ export function FretboardViewer({
                 strings={strings}
                 size={size}
                 activeByPosition={activeByPosition}
+                nextByPosition={nextByPosition}
                 noteDisplay={noteDisplay}
                 trackColor={track.color}
               />
@@ -193,6 +213,7 @@ export function FretboardViewer({
               <VerticalFretboard
                 strings={strings}
                 activeByPosition={activeByPosition}
+                nextByPosition={nextByPosition}
                 noteDisplay={noteDisplay}
                 trackColor={track.color}
               />
@@ -235,6 +256,7 @@ function SegmentedControl<T extends string>({ label, value, options, onChange }:
 interface BoardProps {
   strings: Array<{ name: string; stringNumber: number }>;
   activeByPosition: Map<string, ActiveFrettedNote>;
+  nextByPosition: Map<string, NextFrettedNote>;
   noteDisplay: FretboardNoteDisplay;
   trackColor: string;
 }
@@ -243,7 +265,14 @@ interface HorizontalFretboardProps extends BoardProps {
   size: FretboardSize;
 }
 
-function HorizontalFretboard({ strings, size, activeByPosition, noteDisplay, trackColor }: HorizontalFretboardProps) {
+function HorizontalFretboard({
+  strings,
+  size,
+  activeByPosition,
+  nextByPosition,
+  noteDisplay,
+  trackColor,
+}: HorizontalFretboardProps) {
   const { labelWidth, minFretWidth, maxFretWidth, rowHeight } = FRETBOARD_SIZES[size];
   return (
     <div
@@ -277,7 +306,9 @@ function HorizontalFretboard({ strings, size, activeByPosition, noteDisplay, tra
             key={string.stringNumber}
             stringName={string.name}
             stringNumber={string.stringNumber}
+            large={size === "large"}
             activeByPosition={activeByPosition}
+            nextByPosition={nextByPosition}
             noteDisplay={noteDisplay}
             trackColor={trackColor}
           />
@@ -330,12 +361,15 @@ function FretMarkers({ stringCount, orientation }: { stringCount: number; orient
 interface HorizontalStringProps extends Omit<BoardProps, "strings"> {
   stringName: string;
   stringNumber: number;
+  large: boolean;
 }
 
 function HorizontalString({
   stringName,
   stringNumber,
+  large,
   activeByPosition,
+  nextByPosition,
   noteDisplay,
   trackColor,
 }: HorizontalStringProps) {
@@ -349,6 +383,8 @@ function HorizontalString({
           key={`${stringNumber}-${fret}`}
           fret={fret}
           active={activeByPosition.get(`${stringNumber}:${fret}`)}
+          nextLabel={nextNoteLabel(nextByPosition.get(`${stringNumber}:${fret}`), noteDisplay)}
+          large={large}
           noteDisplay={noteDisplay}
           trackColor={trackColor}
           orientation="horizontal"
@@ -358,7 +394,7 @@ function HorizontalString({
   );
 }
 
-function VerticalFretboard({ strings, activeByPosition, noteDisplay, trackColor }: BoardProps) {
+function VerticalFretboard({ strings, activeByPosition, nextByPosition, noteDisplay, trackColor }: BoardProps) {
   return (
     <div className="w-max min-w-[620px]">
       <div
@@ -384,6 +420,7 @@ function VerticalFretboard({ strings, activeByPosition, noteDisplay, trackColor 
             fret={fret}
             strings={strings}
             activeByPosition={activeByPosition}
+            nextByPosition={nextByPosition}
             noteDisplay={noteDisplay}
             trackColor={trackColor}
           />
@@ -397,7 +434,14 @@ interface VerticalFretRowProps extends BoardProps {
   fret: number;
 }
 
-function VerticalFretRow({ fret, strings, activeByPosition, noteDisplay, trackColor }: VerticalFretRowProps) {
+function VerticalFretRow({
+  fret,
+  strings,
+  activeByPosition,
+  nextByPosition,
+  noteDisplay,
+  trackColor,
+}: VerticalFretRowProps) {
   return (
     <>
       <span className="flex h-10 items-center justify-center border-r border-b border-zinc-700 text-[10px] font-bold tabular-nums text-zinc-500">
@@ -408,6 +452,8 @@ function VerticalFretRow({ fret, strings, activeByPosition, noteDisplay, trackCo
           key={`${fret}-${string.stringNumber}`}
           fret={fret}
           active={activeByPosition.get(`${string.stringNumber}:${fret}`)}
+          nextLabel={nextNoteLabel(nextByPosition.get(`${string.stringNumber}:${fret}`), noteDisplay)}
+          large
           noteDisplay={noteDisplay}
           trackColor={trackColor}
           orientation="vertical"
@@ -420,13 +466,34 @@ function VerticalFretRow({ fret, strings, activeByPosition, noteDisplay, trackCo
 interface FretCellProps {
   fret: number;
   active?: ActiveFrettedNote;
+  /** The label of the note to play next, if it is here. */
+  nextLabel?: string;
+  /** Room for a bigger label. */
+  large: boolean;
   noteDisplay: FretboardNoteDisplay;
   trackColor: string;
   orientation: FretboardOrientation;
 }
 
-const FretCell = memo(function FretCell({ fret, active, noteDisplay, trackColor, orientation }: FretCellProps) {
+const NOTE_BASE =
+  "relative z-10 flex items-center justify-center rounded-full px-0.5 text-center font-bold leading-none";
+const NOTE_SIZE = { normal: "h-5 min-w-5 text-[11px]", large: "h-7 min-w-7 text-sm" };
+
+/**
+ * One fret on one string. The playing note is filled; the next one is only an outline, so the
+ * eye goes to what sounds now. Both switch instantly, without animation (2.0.1).
+ */
+const FretCell = memo(function FretCell({
+  fret,
+  active,
+  nextLabel,
+  large,
+  noteDisplay,
+  trackColor,
+  orientation,
+}: FretCellProps) {
   const technique = formatTechnique(active?.technique ?? active?.eventTechnique);
+  const noteSize = large ? NOTE_SIZE.large : NOTE_SIZE.normal;
 
   return (
     <span
@@ -448,31 +515,33 @@ const FretCell = memo(function FretCell({ fret, active, noteDisplay, trackColor,
           data-fret={fret}
           title={technique || active.eventLabel}
           className={cn(
-            "relative z-10 flex min-h-5 min-w-5 items-center justify-center rounded-full px-1 text-center text-[9px] font-bold leading-tight text-white shadow-md",
-            active.isChordTone && "ring-2 ring-[#f2c166]",
+            NOTE_BASE,
+            noteSize,
+            "shadow-md",
+            active.isChordTone ? "bg-[#e9a32f] text-[#20252b]" : "text-white",
           )}
-          style={{ backgroundColor: active.isChordTone ? "#c77f18" : trackColor }}
+          style={active.isChordTone ? undefined : { backgroundColor: trackColor }}
         >
-          {formatActiveNoteLabel(active, noteDisplay)}
+          {noteLabel(active, noteDisplay)}
+        </span>
+      )}
+      {!active && nextLabel !== undefined && (
+        <span
+          data-next-fret={fret}
+          title="Next"
+          className={cn(NOTE_BASE, noteSize, "border border-zinc-300 bg-[#20252b] text-zinc-200")}
+        >
+          {nextLabel}
         </span>
       )}
     </span>
   );
 });
 
-function formatActiveNoteLabel(note: ActiveFrettedNote, noteDisplay: FretboardNoteDisplay) {
-  if (noteDisplay === "note") {
-    return note.noteName;
-  }
+function noteLabel(note: { noteName: string; fret: number }, noteDisplay: FretboardNoteDisplay) {
+  return noteDisplay === "note" ? note.noteName : String(note.fret);
+}
 
-  if (noteDisplay === "both") {
-    return (
-      <span className="grid">
-        <span>{note.noteName}</span>
-        <span className="text-[8px] opacity-80">F{note.fret}</span>
-      </span>
-    );
-  }
-
-  return note.fret;
+function nextNoteLabel(note: NextFrettedNote | undefined, noteDisplay: FretboardNoteDisplay) {
+  return note && noteLabel(note, noteDisplay);
 }

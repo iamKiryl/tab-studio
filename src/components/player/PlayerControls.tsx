@@ -14,6 +14,7 @@ import type { Section, Song } from "../../types/song";
 import { cn } from "../../utils/classNames";
 import {
   beatToMeasureNumber,
+  beatWithinMeasure,
   formatBeatTime,
   getSectionAtBeat,
   nextMeasureStartBeat,
@@ -78,7 +79,7 @@ export function PlayerControls({
 
   return (
     <div className="text-zinc-100">
-      <div data-header-controls className="flex min-w-0 flex-wrap items-center gap-2 px-3 py-2 max-sm:gap-y-1.5 max-sm:py-1.5 sm:px-4 lg:gap-3">
+      <div data-header-controls className="flex min-w-0 flex-wrap items-center gap-2 px-3 py-2 max-sm:gap-y-1.5 max-sm:py-1.5 sm:px-4 lg:gap-3 flat:py-0.5 sm:flat:flex-nowrap">
         <div className="hidden shrink-0 items-center gap-2 border-r border-white/10 pr-3 lg:flex">
           <span className="grid h-9 w-9 place-items-center rounded bg-[#e59b23] text-sm font-black text-[#20242a]">
             TS
@@ -88,12 +89,12 @@ export function PlayerControls({
 
         {songImport}
 
-        <div className="min-w-[80px] flex-1 basis-[80px] sm:min-w-[120px] sm:basis-[140px] lg:border-l lg:border-white/10 lg:pl-3">
+        <div className="min-w-[80px] flex-1 basis-[80px] sm:min-w-[120px] sm:basis-[140px] lg:border-l lg:border-white/10 lg:pl-3 sm:flat:min-w-0">
           <h1 className="truncate text-sm font-semibold text-white">{song.title}</h1>
           <p className="mt-0.5 truncate text-xs text-zinc-400">{song.artist}</p>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1 rounded border border-white/10 bg-black/15 p-1 max-sm:gap-0 max-sm:border-0 max-sm:bg-transparent max-sm:p-0">
+        <div className="flex shrink-0 items-center gap-1 rounded border border-white/10 bg-black/15 p-1 flat:border-transparent flat:p-0 max-sm:gap-0 max-sm:border-0 max-sm:bg-transparent max-sm:p-0">
           <IconButton
             label="Previous measure"
             onClick={() => onSeek(previousMeasureStartBeat(song, currentBeat))}
@@ -123,17 +124,17 @@ export function PlayerControls({
           </IconButton>
         </div>
 
-        <div className="flex min-w-0 flex-wrap items-center gap-1 max-sm:w-full max-sm:flex-nowrap">
+        <div className="flex min-w-0 flex-wrap items-center gap-1 sm:flat:shrink-0 sm:flat:flex-nowrap max-sm:w-full max-sm:flex-nowrap">
           <label className="relative shrink-0">
             <Gauge
               aria-hidden="true"
-              className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400 max-sm:hidden"
+              className="pointer-events-none absolute left-2 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400 max-sm:hidden sm:max-md:flat:hidden"
             />
             <select
               aria-label="Playback speed"
               value={speed}
               onChange={(event) => onSpeedChange(Number(event.target.value))}
-              className="h-9 rounded border border-white/15 bg-white/10 pl-7 pr-2 text-xs max-sm:pl-2 max-sm:pr-0 font-semibold text-zinc-100"
+              className="h-9 rounded border border-white/15 bg-white/10 pl-7 pr-2 text-xs max-sm:pl-2 max-sm:pr-0 sm:max-md:flat:pl-2 font-semibold text-zinc-100"
             >
               <option className="text-zinc-950" value={0.5}>0.5x</option>
               <option className="text-zinc-950" value={0.75}>0.75x</option>
@@ -172,18 +173,21 @@ export function PlayerControls({
         </div>
       </div>
 
-      <div className="grid h-[48px] min-w-0 max-sm:h-10 grid-cols-[92px_minmax(0,1fr)] items-center gap-3 border-t border-black/40 bg-[#191d22] px-3 sm:grid-cols-[170px_minmax(0,1fr)_170px] sm:px-4">
-        <div className="min-w-0">
+      <div className="grid h-[48px] min-w-0 low:h-7 flat:h-6 max-sm:h-10 max-sm:low:h-7 grid-cols-[92px_minmax(0,1fr)] max-sm:low:grid-cols-[132px_minmax(0,1fr)] items-center gap-3 border-t border-black/40 bg-[#191d22] px-3 sm:grid-cols-[170px_minmax(0,1fr)_170px] sm:px-4">
+        <div className="min-w-0 low:flex low:items-baseline low:gap-1.5">
           <span className="block truncate text-[10px] font-bold uppercase text-[#e9a32f]">
             {currentSection?.name ?? "End"}
           </span>
-          <span data-testid="current-measure" className="block truncate text-xs font-semibold text-zinc-300">
+          <span data-testid="current-measure" className="block truncate text-xs font-semibold text-zinc-300 low:shrink-0">
             Measure {currentMeasure}
             <span className="hidden text-zinc-500 sm:inline"> · {formatBeatTime(song, currentBeat)}</span>
           </span>
         </div>
         <input
           aria-label="Timeline"
+          // Its own arrow steps are a hundredth of a beat: here they go by measures, as elsewhere.
+          data-reader-keys
+          aria-valuetext={`Measure ${currentMeasure}, beat ${Math.floor(beatWithinMeasure(song, currentBeat)) + 1}`}
           type="range"
           min={0}
           max={totalBeats}
@@ -195,7 +199,7 @@ export function PlayerControls({
         <div className="hidden items-center justify-end gap-3 text-xs text-zinc-400 sm:flex">
           <span><strong className="font-semibold text-zinc-200">{Math.round(tempoAtBeat(song, currentBeat))}</strong> BPM</span>
           <span>{song.timeSignature.beatsPerMeasure}/{song.timeSignature.beatUnit}</span>
-          <kbd className="rounded border border-white/15 bg-white/5 px-1.5 py-0.5 font-sans text-[10px] text-zinc-400">
+          <kbd className="rounded border border-white/15 bg-white/5 px-1.5 py-0.5 flat:py-0 font-sans text-[10px] text-zinc-400">
             Space
           </kbd>
         </div>

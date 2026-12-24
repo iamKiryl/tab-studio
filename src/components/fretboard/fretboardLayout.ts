@@ -29,10 +29,11 @@ export function fretMarkerPositions(fret: number, stringCount: number): number[]
 /**
  * The horizontal neck: "fit" shares the panel's width between the frets, down to a width where
  * a note still fits (then it scrolls); "large" is easier to read from a distance, and scrolls.
+ * `rowHeight` in a low window is `lowRowHeight`.
  */
 export const FRETBOARD_SIZES = {
-  fit: { labelWidth: 44, minFretWidth: 28, maxFretWidth: "1fr", rowHeight: 22 },
-  large: { labelWidth: 44, minFretWidth: 64, maxFretWidth: "64px", rowHeight: 34 },
+  fit: { labelWidth: 44, minFretWidth: 28, maxFretWidth: "1fr", rowHeight: 22, lowRowHeight: 17 },
+  large: { labelWidth: 44, minFretWidth: 64, maxFretWidth: "64px", rowHeight: 34, lowRowHeight: 34 },
 } as const;
 
 /** The middle of a fret on a horizontal neck drawn `boardWidth` wide. */

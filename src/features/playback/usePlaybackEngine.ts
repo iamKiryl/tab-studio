@@ -272,6 +272,9 @@ export function usePlaybackEngine(song: Song, initialSpeed = 1) {
         } else if (nextBeat >= loopRange.end) {
           // An external source wraps at the loop end by itself; only the cursor follows here.
           nextBeat = loopRange.start + (nextBeat - loopRange.end);
+        } else if (nextBeat < loopRange.start) {
+          // A hair before the start, by rounding to MIDI ticks: not a reason to seek again.
+          nextBeat = loopRange.start;
         }
       }
 

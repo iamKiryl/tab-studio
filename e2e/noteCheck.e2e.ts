@@ -101,3 +101,24 @@ test("played at the wrong pitch, the notes are red and wrong", async ({ page }) 
   await expect(wrong).toHaveClass(/bg-rose-600/);
   await expect(wrong).toHaveAttribute("title", /Wrong note: D4/);
 });
+
+test("a track of chords only says so, and offers the tracks that can be checked", async ({ page }) => {
+  const panel = page.getByRole("region", { name: "Guitar input" });
+  await press(page.getByRole("button", { name: /^Rhythm Guitar, guitar/ }));
+  await press(panel.getByRole("button", { name: "Connect guitar" }));
+  const check = panel.getByRole("region", { name: "Note check" });
+  await expect(check).toContainText("Only single notes are checked, not chords, and Rhythm Guitar has none.");
+  await expect(check.getByRole("button", { name: "Check my playing" })).toHaveCount(0);
+  await expect(check.getByRole("group", { name: "Tracks with single notes" }).getByRole("button")).toHaveText(["Lead Guitar", "Bass"]);
+
+  await press(check.getByRole("button", { name: "Bass" }));
+  await expect(page.getByTestId("tab-viewer").getByRole("heading", { name: "Bass" })).toBeVisible();
+  await expect(check.getByRole("status")).toHaveText(/^Checks the \d+ single notes of Bass as you play along\.$/);
+
+  // Turned on, it stays on while a track without such notes is looked at.
+  await press(check.getByRole("button", { name: "Check my playing" }));
+  await press(page.getByRole("button", { name: /^Rhythm Guitar, guitar/ }));
+  await expect(check).toContainText("Rhythm Guitar has none");
+  await press(check.getByRole("button", { name: "Bass" }));
+  await expect(check.getByRole("button", { name: "Check my playing" })).toHaveAttribute("aria-pressed", "true");
+});

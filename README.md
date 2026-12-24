@@ -8,7 +8,7 @@ Tab Studio plays Guitar Pro and MusicXML scores with a moving cursor, a live fre
 
 ## What you can do
 
-- **Read and play.** Open Guitar Pro 3–8, MusicXML and CapXML files. Follow the notes in the tab and on the fretboard, with rhythm, ties and techniques shown. Use dark or light paper.
+- **Read and play.** Open Guitar Pro 3–8, MusicXML and CapXML files. Follow the notes in the tab and on the fretboard, with rhythm, ties and techniques shown. The fretboard also marks the next five notes, the nearest one in white. Use dark or light paper.
 - **Practise.** Play at 0.5x to 1.25x speed, loop a measure or a whole section, and turn on a count-in or a metronome.
 - **Mix.** Set the volume and pan of every track, mute or solo it, watch its level, and add effects to it.
 - **Plug in your guitar.** Tune up, build a sound from eight effects or start from a preset, and take over a track of the song. The Drop pedal shifts your guitar up to 12 semitones down or up without retuning.
@@ -49,15 +49,16 @@ Steps 1–4 need no guitar.
 |---|---|
 | <kbd>Space</kbd> | Play or pause |
 | <kbd>←</kbd> <kbd>→</kbd> | Previous or next measure |
+| <kbd>Shift</kbd> + <kbd>←</kbd> <kbd>→</kbd> | Previous or next note of the track you see |
 | <kbd>L</kbd> | Loop the current section |
 
 ## Good to know
 
-- **Note check covers single notes that you pick.** It skips chords, tied notes, and legato such as hammer-ons, and it does not appear for a track that has only those.
+- **Note check covers single notes that you pick.** It skips chords, tied notes, and legato such as hammer-ons. On a track that has only those, it offers the tracks it can check.
 - **Wear headphones** and turn off Direct Monitor on your interface, or you will hear the guitar twice.
 - **For the most exact timing**, connect the interface's output to its input with a cable once and press **Measure with a cable**.
 - **Old `.gtp` files** have to be converted to a newer Guitar Pro format first.
-- **On a phone**, the mixer and the guitar input open with the **Tracks** button at the bottom.
+- **On a phone**, the mixer and the guitar input open with the **Tracks** button at the bottom. Turned on its side, it shows the tab; the neck is above it, at the top of the page.
 
 ## Run locally
 

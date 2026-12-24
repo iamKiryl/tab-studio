@@ -159,3 +159,136 @@ for (const width of [375, 981, 1400]) {
     expect(cut).toEqual([]);
   });
 }
+
+/** What is under the header, neck, tab and footer of the page as it is now, from the top. */
+function layout(page: Page) {
+  return page.evaluate(() => {
+    const box = (element: Element | null | undefined) => element!.getBoundingClientRect();
+    const system = box(document.querySelector("[data-cursor]")?.closest(".score-system"));
+    const neck = box(document.querySelector("[data-instrument-monitor]"));
+    const header = box(document.querySelector("[data-app-header]"));
+    return {
+      header: Math.round(header.height),
+      /** The neck, or drum monitor, is wholly under the header. */
+      neckInView: neck.top >= header.bottom - 1,
+      systemTop: Math.round(system.top - Math.max(header.bottom, neck.top >= header.bottom - 1 ? neck.bottom : 0)),
+      systemBottom: Math.round(box(document.querySelector("[data-app-footer]")).top - system.bottom),
+    };
+  });
+}
+
+// 2.12: Safari's bars take a phone's height: 667x331 is an iPhone SE on its side, 844x340 an iPhone 14.
+for (const [width, height] of [[844, 340], [667, 331]]) {
+  for (const instrument of ["guitar", "drums"]) {
+    test(`on its side, ${width}x${height}, the phone shows the whole system being played: ${instrument}`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await openScore(page, "gp/band.gp", "Band Check");
+      if (instrument === "drums") {
+        const bar = page.getByRole("button", { name: /Guitar, tracks & mixer/ });
+        await bar.tap();
+        await page.getByRole("button", { name: /^Drums, drums/ }).tap();
+        await bar.tap();
+      }
+      // The neck is at the top of the page; Play takes the reader to the tab, in the first measure too.
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+      await tapPlay(page);
+      await expect.poll(() => layout(page).then((now) => Math.min(now.systemTop, now.systemBottom))).toBeGreaterThanOrEqual(0);
+      const { problems } = await watchSystem(page, 9_000);
+      expect(problems).toEqual([]);
+      const offScreen = await page.evaluate((labels) => {
+        const header = document.querySelector("[data-app-header]")!;
+        return labels.filter((label) => {
+          const box = header.querySelector(`[aria-label^="${label}"], [title="${label}"]`)?.getBoundingClientRect();
+          return !box || box.width === 0 || box.left < 0 || box.right > window.innerWidth || box.bottom > 80;
+        });
+      }, CONTROLS.filter((label) => label !== "Play" && label !== "Loop measure 1").concat("Pause", "Loop measure"));
+      expect(offScreen).toEqual([]);
+      const title = await page.getByRole("heading", { name: "Band Check" }).boundingBox();
+      expect(title!.width).toBeGreaterThan(40);
+    });
+  }
+}
+
+/** Like `watch`, for a window where the neck is not kept on screen. */
+function watchSystem(page: Page, durationMs: number) {
+  return page.evaluate(async (duration) => {
+    const problems = new Set<string>();
+    const start = performance.now();
+    let wrongSince: number | null = null;
+    while (performance.now() - start < duration) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const box = (selector: string) => document.querySelector(selector)!.getBoundingClientRect();
+      const system = document.querySelector("[data-cursor]")?.closest(".score-system")?.getBoundingClientRect();
+      const inView = system && system.top >= box("[data-app-header]").bottom - 1 && system.bottom <= box("[data-app-footer]").top + 1;
+      wrongSince = inView ? null : (wrongSince ?? performance.now());
+      if (wrongSince !== null && performance.now() - wrongSince > 900) {
+        problems.add(system ? `system at ${Math.round(system.top)}-${Math.round(system.bottom)}` : "no cursor");
+      }
+    }
+    return { problems: [...problems] };
+  }, durationMs);
+}
+
+test("375x553, a small phone with Safari's bars open, shows the neck and the whole system", async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 553 });
+  // Six strings and a row for techniques: the tallest system there is for a guitar.
+  await openScore(page, "gp/rhythm.gp", "Rhythm Check");
+  await tapPlay(page);
+  const { seen, problems } = await watch(page, 9_000);
+  expect(seen).toBeGreaterThan(50);
+  expect(problems).toEqual([]);
+  // The notes of a chord do not touch on the lower strings' rows.
+  const rows = await page.locator("[data-string-line]").evaluateAll((lines) => [
+    ...new Set(lines.map((line) => Math.round(line.getBoundingClientRect().top))),
+  ]);
+  const note = await page.locator("[data-instrument-monitor] [data-playing]").first().evaluate((node) => node.getBoundingClientRect().height);
+  expect(Math.min(...rows.slice(1).map((top, index) => top - rows[index]))).toBeGreaterThan(note);
+});
+
+test("turning the phone keeps the measure being played on screen", async ({ page }) => {
+  await openScore(page, "gp/band.gp", "Band Check");
+  await page.getByRole("button", { name: /^Chorus/ }).first().tap();
+  for (const [width, height] of [[812, 340], [375, 812]]) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(async () => {
+      const now = await layout(page);
+      return Math.min(now.systemTop, now.systemBottom);
+    }).toBeGreaterThanOrEqual(0);
+  }
+});
+
+/**
+ * An iPhone stops the page's own scroll when a finger touches the screen. Here the scroll itself is
+ * cut short after 10 px, as if by the finger, which is then lifted, dragged first or not.
+ */
+function touchWhileScrolling(page: Page, drag: boolean) {
+  return page.evaluate(async (drag) => {
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+    const touch = (type: string) => document.querySelector("main")!.dispatchEvent(new Event(type, { bubbles: true }));
+    const scrollTo = window.scrollTo.bind(window);
+    const from = window.scrollY;
+    window.scrollTo = (() => {
+      window.scrollTo = scrollTo;
+      scrollTo({ top: from + 10, behavior: "instant" });
+    }) as typeof window.scrollTo;
+    [...document.querySelectorAll<HTMLButtonElement>("footer button")].find((button) => /^Chorus/.test(button.textContent!))!.click();
+    await wait(300);
+    const held = window.scrollY - from;
+    touch("touchstart");
+    if (drag) touch("touchmove");
+    touch("touchend");
+    await wait(1_000);
+    return { held, movedOn: window.scrollY - from - held };
+  }, drag);
+}
+
+test("a tap that stops the scroll to a section lets it go on; a drag is left alone", async ({ page }) => {
+  await openScore(page, "gp/band.gp", "Band Check");
+  const tapped = await touchWhileScrolling(page, false);
+  expect(tapped.held).toBe(10);
+  expect(tapped.movedOn).toBeGreaterThan(50);
+
+  await openScore(page, "gp/band.gp", "Band Check");
+  const dragged = await touchWhileScrolling(page, true);
+  expect(dragged).toEqual({ held: 10, movedOn: 0 });
+});

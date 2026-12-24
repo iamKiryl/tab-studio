@@ -52,6 +52,107 @@ test("the demo plays through the synthesizer at its tempo, with notes lit", asyn
   expect(samples.filter((sample) => sample.board).length / samples.length).toBeGreaterThan(0.6);
 });
 
+// A Bluetooth speaker wakes up with the first sound, and Chrome learns its latency only then:
+// the cursor waits for the sound to catch up and does not jump back to the start (3.6).
+test("the cursor does not step back when the output latency becomes known late", async ({ page }) => {
+  await page.addInitScript(() => {
+    let playedAt = Infinity;
+    addEventListener("click", () => { playedAt = performance.now(); }, true);
+    Object.defineProperty(AudioContext.prototype, "outputLatency", {
+      get: () => (performance.now() - playedAt > 200 ? 0.25 : 0),
+    });
+  });
+  await page.goto("/");
+  await expect(page.locator('html[data-audio-backend="soundfont"]')).toHaveCount(1, { timeout: 20_000 });
+  const beats = await page.evaluate(
+    () =>
+      new Promise<number[]>((resolve) => {
+        const input = document.querySelector<HTMLInputElement>('input[aria-label="Timeline"]');
+        const shown: number[] = [];
+        const start = performance.now();
+        document.querySelector<HTMLButtonElement>('button[aria-label="Play"]')?.click();
+        const frame = () => {
+          shown.push(Number(input?.value));
+          if (performance.now() - start < 2_000) {
+            requestAnimationFrame(frame);
+          } else {
+            resolve(shown);
+          }
+        };
+        frame();
+      }),
+  );
+
+  expect(beats.at(-1)).toBeGreaterThan(2);
+  for (let index = 1; index < beats.length; index += 1) {
+    expect(beats[index], `frame ${index}`).toBeGreaterThanOrEqual(beats[index - 1]);
+  }
+});
+
+// Wired headphones, a quick and a slow Bluetooth speaker. Measure 2 of band.gp is beats 4-8 at 100 BPM, 2.4 s.
+for (const latencyMs of [20, 126, 250]) {
+  test(`a loop plays round with an output latency of ${latencyMs} ms (1.14)`, async ({ page }) => {
+    await page.addInitScript((seconds) => {
+      Object.defineProperty(AudioContext.prototype, "outputLatency", { get: () => seconds });
+      const counted = window as unknown as { seeks: number };
+      counted.seeks = 0;
+      const post = Worker.prototype.postMessage;
+      Worker.prototype.postMessage = function (this: Worker, message: { cmd?: string }, ...rest: never[]) {
+        if (message?.cmd?.endsWith("setTickPosition")) {
+          counted.seeks += 1;
+        }
+        return post.call(this, message, ...rest);
+      } as typeof post;
+    }, latencyMs / 1000);
+    await openScore(page, "gp/band.gp", "Band Check");
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByTestId("current-measure")).toContainText("Measure 2");
+
+    const playFor = (ms: number) =>
+      page.evaluate(
+        (ms) =>
+          new Promise<{ beats: number[]; seeks: number }>((resolve) => {
+            const counted = window as unknown as { seeks: number };
+            const input = document.querySelector<HTMLInputElement>('input[aria-label="Timeline"]');
+            const beats: number[] = [];
+            const start = performance.now();
+            counted.seeks = 0;
+            document.querySelector<HTMLButtonElement>('button[aria-label="Play"]')?.click();
+            const frame = () => {
+              beats.push(Number(input?.value));
+              if (performance.now() - start < ms) {
+                requestAnimationFrame(frame);
+              } else {
+                resolve({ beats, seeks: counted.seeks });
+              }
+            };
+            frame();
+          }),
+        ms,
+      );
+
+    // Without a loop: the cursor waits at the start for the first sound, never before it.
+    const straight = await playFor(1_000);
+    expect(Math.min(...straight.beats)).toBeGreaterThanOrEqual(4);
+    expect(straight.beats.at(-1)).toBeGreaterThan(4.5);
+
+    await page.getByRole("button", { name: "Stop", exact: true }).click();
+    await page.keyboard.press("ArrowRight");
+    await page.getByRole("button", { name: "Loop measure 2" }).click();
+    const { beats, seeks } = await playFor(6_500);
+    const wraps = beats.flatMap((beat, index) => (index > 0 && beat < beats[index - 1] - 1 ? [index] : []));
+    expect(wraps.length).toBeGreaterThanOrEqual(2);
+    expect(Math.min(...beats)).toBeGreaterThanOrEqual(4);
+    expect(Math.max(...beats)).toBeLessThan(8.1);
+    // Each pass is shown to its end, while the last of it is still heard.
+    for (const wrap of wraps) {
+      expect(beats[wrap - 1]).toBeGreaterThan(7.7);
+    }
+    // The app moves the synthesizer once, on Play; the loop goes round by itself.
+    expect(seeks).toBe(1);
+  });
+}
+
 // repeats.musicxml plays measures 1 2 1 3 4 4 4 5; each measure is one fret on string 5.
 const FRET_OF_MEASURE: Record<number, string> = { 1: "0", 2: "2", 3: "3", 4: "5", 5: "7" };
 
@@ -75,6 +176,10 @@ test("the cursor and the playing note follow repeats and alternate endings", asy
 
   const order: number[] = [];
   for (const sample of samples) {
+    // The slider rounds to 0.01: the last moment of a measure reads as the start of the next.
+    if (sample.beat > 0 && sample.beat % 4 === 0) {
+      continue;
+    }
     const measure = Math.floor(sample.beat / 4) + 1;
     if (order.at(-1) !== measure) {
       order.push(measure);

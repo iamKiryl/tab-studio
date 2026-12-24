@@ -9,6 +9,7 @@ import type {
   Song,
   Track,
 } from "../../types/song";
+import { playerStringNumber } from "../../features/guitar-input/tunerTarget";
 import { getActiveEventIds } from "../../features/song-reader/noteSelectors";
 import {
   chunkMeasureSystems,
@@ -32,6 +33,7 @@ import {
   beatToMeasureNumber,
   beatWithinMeasure,
   eventAbsoluteBeat,
+  formatBeatInMeasure,
   getMeasureTimeSignature,
   measureDurationBeats,
   measureStartBeat,
@@ -125,7 +127,7 @@ function FrettedTabView({ song, track, currentBeat, isPlaying, onSeek, verdicts 
       />
 
       <div className="min-w-0 max-w-full bg-paper-desk p-1.5 sm:p-2">
-        <div ref={setList} className="mx-auto max-w-[1280px] min-w-0">
+        <div ref={setList} data-reader-keys className="mx-auto max-w-[1280px] min-w-0">
           <VirtualScoreList
             key={track.id}
             currentSystemIndex={currentSystemIndex}
@@ -155,6 +157,21 @@ function FrettedTabView({ song, track, currentBeat, isPlaying, onSeek, verdicts 
       </div>
     </section>
   );
+}
+
+/**
+ * The number over a measure. The score is one stop of Tab, at the current measure: the arrows
+ * go on from there by measures and, with Shift, by notes (useReaderShortcuts.ts).
+ */
+function measureButtonProps(measureNumber: number, currentMeasure: number, sectionName?: string) {
+  const current = measureNumber === currentMeasure;
+  return {
+    type: "button",
+    "data-measure": measureNumber,
+    tabIndex: current ? 0 : -1,
+    "aria-current": current || undefined,
+    "aria-label": sectionName ? `Measure ${measureNumber}, ${sectionName}` : `Measure ${measureNumber}`,
+  } as const;
 }
 
 interface FrettedSystemProps {
@@ -194,8 +211,7 @@ function FrettedSystem({
         return (
           <button
             key={`header-${measure.number}`}
-            data-measure={measure.number}
-            type="button"
+            {...measureButtonProps(measure.number, currentMeasure, section?.name)}
             onClick={() => onSeek(measureStartBeat(song, measure.number))}
             className={cn(
               "relative h-7 min-w-0 border-b-2 border-r border-paper-line px-1.5 text-left first:border-l-2",
@@ -231,6 +247,7 @@ function FrettedSystem({
             song={song}
             measure={measure}
             stringNumber={string.stringNumber}
+            stringCount={strings.length}
             isLastString={stringIndex === strings.length - 1}
             currentBeat={currentBeat}
             currentMeasure={currentMeasure}
@@ -272,6 +289,7 @@ interface FrettedLaneProps {
   song: Song;
   measure: Measure;
   stringNumber: number;
+  stringCount: number;
   isLastString: boolean;
   currentBeat: number;
   currentMeasure: number;
@@ -284,6 +302,7 @@ const FrettedLane = memo(function FrettedLane({
   song,
   measure,
   stringNumber,
+  stringCount,
   isLastString,
   currentBeat,
   currentMeasure,
@@ -329,7 +348,19 @@ const FrettedLane = memo(function FrettedLane({
               <button
                 key={`${event.id}-${note.stringNumber}-${note.fret}`}
                 type="button"
+                tabIndex={-1}
                 onClick={() => onSeek(eventAbsoluteBeat(song, measure, event))}
+                aria-label={[
+                  `Fret ${note.fret}`,
+                  `string ${playerStringNumber(stringNumber, stringCount)}`,
+                  note.tied && "tied",
+                  technique,
+                  `measure ${measure.number}`,
+                  `beat ${formatBeatInMeasure(event.startBeat)}`,
+                  judgement,
+                ]
+                  .filter(Boolean)
+                  .join(", ")}
                 title={[event.label, note.tied && "Tied: let it ring on", technique, judgement].filter(Boolean).join(" · ")}
                 data-playing={active || undefined}
                 data-verdict={verdict?.kind}
@@ -357,6 +388,7 @@ function areFrettedLanePropsEqual(previous: FrettedLaneProps, next: FrettedLaneP
     previous.song !== next.song ||
     previous.measure !== next.measure ||
     previous.stringNumber !== next.stringNumber ||
+    previous.stringCount !== next.stringCount ||
     previous.isLastString !== next.isLastString ||
     previous.onSeek !== next.onSeek
   ) {
@@ -397,7 +429,7 @@ function DrumTabView({ song, track, currentBeat, isPlaying, onSeek, paper, onPap
         onPaperChange={onPaperChange}
       />
       <div className="min-w-0 max-w-full bg-paper-desk p-1.5 sm:p-2">
-        <div ref={setList} className="mx-auto max-w-[1280px]">
+        <div ref={setList} data-reader-keys className="mx-auto max-w-[1280px]">
           <VirtualScoreList
             key={track.id}
             currentSystemIndex={currentSystemIndex}
@@ -424,7 +456,7 @@ function DrumTabView({ song, track, currentBeat, isPlaying, onSeek, paper, onPap
                                 event,
                                 startBeat: event.startBeat,
                                 label: drumNotationMark(piece),
-                                ariaLabel: `${drumPieceLabel(piece)}, measure ${measure.number}, beat ${event.startBeat + 1}`,
+                                name: drumPieceLabel(piece),
                               }]
                             : [],
                         );
@@ -483,7 +515,7 @@ function KeyboardRollView({ song, track, currentBeat, isPlaying, onSeek, paper, 
         onPaperChange={onPaperChange}
       />
       <div className="min-w-0 max-w-full bg-paper-desk p-1.5 sm:p-2">
-        <div ref={setList} className="mx-auto max-w-[1280px]">
+        <div ref={setList} data-reader-keys className="mx-auto max-w-[1280px]">
           <VirtualScoreList
             key={track.id}
             currentSystemIndex={currentSystemIndex}
@@ -505,7 +537,7 @@ function KeyboardRollView({ song, track, currentBeat, isPlaying, onSeek, paper, 
                         .filter((event): event is KeyboardNoteEvent => event.type === "keyboard")
                         .flatMap((event) =>
                           event.notes.some((note) => `${note.note}${note.octave}` === laneId)
-                            ? [{ event, startBeat: event.startBeat, label: "" }]
+                            ? [{ event, startBeat: event.startBeat, label: "", name: laneId }]
                             : [],
                         )
                     }
@@ -535,7 +567,8 @@ interface LaneSystemProps {
     event: Measure["events"][number];
     startBeat: number;
     label: string;
-    ariaLabel?: string;
+    /** What sounds: a drum or a note. */
+    name: string;
   }>;
 }
 
@@ -559,8 +592,11 @@ function LaneSystem({
       {measures.map((measure) => (
         <button
           key={`header-${measure.number}`}
-          data-measure={measure.number}
-          type="button"
+          {...measureButtonProps(
+            measure.number,
+            currentMeasure,
+            song.sections.find((section) => section.startMeasure === measure.number)?.name,
+          )}
           onClick={() => onSeek(measureStartBeat(song, measure.number))}
           className={cn(
             "h-7 border-b-2 border-r border-paper-line px-1.5 text-left text-[9px] font-bold",
@@ -600,10 +636,11 @@ function LaneSystem({
                   style={{ left: `${beatWithinMeasure(song, currentBeat) / duration * 100}%` }}
                 />
               )}
-              {hasEvent(measure, lane.id).map(({ event, startBeat, label, ariaLabel }) => (
+              {hasEvent(measure, lane.id).map(({ event, startBeat, label, name }) => (
                 <button
                   key={`${event.id}-${lane.id}`}
                   type="button"
+                  tabIndex={-1}
                   onClick={() => onSeek(eventAbsoluteBeat(song, measure, event))}
                   data-playing={activeEventIds.has(event.id) || undefined}
                   className={laneHitClassName(activeEventIds.has(event.id))}
@@ -612,7 +649,7 @@ function LaneSystem({
                     // Quiet hits are fainter; a playing one is always clear.
                     opacity: activeEventIds.has(event.id) ? 1 : Math.max(0.62, event.velocity),
                   }}
-                  aria-label={ariaLabel ?? `Event at beat ${startBeat + 1}`}
+                  aria-label={`${name}, measure ${measure.number}, beat ${formatBeatInMeasure(startBeat)}`}
                 >
                   {label}
                 </button>
@@ -728,6 +765,14 @@ function useMeasureAutoScroll(currentMeasure: number, currentSystemIndex: number
       showMeasureRef.current();
     }
   }, [isPlaying]);
+
+  // The focus goes along when the arrows change the measure, not while the song plays.
+  useEffect(() => {
+    const focused = document.activeElement;
+    if (!isPlaying && focused instanceof HTMLElement && focused.dataset.measure && viewerRef.current?.contains(focused)) {
+      viewerRef.current.querySelector<HTMLElement>(`button[data-measure="${currentMeasure}"]`)?.focus({ preventScroll: true });
+    }
+  }, [currentMeasure, isPlaying]);
 
   useEffect(() => {
     const orientation = window.matchMedia("(orientation: portrait)");

@@ -210,6 +210,7 @@ export function App() {
   useEffect(() => writeSetting("guitar-gain-db", guitarInput.monitorGainDb), [guitarInput.monitorGainDb]);
   useReaderShortcuts({
     song,
+    track: selectedTrack,
     currentBeat: playback.currentBeat,
     loopSectionId: playback.loopSectionId,
     onTogglePlay: playback.togglePlay,

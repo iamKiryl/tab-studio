@@ -49,6 +49,7 @@ Steps 1–4 need no guitar.
 |---|---|
 | <kbd>Space</kbd> | Play or pause |
 | <kbd>←</kbd> <kbd>→</kbd> | Previous or next measure |
+| <kbd>Shift</kbd> + <kbd>←</kbd> <kbd>→</kbd> | Previous or next note of the track you see |
 | <kbd>L</kbd> | Loop the current section |
 
 ## Good to know

@@ -236,7 +236,7 @@ interface SegmentedControlProps<T extends string> {
 
 function SegmentedControl<T extends string>({ label, value, options, onChange }: SegmentedControlProps<T>) {
   return (
-    <div className="flex h-6 overflow-hidden rounded border border-white/15 bg-black/15 max-sm:h-8 max-sm:low:h-7" aria-label={label}>
+    <div className="flex h-6 overflow-hidden rounded border border-white/15 bg-black/15 max-sm:h-8 max-sm:low:h-7" role="group" aria-label={label}>
       {options.map((option) => (
         <button
           key={option.value}

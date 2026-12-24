@@ -14,6 +14,7 @@ import type { Section, Song } from "../../types/song";
 import { cn } from "../../utils/classNames";
 import {
   beatToMeasureNumber,
+  beatWithinMeasure,
   formatBeatTime,
   getSectionAtBeat,
   nextMeasureStartBeat,
@@ -184,6 +185,9 @@ export function PlayerControls({
         </div>
         <input
           aria-label="Timeline"
+          // Its own arrow steps are a hundredth of a beat: here they go by measures, as elsewhere.
+          data-reader-keys
+          aria-valuetext={`Measure ${currentMeasure}, beat ${Math.floor(beatWithinMeasure(song, currentBeat)) + 1}`}
           type="range"
           min={0}
           max={totalBeats}

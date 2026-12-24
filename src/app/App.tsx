@@ -347,6 +347,7 @@ export function App() {
             take={take}
             roundTrip={roundTrip}
             noteCheck={noteCheck}
+            onSelectTrack={setSelectedTrackId}
           />
           <TrackList
             song={song}

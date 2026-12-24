@@ -75,6 +75,27 @@ export function interpolateReportedBeat(
   return advanceBeatBySeconds(song, report.beat, sinceReport - Math.max(0, latencySeconds), speed);
 }
 
+/** A report on the performance timeline, with the beat the sound last started from. */
+export interface SoundReport {
+  performanceBeat: number;
+  receivedAt: number;
+  startedFrom: number;
+}
+
+/**
+ * The report to show at a loop end. The synthesizer is back at the loop start as soon as it has
+ * handed over the last samples, but they are heard for the output latency more: until then the
+ * last report of the pass still holds.
+ */
+export function heardReport(
+  report: SoundReport,
+  passEnd: { lastReport: SoundReport; wrappedAt: number } | null,
+  nowSeconds: number,
+  latencySeconds: number,
+) {
+  return passEnd && nowSeconds - passEnd.wrappedAt < latencySeconds ? passEnd.lastReport : report;
+}
+
 /**
  * The latency to show the cursor with. A browser may learn the output's latency only after the
  * sound starts (a Bluetooth speaker waking up: 0, then a quarter of a second). Let in at once,

@@ -1,4 +1,4 @@
-import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { FileMusic, LayoutGrid, Moon, Music2, Sun } from "lucide-react";
 import type {
   DrumPiece,
@@ -45,6 +45,7 @@ interface TabViewerProps {
   song: Song;
   track: Track;
   currentBeat: number;
+  isPlaying: boolean;
   onSeek: (beat: number) => void;
   /** What the note check says of each note played, by event id. */
   verdicts?: ReadonlyMap<string, NoteVerdict>;
@@ -62,6 +63,13 @@ const LANE_LABEL_WIDTH = 58;
 const SYSTEM_FRAME_WIDTH = 18;
 /** How close the cursor comes to the edge of a system that scrolls. */
 const CURSOR_MARGIN = 40;
+/**
+ * When to look for the measure after a phone is turned: once the layout has settled, and again,
+ * as Safari may drop a scroll begun while the screen is still turning.
+ */
+const TURN_CHECKS_MS = [300, 1_200];
+/** How close to its target a scroll counts as there: the page rounds positions. */
+const SCROLL_REACHED_PX = 2;
 
 export function TabViewer(props: TabViewerProps) {
   if (isFrettedTrack(props.track)) {
@@ -73,10 +81,10 @@ export function TabViewer(props: TabViewerProps) {
   return <KeyboardRollView {...props} />;
 }
 
-function FrettedTabView({ song, track, currentBeat, onSeek, verdicts = NO_VERDICTS, paper, onPaperChange }: TabViewerProps) {
+function FrettedTabView({ song, track, currentBeat, isPlaying, onSeek, verdicts = NO_VERDICTS, paper, onPaperChange }: TabViewerProps) {
   const currentMeasure = beatToMeasureNumber(song, currentBeat);
   const { systems, currentSystemIndex, setList, systemWidth } = useScoreSystems(track.measures, currentMeasure, TAB_LABEL_WIDTH);
-  const viewerRef = useMeasureAutoScroll(currentMeasure, currentSystemIndex);
+  const viewerRef = useMeasureAutoScroll(currentMeasure, currentSystemIndex, isPlaying);
   useCursorFollow(viewerRef, currentBeat, systems[currentSystemIndex], systemWidth, TAB_LABEL_WIDTH);
   const strings = useMemo(() => getDisplayStrings(track), [track]);
   // The row for techniques is there in every system or in none: systems keep one height.
@@ -365,10 +373,10 @@ function areFrettedLanePropsEqual(previous: FrettedLaneProps, next: FrettedLaneP
   return !wasCurrentMeasure && !isCurrentMeasure && !hadActiveEvent && !hasActiveEvent && !verdictsChanged;
 }
 
-function DrumTabView({ song, track, currentBeat, onSeek, paper, onPaperChange }: TabViewerProps) {
+function DrumTabView({ song, track, currentBeat, isPlaying, onSeek, paper, onPaperChange }: TabViewerProps) {
   const currentMeasure = beatToMeasureNumber(song, currentBeat);
   const { systems, currentSystemIndex, setList, systemWidth } = useScoreSystems(track.measures, currentMeasure, LANE_LABEL_WIDTH);
-  const viewerRef = useMeasureAutoScroll(currentMeasure, currentSystemIndex);
+  const viewerRef = useMeasureAutoScroll(currentMeasure, currentSystemIndex, isPlaying);
   useCursorFollow(viewerRef, currentBeat, systems[currentSystemIndex], systemWidth, LANE_LABEL_WIDTH);
   const activeEventIds = getActiveEventIds(song, track, currentBeat);
 
@@ -432,7 +440,7 @@ function DrumTabView({ song, track, currentBeat, onSeek, paper, onPaperChange }:
   );
 }
 
-function KeyboardRollView({ song, track, currentBeat, onSeek, paper, onPaperChange }: TabViewerProps) {
+function KeyboardRollView({ song, track, currentBeat, isPlaying, onSeek, paper, onPaperChange }: TabViewerProps) {
   const keyboardEvents = useMemo(
     () =>
       track.measures.flatMap((measure) =>
@@ -450,7 +458,7 @@ function KeyboardRollView({ song, track, currentBeat, onSeek, paper, onPaperChan
   );
   const currentMeasure = beatToMeasureNumber(song, currentBeat);
   const { systems, currentSystemIndex, setList, systemWidth } = useScoreSystems(track.measures, currentMeasure, LANE_LABEL_WIDTH);
-  const viewerRef = useMeasureAutoScroll(currentMeasure, currentSystemIndex);
+  const viewerRef = useMeasureAutoScroll(currentMeasure, currentSystemIndex, isPlaying);
   useCursorFollow(viewerRef, currentBeat, systems[currentSystemIndex], systemWidth, LANE_LABEL_WIDTH);
   const activeEventIds = getActiveEventIds(song, track, currentBeat);
 
@@ -678,10 +686,14 @@ const ScoreHeader = memo(function ScoreHeader({
   );
 });
 
-function useMeasureAutoScroll(currentMeasure: number, currentSystemIndex: number) {
+/** Keeps the current measure's system in view: when the measure changes, on Play, on turning a phone. */
+function useMeasureAutoScroll(currentMeasure: number, currentSystemIndex: number, isPlaying: boolean) {
   const viewerRef = useRef<HTMLElement | null>(null);
+  /** Where the page is on its way to, until it is there or the reader scrolls it themself. */
+  const targetRef = useRef<number | null>(null);
 
-  useEffect(() => {
+  const showMeasure = useCallback(() => {
+    targetRef.current = null;
     const node =
       viewerRef.current?.querySelector<HTMLElement>(`[data-measure="${currentMeasure}"]`) ??
       viewerRef.current?.querySelector<HTMLElement>(`[data-system-index="${currentSystemIndex}"]`);
@@ -699,9 +711,72 @@ function useMeasureAutoScroll(currentMeasure: number, currentSystemIndex: number
       ...readVisibleBand(),
     });
     if (target !== null) {
+      targetRef.current = target;
       window.scrollTo({ behavior: "smooth", top: target });
     }
   }, [currentMeasure, currentSystemIndex]);
+
+  useEffect(showMeasure, [showMeasure]);
+
+  const showMeasureRef = useRef(showMeasure);
+  useEffect(() => {
+    showMeasureRef.current = showMeasure;
+  }, [showMeasure]);
+
+  useEffect(() => {
+    if (isPlaying) {
+      showMeasureRef.current();
+    }
+  }, [isPlaying]);
+
+  useEffect(() => {
+    const orientation = window.matchMedia("(orientation: portrait)");
+    let timers: number[] = [];
+    const forget = () => {
+      timers.forEach((timer) => window.clearTimeout(timer));
+      timers = [];
+    };
+    const onTurn = () => {
+      forget();
+      timers = TURN_CHECKS_MS.map((delay) => window.setTimeout(() => showMeasureRef.current(), delay));
+    };
+    orientation.addEventListener("change", onTurn);
+    window.addEventListener("touchmove", forget, { passive: true });
+    return () => {
+      forget();
+      orientation.removeEventListener("change", onTurn);
+      window.removeEventListener("touchmove", forget);
+    };
+  }, []);
+
+  // A finger put on the screen stops the page where it is. A tap lets it go on; a drag is the
+  // reader's own scroll, and is left alone.
+  useEffect(() => {
+    const onScroll = () => {
+      if (targetRef.current !== null && Math.abs(window.scrollY - targetRef.current) <= SCROLL_REACHED_PX) {
+        targetRef.current = null;
+      }
+    };
+    const onReaderScroll = () => {
+      targetRef.current = null;
+    };
+    const onTouchEnd = () => {
+      if (targetRef.current !== null) {
+        showMeasureRef.current();
+      }
+    };
+    const passive = { passive: true };
+    window.addEventListener("scroll", onScroll, passive);
+    window.addEventListener("touchmove", onReaderScroll, passive);
+    window.addEventListener("wheel", onReaderScroll, passive);
+    window.addEventListener("touchend", onTouchEnd, passive);
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("touchmove", onReaderScroll);
+      window.removeEventListener("wheel", onReaderScroll);
+      window.removeEventListener("touchend", onTouchEnd);
+    };
+  }, []);
 
   return viewerRef;
 }

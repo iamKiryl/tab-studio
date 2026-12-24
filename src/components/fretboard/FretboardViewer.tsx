@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState, type CSSProperties } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import type { FretboardNoteDisplay, FretboardOrientation, FretboardSize, Song, Track } from "../../types/song";
 import { playerStringNumber } from "../../features/guitar-input/tunerTarget";
@@ -180,7 +180,7 @@ export function FretboardViewer({
           <button
             type="button"
             onClick={() => setIsCollapsed((collapsed) => !collapsed)}
-            className="grid h-6 w-6 place-items-center rounded border max-sm:h-8 max-sm:w-8 border-white/15 bg-black/15 text-zinc-300 transition hover:bg-white/10 hover:text-white"
+            className="grid h-6 w-6 place-items-center rounded border max-sm:h-8 max-sm:w-8 max-sm:low:h-7 border-white/15 bg-black/15 text-zinc-300 transition hover:bg-white/10 hover:text-white"
             aria-label={isCollapsed ? "Expand fretboard" : "Collapse fretboard"}
             title={isCollapsed ? "Expand fretboard" : "Collapse fretboard"}
           >
@@ -236,7 +236,7 @@ interface SegmentedControlProps<T extends string> {
 
 function SegmentedControl<T extends string>({ label, value, options, onChange }: SegmentedControlProps<T>) {
   return (
-    <div className="flex h-6 overflow-hidden rounded border border-white/15 bg-black/15 max-sm:h-8" aria-label={label}>
+    <div className="flex h-6 overflow-hidden rounded border border-white/15 bg-black/15 max-sm:h-8 max-sm:low:h-7" aria-label={label}>
       {options.map((option) => (
         <button
           key={option.value}
@@ -275,18 +275,22 @@ function HorizontalFretboard({
   noteDisplay,
   trackColor,
 }: HorizontalFretboardProps) {
-  const { labelWidth, minFretWidth, maxFretWidth, rowHeight } = FRETBOARD_SIZES[size];
+  const { labelWidth, minFretWidth, maxFretWidth, rowHeight, lowRowHeight } = FRETBOARD_SIZES[size];
   return (
     <div
       className={size === "large" ? "w-max" : undefined}
       style={{ minWidth: labelWidth + FRETS.length * minFretWidth }}
     >
       <div
-        className="relative grid"
-        style={{
-          gridTemplateColumns: `${labelWidth}px repeat(${FRETS.length}, minmax(${minFretWidth}px, ${maxFretWidth}))`,
-          gridTemplateRows: `18px repeat(${strings.length}, ${rowHeight}px)`,
-        }}
+        className="relative grid [--row:var(--row-height)] low:[--row:var(--low-row-height)]"
+        style={
+          {
+            "--row-height": `${rowHeight}px`,
+            "--low-row-height": `${lowRowHeight}px`,
+            gridTemplateColumns: `${labelWidth}px repeat(${FRETS.length}, minmax(${minFretWidth}px, ${maxFretWidth}))`,
+            gridTemplateRows: `18px repeat(${strings.length}, var(--row))`,
+          } as CSSProperties
+        }
       >
         <FretMarkers stringCount={strings.length} orientation="horizontal" />
         <span className="sticky left-0 z-20 bg-[#171b20]" />
@@ -479,7 +483,7 @@ interface FretCellProps {
 
 const NOTE_BASE =
   "relative z-10 flex items-center justify-center rounded-full px-0.5 text-center font-bold leading-none";
-const NOTE_SIZE = { normal: "h-5 min-w-5 text-[11px]", large: "h-7 min-w-7 text-sm" };
+const NOTE_SIZE = { normal: "h-5 min-w-5 text-[11px] low:h-4 low:min-w-4", large: "h-7 min-w-7 text-sm" };
 
 /**
  * One fret on one string. The playing note is filled; the next one is only an outline, so the

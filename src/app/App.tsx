@@ -384,7 +384,7 @@ export function App() {
     >
       <div className="min-w-0 space-y-3">
         {(isFrettedTrack(selectedTrack) || selectedTrack.instrument === "drums") && (
-          <div className="sticky top-[var(--header-height)] z-20 min-w-0">
+          <div data-monitor-holder className="sticky top-[var(--header-height)] z-20 min-w-0 flat:static">
             {selectedTrack.instrument === "drums" ? (
               <DrumMonitor
                 song={song}
@@ -413,6 +413,7 @@ export function App() {
           song={song}
           track={selectedTrack}
           currentBeat={playback.currentBeat}
+          isPlaying={playback.isPlaying}
           onSeek={playback.seek}
           verdicts={noteCheck.verdicts}
           paper={paper}

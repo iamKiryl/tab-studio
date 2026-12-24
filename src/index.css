@@ -34,6 +34,8 @@
   --paper-ink: #f1f3f5;
   --paper-muted: #b4bbc4;
   --paper-cursor: #ff5a52;
+  /* Around a playing note: amber alone is too close to white paper. */
+  --paper-playing-edge: #d58a18;
 }
 
 [data-paper="light"] {
@@ -51,6 +53,7 @@
   --paper-ink: #18181b;
   --paper-muted: #52525b;
   --paper-cursor: #df352e;
+  --paper-playing-edge: #8a5a0c;
 }
 
 * {

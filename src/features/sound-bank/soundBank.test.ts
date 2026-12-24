@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { loadSoundBank, SoundBankMissingError, validateSoundQuality } from "./loadSoundBank";
-import { isSoundFont, prepareForAlphaSynth } from "./soundFontFile";
+import bankUrl from "../../../public/alphatab/sonivox.sf3?url&inline";
+import { drumKits, isSoundFont, prepareForAlphaSynth } from "./soundFontFile";
 
 function chunk(id: string, body: Uint8Array) {
   const out = new Uint8Array(8 + body.length + (body.length % 2));
@@ -167,4 +168,15 @@ describe("loading the bank", () => {
 
 it("accepts only known qualities from storage", () => {
   expect([validateSoundQuality("high"), validateSoundQuality("standard"), validateSoundQuality("best"), validateSoundQuality(1)]).toEqual(["high", "standard", undefined, undefined]);
+});
+
+describe("drum kits of a bank", () => {
+  it("are the presets of bank 128", () => {
+    const bank = Uint8Array.from(atob(bankUrl.slice(bankUrl.indexOf(",") + 1)), (char) => char.charCodeAt(0));
+    expect([...drumKits(bank)].sort((a, b) => a - b)).toEqual([0, 8, 32, 40]);
+  });
+
+  it("are none in a file without presets", () => {
+    expect(drumKits(bankWith([1])).size).toBe(0);
+  });
 });

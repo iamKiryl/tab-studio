@@ -9,16 +9,23 @@
  * synthesizers stay in step for good (they share the context's clock). When alphaSynth drops
  * its buffer (a seek, a loop end, the end of the count-in) each node stops and waits until all
  * of them can start again together. Measured in the 4.6 experiment (e2e/experiments).
+ *
+ * After a count-in the music must start on the very next beat, but alphaSynth makes its first
+ * samples only once it hears that the whole count-in was played. So a count-in is reported as
+ * played COUNT_IN_LEAD_MS early: the music is made while the last click rings out, and the group
+ * starts it on the frame the count-in ends at.
  */
 
 /** Ahead of now: every node of a group must get the start message before that frame. */
 const GROUP_START_MARGIN_SECONDS = 0.02;
 /** A group whose nodes stopped at different moments starts again together after this. */
 const HALT_WAIT_MS = 400;
+/** How early a count-in is reported as played; less than what the buffer always holds. */
+const COUNT_IN_LEAD_MS = 200;
 
 /* eslint-disable */
 // Runs in the AudioWorkletGlobalScope: loaded from its source text, so it must stand alone.
-function syncedOutputProcessor() {
+export function syncedOutputProcessor() {
   // @ts-ignore
   class SyncedOutput extends AudioWorkletProcessor {
     constructor(options: any) {
@@ -39,12 +46,25 @@ function syncedOutputProcessor() {
       this.underrun = 0;
       this.played = 0;
       this.epoch = 0;
+      this.lead = Math.round((options.processorOptions.countInLeadMs * rate) / 1000);
+      this.countIn = false;
+      this.ahead = 0;
+      this.tail = null;
+      this.tailAt = 0;
+      this.nextFrame = 0;
+      this.ended = false;
       // @ts-ignore
       this.port.onmessage = (event: MessageEvent) => this.message(event.data);
     }
     declare target: number; declare needed: number; declare size: number; declare ring: Float32Array;
     declare readAt: number; declare count: number; declare requested: number; declare startFrame: number;
     declare running: boolean; declare wasReady: boolean; declare underrun: number; declare played: number; declare epoch: number;
+    /** This run is a count-in, and how many frames it is reported ahead of what was played. */
+    declare countIn: boolean; declare lead: number; declare ahead: number;
+    /** The end of a count-in, still playing while the music after it is being made. */
+    declare tail: Float32Array | null; declare tailAt: number; declare nextFrame: number;
+    /** alphaSynth has no more samples: what is held is all that is left to play. */
+    declare ended: boolean;
     message(data: any) {
       if (data.cmd === "add") {
         this.requested = Math.max(0, this.requested - 1);
@@ -56,25 +76,40 @@ function syncedOutputProcessor() {
           this.ring[at + 1] = samples[2 * i + 1];
         }
         this.count += frames;
+        this.ended = samples.length === 0;
         this.report();
       } else if (data.cmd === "clear") {
         this.epoch = data.epoch;
         this.wasReady = false;
         this.count = 0;
+        this.ended = false;
         this.requested = 0;
         this.running = false;
         this.startFrame = Infinity;
+        this.countIn = Boolean(data.countIn);
+        this.ahead = 0;
+        this.tail = null;
         this.report();
       } else if (data.cmd === "reset") {
         this.epoch = data.epoch;
         this.wasReady = false;
+        if (this.running && this.countIn && this.count > 0) {
+          this.tail = new Float32Array(this.count * 2);
+          this.tailAt = 0;
+          for (let i = 0; i < this.tail.length; i += 1) {
+            this.tail[i] = this.ring[(this.readAt * 2 + i) % this.ring.length];
+          }
+        }
+        this.countIn = false;
+        this.ahead = 0;
         this.count = 0;
+        this.ended = false;
         if (this.running) {
           // alphaSynth dropped its buffer: wait for the group to start again.
           this.running = false;
           this.startFrame = Infinity;
           // @ts-ignore
-          this.port.postMessage({ cmd: "halted" });
+          this.port.postMessage({ cmd: "halted", soundsUntil: this.tail ? this.nextFrame + this.tail.length / 2 : 0 });
         }
         this.report();
       } else if (data.cmd === "start") {
@@ -91,7 +126,7 @@ function syncedOutputProcessor() {
       }
     }
     report() {
-      const ready = this.count >= this.needed;
+      const ready = this.count >= this.needed || (this.ended && this.count > 0);
       if (ready !== this.wasReady) {
         this.wasReady = ready;
         // @ts-ignore
@@ -104,9 +139,12 @@ function syncedOutputProcessor() {
       const n = left.length;
       // @ts-ignore
       const now: number = currentFrame;
+      this.nextFrame = now + n;
       let taken = 0;
-      if (this.running && now >= this.startFrame) {
-        for (let i = 0; i < n; i += 1) {
+      left.fill(0);
+      right.fill(0);
+      if (this.running && now + n > this.startFrame) {
+        for (let i = Math.max(0, this.startFrame - now); i < n; i += 1) {
           if (this.count > 0) {
             const at = this.readAt * 2;
             left[i] = this.ring[at];
@@ -115,20 +153,28 @@ function syncedOutputProcessor() {
             this.count -= 1;
             taken += 1;
           } else {
-            left[i] = 0;
-            right[i] = 0;
             this.underrun += 1;
           }
         }
         this.played += taken;
         if (taken > 0) {
+          // Never more than alphaSynth has handed over: the rest of it is what the buffer holds.
+          const ahead = this.countIn ? Math.min(this.lead, this.count) : 0;
           // @ts-ignore
-          this.port.postMessage({ cmd: "played", frames: taken });
+          this.port.postMessage({ cmd: "played", frames: taken + ahead - this.ahead });
+          this.ahead = ahead;
           this.report();
         }
-      } else {
-        left.fill(0);
-        right.fill(0);
+      }
+      if (this.tail) {
+        for (let i = 0; i < n && this.tailAt < this.tail.length; i += 1) {
+          left[i] += this.tail[this.tailAt];
+          right[i] += this.tail[this.tailAt + 1];
+          this.tailAt += 2;
+        }
+        if (this.tailAt >= this.tail.length) {
+          this.tail = null;
+        }
       }
       const wanted = this.target - this.count - this.requested * 2048;
       if (wanted > 0) {
@@ -187,6 +233,8 @@ export interface GroupMember {
   readonly running: boolean;
   /** It holds enough samples to start. */
   readonly hasSamples: boolean;
+  /** The frame at which the count-in it is finishing ends; 0 when there is none. */
+  readonly soundsUntil: number;
   start(frame: number): void;
   stop(): void;
 }
@@ -277,7 +325,9 @@ export class OutputGroup {
       // start exactly there: far enough ahead that the message arrives first.
       const exact = members.length > 1 || this.runListeners.size > 0;
       const margin = exact ? GROUP_START_MARGIN_SECONDS * rate : 0;
-      const startFrame = Math.ceil((frame + margin) / 128) * 128;
+      const soonest = Math.ceil((frame + margin) / 128) * 128;
+      // After a count-in: on the frame it ends at, unless the samples came too late for that.
+      const startFrame = Math.max(soonest, ...members.map((member) => member.soundsUntil));
       this.starts.push({ frame: startFrame, members: members.length });
       if (this.starts.length > 50) {
         this.starts.shift();
@@ -325,6 +375,9 @@ export class SyncedOutput implements GroupMember {
   readonly sampleRequest = new Emitter();
   playing = false;
   running = false;
+  soundsUntil = 0;
+  /** The next play starts with a count-in: set by the player's owner before it plays. */
+  countIn = false;
   private samplesReady = false;
   private resetHeld = false;
   /** Bumped by each clear and reset: the node's "ready" reports from before them are stale. */
@@ -339,7 +392,6 @@ export class SyncedOutput implements GroupMember {
     private readonly destination: AudioNode | null,
   ) {
     node.port.onmessage = (event: MessageEvent) => this.message(event.data);
-    group.add(this);
     liveOutputs.add(this);
   }
 
@@ -349,7 +401,7 @@ export class SyncedOutput implements GroupMember {
       numberOfInputs: 0,
       numberOfOutputs: 1,
       outputChannelCount: [2],
-      processorOptions: { bufferMs },
+      processorOptions: { bufferMs, countInLeadMs: COUNT_IN_LEAD_MS },
     });
     return new SyncedOutput(context, node, outputGroupFor(context), destination);
   }
@@ -358,7 +410,7 @@ export class SyncedOutput implements GroupMember {
     return this.context.sampleRate;
   }
 
-  private message(data: { cmd: string; frames?: number; count?: number; ready?: boolean; epoch?: number } & Partial<OutputStats>) {
+  private message(data: { cmd: string; frames?: number; count?: number; ready?: boolean; epoch?: number; soundsUntil?: number } & Partial<OutputStats>) {
     switch (data.cmd) {
       case "played":
         this.samplesPlayed.trigger(data.frames!);
@@ -377,6 +429,7 @@ export class SyncedOutput implements GroupMember {
         break;
       case "halted":
         this.running = false;
+        this.soundsUntil = Math.max(this.soundsUntil, data.soundsUntil ?? 0);
         this.group.update();
         break;
       case "stats":
@@ -396,6 +449,14 @@ export class SyncedOutput implements GroupMember {
   }
 
   // --- the group's side
+
+  /**
+   * From now on the others start with this output and wait for it. Called once its synthesizer
+   * can play: before that, they would wait for it to load.
+   */
+  joinGroup() {
+    this.group.add(this);
+  }
 
   start(frame: number) {
     this.running = true;
@@ -422,9 +483,10 @@ export class SyncedOutput implements GroupMember {
   play() {
     this.resetHeld = false;
     // Samples from before the pause are stale: alphaSynth sends fresh ones after this.
-    this.node.port.postMessage({ cmd: "clear", epoch: ++this.epoch });
+    this.node.port.postMessage({ cmd: "clear", epoch: ++this.epoch, countIn: this.countIn });
     this.samplesReady = false;
     this.running = false;
+    this.soundsUntil = 0;
     const target = this.destination ?? this.context.destination;
     if (this.connected !== target) {
       this.connected?.disconnect();
@@ -440,6 +502,7 @@ export class SyncedOutput implements GroupMember {
     this.playing = false;
     this.running = false;
     this.samplesReady = false;
+    this.soundsUntil = 0;
     this.node.port.postMessage({ cmd: "clear", epoch: ++this.epoch });
     this.group.update();
   }

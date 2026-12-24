@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { tapAudioOutput, unclosedAudioContexts } from "./audioTap";
-import { openScore } from "./helpers";
+import { openScore, timelineBeat } from "./helpers";
 
 /** Peak output level every 250 ms over three seconds of playback. */
 async function playAndListen(page: Page) {
@@ -136,14 +136,40 @@ test("the count-in clicks one measure in time with the music while the cursor wa
   expect(counting.every((sample) => sample.beat === 0)).toBe(true);
   expect(samples.at(-1)!.beat).toBeGreaterThan(0.5);
 
-  // Four clicks, then the first note, all one beat (0.5 s) apart. (The notes after it ring
-  // into each other, so they do not show as separate onsets.)
+  // Four clicks, then the first note, all one beat (0.5 s) apart: the note not late either,
+  // as it was while the synthesizer made the music only after the count-in. (The notes after
+  // it ring into each other, so they do not show as separate onsets.)
   const gaps = intervals(await soundOnsets(page)).slice(0, 4);
   expect(gaps.length, `gaps ${gaps.join(" ")}`).toBe(4);
   for (const gap of gaps) {
-    expect(Math.abs(gap - 0.5), `gaps ${gaps.join(" ")}`).toBeLessThan(0.03);
+    expect(Math.abs(gap - 0.5), `gaps ${gaps.join(" ")}`).toBeLessThan(0.015);
   }
   expect(await oscillatorStarts(page)).toBe(0);
+});
+
+test("played from just before its end, the song sounds and stops by itself", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator('html[data-audio-backend="soundfont"]')).toHaveCount(1, { timeout: 20_000 });
+  const timeline = page.getByRole("slider", { name: "Timeline" });
+  // The demo's last eighth note, 0.26 s: less than the output's buffer holds.
+  await timeline.fill(String(Number(await timeline.getAttribute("max")) - 0.5));
+  await pressPlayShortcut(page);
+  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Play", exact: true })).toBeVisible({ timeout: 4_000 });
+  const heard = await page.evaluate(() =>
+    Math.max(...(window as unknown as { __envelope: Array<{ peak: number }> }).__envelope.map(({ peak }) => peak)),
+  );
+  expect(heard).toBeGreaterThan(0.01);
+});
+
+test("a count-in shorter than the output's buffer is played, and the song after it", async ({ page }) => {
+  // One quarter note to a measure, at 260 BPM: one click, 0.23 s.
+  await openScore(page, "short-count-in.musicxml", "Short Count-in Check");
+  await pressButton(page.getByRole("button", { name: "Count-in" }));
+  await pressPlayShortcut(page);
+  await expect.poll(async () => (await soundOnsets(page)).length, { timeout: 4_000 }).toBeGreaterThanOrEqual(2);
+  const [gap] = intervals(await soundOnsets(page));
+  expect(Math.abs(gap - 60 / 260)).toBeLessThan(0.015);
 });
 
 test("cancelling the count-in stops it and leaves the cursor at the start", async ({ page }) => {
@@ -217,3 +243,26 @@ test("the sound source label says when the basic synth plays instead of the Soun
   await expect(page.getByRole("status", { name: "Sound: Basic synth" })).toBeVisible({ timeout: 20_000 });
   await expect(page.locator('html[data-audio-backend="oscillator"]')).toHaveCount(1);
 });
+
+/** The page's sound device runs at this rate: contexts get it unless they ask for another. */
+function lowRateDevice(rate: number) {
+  const Native = window.AudioContext;
+  window.AudioContext = class extends Native {
+    constructor(options?: AudioContextOptions) {
+      super({ sampleRate: rate, ...options });
+    }
+  };
+}
+
+for (const rate of [16_000, 24_000, 32_000]) {
+  test(`the song plays through a ${rate / 1000} kHz device, as a headset in a call is`, async ({ page }) => {
+    await page.addInitScript(lowRateDevice, rate);
+    await openScore(page, "gp/band.gp", "Band Check");
+    const peaks = await playAndListen(page);
+    // A broken filter gives samples that are not numbers, or silence once the output drops them.
+    expect(peaks.every((peak) => Number.isFinite(peak) && peak < 2), peaks.join(" ")).toBe(true);
+    expect(peaks.filter((peak) => peak > 0.01).length, peaks.join(" ")).toBeGreaterThan(8);
+    expect(await timelineBeat(page)).toBeGreaterThan(1);
+    expect(await page.evaluate(unclosedAudioContexts)).toBe(1);
+  });
+}

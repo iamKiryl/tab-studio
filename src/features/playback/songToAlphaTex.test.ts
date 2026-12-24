@@ -72,6 +72,19 @@ describe("songToAlphaTex", () => {
     });
   });
 
+  it("has the drums play the standard kit: alphaTab's own choice is an electronic one in a bank that has it", () => {
+    const { score } = roundTrip(demoSong);
+    const file = new alphaTab.midi.MidiFile();
+    const handler = new alphaTab.midi.AlphaSynthMidiFileHandler(file);
+    new alphaTab.midi.MidiFileGenerator(score, new alphaTab.Settings(), handler).generate();
+    const kits = file.events
+      .filter((event): event is alphaTab.midi.ProgramChangeEvent => event instanceof alphaTab.midi.ProgramChangeEvent)
+      .filter((event) => event.channel === 9)
+      .map((event) => event.program);
+    expect(kits.length).toBeGreaterThan(0);
+    expect(kits.every((kit) => kit === 0), kits.join(" ")).toBe(true);
+  });
+
   it("slurs and slides from the note before on the same string, else slides in from below", () => {
     const { score } = roundTrip(demoSong);
     const slurs: string[] = [];

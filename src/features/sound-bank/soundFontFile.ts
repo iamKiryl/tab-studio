@@ -34,6 +34,23 @@ function findChunks(view: DataView) {
   return chunks;
 }
 
+/** The bank number drum kits are in. */
+const DRUM_BANK = 128;
+
+/** The numbers of the drum kits a bank has. */
+export function drumKits(bytes: Uint8Array): Set<number> {
+  const view = viewOf(bytes);
+  const presets = findChunks(view).get("phdr");
+  const kits = new Set<number>();
+  // The last record only closes the list.
+  for (let at = presets?.from ?? 0; presets && at + 2 * RECORD.phdr <= presets.to; at += RECORD.phdr) {
+    if (view.getUint16(at + 22, true) === DRUM_BANK) {
+      kits.add(view.getUint16(at + 20, true));
+    }
+  }
+  return kits;
+}
+
 /** Bytes per record of the chunks read here. */
 const RECORD = { phdr: 38, pbag: 4, pmod: 10, pgen: 4, inst: 22, ibag: 4, igen: 4, shdr: 46 } as const;
 

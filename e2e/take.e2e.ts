@@ -23,7 +23,7 @@ function press(button: Locator) {
  * finds the lag between two recordings by cross-correlating their envelopes.
  */
 function installCapture() {
-  type Capture = { frame: number; chunks: Float32Array[] };
+  type Capture = { frame: number; chunks: Array<{ frame: number; samples: Float32Array }> };
   const page = window as unknown as {
     __capture: {
       start(nodes: Record<string, AudioNode>): Promise<void>;
@@ -66,7 +66,7 @@ function installCapture() {
           if (capture.frame < 0) {
             capture.frame = event.data.frame;
           }
-          capture.chunks.push(event.data.samples);
+          capture.chunks.push(event.data);
         };
         const sink = new GainNode(context, { gain: 0 });
         from.connect(node);
@@ -79,12 +79,11 @@ function installCapture() {
       for (const { name, node, capture, sink } of running) {
         node.disconnect();
         sink.disconnect();
-        const samples = new Float32Array(capture.chunks.reduce((sum, chunk) => sum + chunk.length, 0));
-        let offset = 0;
-        capture.chunks.forEach((chunk) => {
-          samples.set(chunk, offset);
-          offset += chunk.length;
-        });
+        // Each piece goes at its own frame: a node with nothing playing into it (a take between
+        // two passes) sends nothing, and joined end to end the rest would come out early.
+        const last = capture.chunks.at(-1);
+        const samples = new Float32Array(last ? last.frame + last.samples.length - capture.frame : 0);
+        capture.chunks.forEach((chunk) => samples.set(chunk.samples, chunk.frame - capture.frame));
         result[name] = { frame: capture.frame, samples };
       }
       running = [];

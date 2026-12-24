@@ -8,7 +8,7 @@ import {
 import type { Song, Track } from "../../types/song";
 import { cn } from "../../utils/classNames";
 import { drumPieceLabel, drumPieceShortLabel } from "../../utils/drums";
-import { beatToMeasureNumber, beatWithinMeasure } from "../../utils/musicTime";
+import { beatToMeasureNumber, beatWithinMeasure, formatBeatInMeasure } from "../../utils/musicTime";
 
 interface DrumMonitorProps {
   song: Song;
@@ -127,7 +127,7 @@ export function DrumMonitor({ song, track, currentBeat, onSeek }: DrumMonitorPro
             </div>
           </div>
 
-          <div ref={cueScrollerRef} className="min-w-0 overflow-x-auto px-2 py-1.5" aria-label="Drum cue sequence">
+          <div ref={cueScrollerRef} role="group" className="min-w-0 overflow-x-auto px-2 py-1.5" aria-label="Drum cue sequence">
             {cueWindow.cues.length > 0 ? (
               <div className="flex min-w-max items-stretch gap-1">
                 {cueWindow.cues.map((cue, index) => {
@@ -146,6 +146,8 @@ export function DrumMonitor({ song, track, currentBeat, onSeek }: DrumMonitorPro
                       <button
                         type="button"
                         data-drum-cue={cueId(cue)}
+                        // One stop of Tab for the row; Shift and the arrows go hit by hit.
+                        tabIndex={isAnchor ? 0 : -1}
                         onClick={() => onSeek(cue.absoluteBeat)}
                         aria-current={active ? "step" : undefined}
                         aria-label={cueAriaLabel(song, cue)}
@@ -189,8 +191,7 @@ function cueId(cue: DrumCue) {
 }
 
 function formatBeatPosition(song: Song, absoluteBeat: number) {
-  const beat = beatWithinMeasure(song, absoluteBeat) + 1;
-  return Number.isInteger(beat) ? String(beat) : beat.toFixed(2).replace(/0+$/, "");
+  return formatBeatInMeasure(beatWithinMeasure(song, absoluteBeat));
 }
 
 function cueAriaLabel(song: Song, cue: DrumCue) {

@@ -16,7 +16,9 @@ export interface NextFrettedNote extends GuitarNote {
   noteName: string;
 }
 
-/** The next note is shown when it is at most this many measures away, not across a long rest. */
+/** How many notes ahead the neck shows, those of a chord counted one by one. */
+export const NEXT_NOTES = 5;
+/** The next notes are shown when they are at most this many measures away, not across a long rest. */
 export const NEXT_NOTE_MEASURES = 2;
 /** `getEventsAtBeat` counts a note as playing this much before it starts. */
 const EVENT_TOLERANCE_BEATS = 0.025;
@@ -41,18 +43,18 @@ export function getActiveEventIds(song: Song, track: Track, beat: number) {
 }
 
 /**
- * The notes to play after `beat`: the next one, or a whole chord. Tied notes are not among
- * them: they are sounding already. `measuresAhead` is what is
- * played after the current measure, with repeats (null: straight on). A loop around `beat`
- * starts over after its last measure.
+ * What to play after `beat`, step by step: a note, or a whole chord. The next step always, and
+ * those after it while they are `NEXT_NOTES` notes together: more would hide the neck. Tied notes are left out: they are sounding already. `measuresAhead` is what is played after
+ * the current measure, with repeats (null: straight on). A loop around `beat` starts over after
+ * its last measure.
  */
-export function getNextFrettedNotes(
+export function getNextFrettedSteps(
   song: Song,
   track: Track,
   beat: number,
   measuresAhead: readonly number[] | null = null,
   loopRange?: { startBeat: number; endBeat: number },
-): NextFrettedNote[] {
+): NextFrettedNote[][] {
   const current = beatToMeasureNumber(song, beat);
   let ahead = measuresAhead ?? Array.from({ length: NEXT_NOTE_MEASURES }, (_, index) => current + 1 + index);
   if (loopRange && beat >= loopRange.startBeat && beat < loopRange.endBeat) {
@@ -60,38 +62,52 @@ export function getNextFrettedNotes(
     const last = beatToMeasureNumber(song, loopRange.endBeat - BEAT_EPSILON);
     const loopEnd = [current, ...ahead].indexOf(last);
     if (loopEnd >= 0) {
-      const again = Array.from({ length: last - first + 1 }, (_, index) => first + index);
+      const length = last - first + 1;
+      const again = Array.from({ length: NEXT_NOTE_MEASURES }, (_, index) => first + (index % length));
       ahead = [...ahead.slice(0, loopEnd), ...again];
     }
   }
 
-  return (
-    firstNotesAfter(song, track, current, beat + EVENT_TOLERANCE_BEATS) ??
-    ahead
-      .slice(0, NEXT_NOTE_MEASURES)
-      .reduce<NextFrettedNote[] | null>((found, measure) => found ?? firstNotesAfter(song, track, measure), null) ??
-    []
-  );
+  const playingUntil = beat + EVENT_TOLERANCE_BEATS;
+  const steps = stepsAfter(song, track, current, playingUntil);
+  for (const [index, measure] of ahead.slice(0, NEXT_NOTE_MEASURES).entries()) {
+    if (steps.length >= NEXT_NOTES) {
+      break;
+    }
+    // Just before the bar line, the first note of the measure after it counts as playing too.
+    const goesOn = index === 0 && measure === current + 1;
+    steps.push(...stepsAfter(song, track, measure, goesOn ? playingUntil : undefined));
+  }
+  let shown = 0;
+  const end = steps.findIndex((notes) => (shown += notes.length) > NEXT_NOTES);
+  return end < 0 ? steps : steps.slice(0, Math.max(1, end));
 }
 
-/** The first notes of a measure that start after a beat, or null if there are none. */
-function firstNotesAfter(song: Song, track: Track, measureNumber: number, afterBeat = -Infinity) {
+/** The notes of a measure that start after a beat, those that start together as one step. */
+function stepsAfter(song: Song, track: Track, measureNumber: number, afterBeat = -Infinity): NextFrettedNote[][] {
   const measure = getTrackMeasure(track, measureNumber);
   if (!measure) {
-    return null;
+    return [];
   }
-  const events = measure.events.filter(
-    (event): event is FrettedNoteEvent =>
-      event.type === "fretted" && event.notes.some((note) => !note.tied) && eventAbsoluteBeat(song, measure, event) > afterBeat,
-  );
-  if (events.length === 0) {
-    return null;
+  const events = measure.events
+    .filter(
+      (event): event is FrettedNoteEvent =>
+        event.type === "fretted" &&
+        event.notes.some((note) => !note.tied) &&
+        eventAbsoluteBeat(song, measure, event) > afterBeat,
+    )
+    .sort((left, right) => left.startBeat - right.startBeat);
+  const steps: NextFrettedNote[][] = [];
+  let start = -Infinity;
+  for (const event of events) {
+    if (event.startBeat - start >= BEAT_EPSILON) {
+      start = event.startBeat;
+      steps.push([]);
+    }
+    const struck = event.notes.filter((note) => !note.tied);
+    steps[steps.length - 1].push(...struck.map((note) => ({ ...note, noteName: frettedNoteName(track, note) })));
   }
-  const start = Math.min(...events.map((event) => event.startBeat));
-  return events
-    .filter((event) => event.startBeat - start < BEAT_EPSILON)
-    .flatMap((event) => event.notes.filter((note) => !note.tied))
-    .map((note) => ({ ...note, noteName: frettedNoteName(track, note) }));
+  return steps;
 }
 
 function getActiveTrackState(song: Song, track: Track, beat: number) {

@@ -1,10 +1,10 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState, type CSSProperties } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import type { FretboardNoteDisplay, FretboardOrientation, FretboardSize, Song, Track } from "../../types/song";
 import { playerStringNumber } from "../../features/guitar-input/tunerTarget";
 import {
   getActiveFrettedNotes,
-  getNextFrettedNotes,
+  getNextFrettedSteps,
   NEXT_NOTE_MEASURES,
   type ActiveFrettedNote,
   type NextFrettedNote,
@@ -96,14 +96,21 @@ export function FretboardViewer({
 
   const strings = getDisplayStrings(track);
   const activeByPosition = new Map(activeNotes.map((note) => [`${note.stringNumber}:${note.fret}`, note]));
-  const nextNotes = getNextFrettedNotes(
+  const nextSteps = getNextFrettedSteps(
     song,
     track,
     currentBeat,
     readMeasuresAhead(currentBeat, NEXT_NOTE_MEASURES),
     loopRange,
   );
-  const nextByPosition = new Map(nextNotes.map((note) => [`${note.stringNumber}:${note.fret}`, note]));
+  // A place that comes up twice is marked for the nearer time.
+  const nextByPosition: NextByPosition = new Map(
+    nextSteps
+      .flatMap((notes, index) =>
+        notes.map((note) => [`${note.stringNumber}:${note.fret}`, { note, step: index + 1 }] as const),
+      )
+      .reverse(),
+  );
   const chordActive = activeNotes.some((note) => note.isChordTone);
 
   return (
@@ -180,7 +187,7 @@ export function FretboardViewer({
           <button
             type="button"
             onClick={() => setIsCollapsed((collapsed) => !collapsed)}
-            className="grid h-6 w-6 place-items-center rounded border max-sm:h-8 max-sm:w-8 border-white/15 bg-black/15 text-zinc-300 transition hover:bg-white/10 hover:text-white"
+            className="grid h-6 w-6 place-items-center rounded border max-sm:h-8 max-sm:w-8 max-sm:low:h-7 border-white/15 bg-black/15 text-zinc-300 transition hover:bg-white/10 hover:text-white"
             aria-label={isCollapsed ? "Expand fretboard" : "Collapse fretboard"}
             title={isCollapsed ? "Expand fretboard" : "Collapse fretboard"}
           >
@@ -236,7 +243,7 @@ interface SegmentedControlProps<T extends string> {
 
 function SegmentedControl<T extends string>({ label, value, options, onChange }: SegmentedControlProps<T>) {
   return (
-    <div className="flex h-6 overflow-hidden rounded border border-white/15 bg-black/15 max-sm:h-8" aria-label={label}>
+    <div className="flex h-6 overflow-hidden rounded border border-white/15 bg-black/15 max-sm:h-8 max-sm:low:h-7" role="group" aria-label={label}>
       {options.map((option) => (
         <button
           key={option.value}
@@ -255,10 +262,13 @@ function SegmentedControl<T extends string>({ label, value, options, onChange }:
   );
 }
 
+/** The notes ahead by string and fret; step 1 is the next one. */
+type NextByPosition = Map<string, { note: NextFrettedNote; step: number }>;
+
 interface BoardProps {
   strings: Array<{ name: string; stringNumber: number }>;
   activeByPosition: Map<string, ActiveFrettedNote>;
-  nextByPosition: Map<string, NextFrettedNote>;
+  nextByPosition: NextByPosition;
   noteDisplay: FretboardNoteDisplay;
   trackColor: string;
 }
@@ -275,18 +285,22 @@ function HorizontalFretboard({
   noteDisplay,
   trackColor,
 }: HorizontalFretboardProps) {
-  const { labelWidth, minFretWidth, maxFretWidth, rowHeight } = FRETBOARD_SIZES[size];
+  const { labelWidth, minFretWidth, maxFretWidth, rowHeight, lowRowHeight } = FRETBOARD_SIZES[size];
   return (
     <div
       className={size === "large" ? "w-max" : undefined}
       style={{ minWidth: labelWidth + FRETS.length * minFretWidth }}
     >
       <div
-        className="relative grid"
-        style={{
-          gridTemplateColumns: `${labelWidth}px repeat(${FRETS.length}, minmax(${minFretWidth}px, ${maxFretWidth}))`,
-          gridTemplateRows: `18px repeat(${strings.length}, ${rowHeight}px)`,
-        }}
+        className="relative grid [--row:var(--row-height)] low:[--row:var(--low-row-height)]"
+        style={
+          {
+            "--row-height": `${rowHeight}px`,
+            "--low-row-height": `${lowRowHeight}px`,
+            gridTemplateColumns: `${labelWidth}px repeat(${FRETS.length}, minmax(${minFretWidth}px, ${maxFretWidth}))`,
+            gridTemplateRows: `18px repeat(${strings.length}, var(--row))`,
+          } as CSSProperties
+        }
       >
         <FretMarkers stringCount={strings.length} orientation="horizontal" />
         <span className="sticky left-0 z-20 bg-[#171b20]" />
@@ -386,6 +400,7 @@ function HorizontalString({
           fret={fret}
           active={activeByPosition.get(`${stringNumber}:${fret}`)}
           nextLabel={nextNoteLabel(nextByPosition.get(`${stringNumber}:${fret}`), noteDisplay)}
+          nextStep={nextByPosition.get(`${stringNumber}:${fret}`)?.step}
           large={large}
           noteDisplay={noteDisplay}
           trackColor={trackColor}
@@ -455,6 +470,7 @@ function VerticalFretRow({
           fret={fret}
           active={activeByPosition.get(`${string.stringNumber}:${fret}`)}
           nextLabel={nextNoteLabel(nextByPosition.get(`${string.stringNumber}:${fret}`), noteDisplay)}
+          nextStep={nextByPosition.get(`${string.stringNumber}:${fret}`)?.step}
           large
           noteDisplay={noteDisplay}
           trackColor={trackColor}
@@ -468,8 +484,9 @@ function VerticalFretRow({
 interface FretCellProps {
   fret: number;
   active?: ActiveFrettedNote;
-  /** The label of the note to play next, if it is here. */
+  /** The label of a note to play soon, if it is here, and how soon: 1 is the next one. */
   nextLabel?: string;
+  nextStep?: number;
   /** Room for a bigger label. */
   large: boolean;
   noteDisplay: FretboardNoteDisplay;
@@ -479,29 +496,43 @@ interface FretCellProps {
 
 const NOTE_BASE =
   "relative z-10 flex items-center justify-center rounded-full px-0.5 text-center font-bold leading-none";
-const NOTE_SIZE = { normal: "h-5 min-w-5 text-[11px]", large: "h-7 min-w-7 text-sm" };
+const NOTE_SIZE = { normal: "h-5 min-w-5 text-[11px] low:h-4 low:min-w-4", large: "h-7 min-w-7 text-sm" };
+
+/** The notes ahead: the next one is white, those after it are outlines, smaller and paler. */
+const FAR_NOTE_SIZE = { normal: "h-4 min-w-4 text-[10px] low:h-3.5 low:min-w-3.5", large: "h-5 min-w-5 text-[11px]" };
+const NEAR_NOTE_SIZE = { normal: "h-[18px] min-w-[18px] text-[10px] low:h-4 low:min-w-4", large: "h-6 min-w-6 text-xs" };
+const NEXT_NOTE = [
+  { color: "bg-[#f1f3f5] text-[#20252b]", size: NOTE_SIZE },
+  { color: "border border-zinc-300 bg-[#20252b] text-zinc-200", size: NEAR_NOTE_SIZE },
+  { color: "border border-zinc-400 bg-[#20252b] text-zinc-300", size: NEAR_NOTE_SIZE },
+  { color: "border border-zinc-500 bg-[#20252b] text-zinc-400", size: FAR_NOTE_SIZE },
+  { color: "border border-zinc-600 bg-[#20252b] text-zinc-400", size: FAR_NOTE_SIZE },
+];
 
 /**
- * One fret on one string. The playing note is filled; the next one is only an outline, so the
- * eye goes to what sounds now. Both switch instantly, without animation (2.0.1).
+ * One fret on one string. The playing note is filled with colour; a white ring says the same
+ * place is played again next. All of it switches instantly, without animation (2.0.1).
  */
 const FretCell = memo(function FretCell({
   fret,
   active,
   nextLabel,
+  nextStep = 1,
   large,
   noteDisplay,
   trackColor,
   orientation,
 }: FretCellProps) {
   const technique = formatTechnique(active?.technique ?? active?.eventTechnique);
-  const noteSize = large ? NOTE_SIZE.large : NOTE_SIZE.normal;
+  const size = large ? "large" : "normal";
+  const again = nextLabel !== undefined && nextStep === 1;
+  const next = NEXT_NOTE[nextStep - 1];
 
   return (
     <span
       className={cn(
         "relative flex items-center justify-center border-b border-r border-zinc-700",
-        active?.isChordTone ? "bg-[#423721]" : fret === 0 ? "bg-[#20252b]" : "bg-[#2b3035]",
+        fret === 0 ? "bg-[#20252b]" : "bg-[#2b3035]",
       )}
     >
       <span
@@ -515,12 +546,14 @@ const FretCell = memo(function FretCell({
         <span
           data-playing
           data-fret={fret}
+          data-again={again || undefined}
           title={technique || active.eventLabel}
           className={cn(
             NOTE_BASE,
-            noteSize,
+            NOTE_SIZE[size],
             "shadow-md",
             active.isChordTone ? "bg-[#e9a32f] text-[#20252b]" : "text-white",
+            again && "ring-2 ring-[#f1f3f5]",
           )}
           style={active.isChordTone ? undefined : { backgroundColor: trackColor }}
         >
@@ -530,8 +563,9 @@ const FretCell = memo(function FretCell({
       {!active && nextLabel !== undefined && (
         <span
           data-next-fret={fret}
-          title="Next"
-          className={cn(NOTE_BASE, noteSize, "border border-zinc-300 bg-[#20252b] text-zinc-200")}
+          data-next-step={nextStep}
+          title={nextStep === 1 ? "Next" : `Note ${nextStep} from here`}
+          className={cn(NOTE_BASE, next.size[size], next.color)}
         >
           {nextLabel}
         </span>
@@ -544,6 +578,6 @@ function noteLabel(note: { noteName: string; fret: number }, noteDisplay: Fretbo
   return noteDisplay === "note" ? note.noteName : String(note.fret);
 }
 
-function nextNoteLabel(note: NextFrettedNote | undefined, noteDisplay: FretboardNoteDisplay) {
-  return note && noteLabel(note, noteDisplay);
+function nextNoteLabel(next: { note: NextFrettedNote } | undefined, noteDisplay: FretboardNoteDisplay) {
+  return next && noteLabel(next.note, noteDisplay);
 }

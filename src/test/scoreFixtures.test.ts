@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { playbackOrderFromTickLookup } from "../features/playback/playbackOrder";
 import { attackBeats, expectedNotes } from "../features/note-check/noteCheck";
 import { convertAlphaTabScore } from "../features/song-import/importSongFile";
-import { getNextFrettedNotes } from "../features/song-reader/noteSelectors";
+import { getNextFrettedSteps } from "../features/song-reader/noteSelectors";
 import type { Song } from "../types/song";
 import { measureDurationBeats, measureStartBeat, songTotalMeasures } from "../utils/musicTime";
 
@@ -148,7 +148,7 @@ describe("Guitar Pro test scores", () => {
     expect(expectedNotes(song, track).map((note) => note.beat)).toEqual([0, 2, 3, 4, 6, 10, 14, 18, 20]);
     expect(attackBeats(song, track)).toEqual([0, 2, 3, 4, 6, 10, 12, 13, 14, 18, 20]);
 
-    const next = (beat: number) => getNextFrettedNotes(song, track, beat).map((note) => note.fret);
+    const next = (beat: number) => getNextFrettedSteps(song, track, beat)[0].map((note) => note.fret);
     expect(next(0)).toEqual([7]);
     expect(next(6)).toEqual([5]);
     expect(next(12)).toEqual([3]);

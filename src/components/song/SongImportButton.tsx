@@ -85,7 +85,7 @@ export function SongImportButton({ onSongLoaded }: SongImportButtonProps) {
         onDragLeave={() => setDragActive(false)}
         onDrop={handleDrop}
         className={cn(
-          "flex h-9 shrink-0 items-center gap-2 rounded border px-3 text-xs font-semibold text-white transition max-sm:h-10 max-sm:w-10 max-sm:justify-center max-sm:px-0",
+          "flex h-9 shrink-0 items-center gap-2 rounded border px-3 text-xs font-semibold text-white transition max-sm:h-10 max-sm:w-10 max-sm:justify-center max-sm:px-0 sm:max-md:flat:px-2.5",
           dragActive
             ? "border-amber-300 bg-amber-500/30"
             : "border-white/15 bg-white/10 hover:border-white/30 hover:bg-white/15",
@@ -97,11 +97,11 @@ export function SongImportButton({ onSongLoaded }: SongImportButtonProps) {
         ) : (
           <FolderOpen aria-hidden="true" className="h-4 w-4" />
         )}
-        <span className="max-sm:sr-only">Open score</span>
+        <span className="max-sm:sr-only sm:max-md:flat:sr-only">Open score</span>
       </button>
       <span
         className={cn(
-          "max-w-[200px] items-center gap-1.5 text-[11px]",
+          "max-w-[200px] items-center gap-1.5 text-[11px] sm:max-md:flat:max-w-[80px]",
           // Loading and errors are shown; a loaded file is named in the track panel, so its
           // note stays visually hidden (still read out) to keep the header on one row.
           importState.status === "loading" || importState.status === "error" ? "flex" : "sr-only",

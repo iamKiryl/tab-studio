@@ -8,7 +8,11 @@ interface NoteCheckPanelProps {
   trackName: string | undefined;
   /** The round trip is known: without it a note cannot be placed on the beat. */
   latencyKnown: boolean;
+  onSelectTrack: (trackId: string) => void;
 }
+
+/** Tracks offered in place of one with nothing to check: enough to choose from in a narrow panel. */
+const MAX_OFFERED_TRACKS = 4;
 
 function describeCounts(counts: CheckCounts) {
   const parts = [`${counts.hit} of ${counts.total} in time`];
@@ -20,7 +24,34 @@ function describeCounts(counts: CheckCounts) {
 }
 
 /** Checks the notes played against the tab: in time and at pitch, per measure and per pass. */
-export function NoteCheckPanel({ check, trackName, latencyKnown }: NoteCheckPanelProps) {
+export function NoteCheckPanel({ check, trackName, latencyKnown, onSelectTrack }: NoteCheckPanelProps) {
+  if (check.noteCount === 0) {
+    const offered = check.checkableTracks.slice(0, MAX_OFFERED_TRACKS);
+    return (
+      <section aria-label="Note check" className="space-y-1.5 rounded border border-white/10 px-2 py-2">
+        <h3 className="text-[10px] font-bold uppercase text-zinc-300">Note check</h3>
+        <p className="text-[10px] leading-snug text-zinc-400">
+          Only single notes are checked, not chords, and {trackName ?? "this track"} has none.{" "}
+          {offered.length > 0 ? "Pick a track that has them:" : "No other track of this song has them either."}
+        </p>
+        {offered.length > 0 && (
+          <div role="group" aria-label="Tracks with single notes" className="flex flex-wrap gap-1">
+            {offered.map((track) => (
+              <button
+                key={track.id}
+                type="button"
+                onClick={() => onSelectTrack(track.id)}
+                className="h-6 max-w-full truncate rounded border border-white/15 bg-white/5 px-2 text-[10px] font-bold text-zinc-300 transition hover:bg-white/10"
+              >
+                {track.name}
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+    );
+  }
+
   const summary = check.pass?.summary;
   let status: string;
   if (!check.on) {

@@ -81,22 +81,23 @@ test("chord notes have one label each and do not overlap at 981 px", async ({ pa
 });
 
 // repeats.musicxml plays measures 1 2 1 3 4 4 4 5; each measure is one fret on string 5.
-test("the next note is outlined, through repeats", async ({ page }) => {
+test("the next note is shown while playing, through repeats", async ({ page }) => {
   await openScore(page, "repeats.musicxml", "Repeat Check");
   await play(page);
   const samples = await page.evaluate(async () => {
     const input = document.querySelector<HTMLInputElement>('input[aria-label="Timeline"]');
-    const out: Array<{ beat: number; playing: string; next: string; moving: boolean }> = [];
+    const out: Array<{ beat: number; playing: string; next: string; again: boolean; moving: boolean }> = [];
     const start = performance.now();
     while (performance.now() - start < 9_500) {
       await new Promise((resolve) => setTimeout(resolve, 100));
       const playing = document.querySelector<HTMLElement>("[data-playing][data-fret]");
-      const next = document.querySelector<HTMLElement>("[data-next-fret]");
+      const next = document.querySelector<HTMLElement>('[data-next-step="1"]');
       const style = next && getComputedStyle(next);
       out.push({
         beat: Number(input?.value),
         playing: playing?.dataset.fret ?? "",
         next: next?.dataset.nextFret ?? "",
+        again: playing?.dataset.again !== undefined,
         moving: Boolean(style && (style.animationName !== "none" || parseFloat(style.transitionDuration) > 0)),
       });
     }
@@ -104,7 +105,7 @@ test("the next note is outlined, through repeats", async ({ page }) => {
   });
 
   expect(samples.some((sample) => sample.moving)).toBe(false);
-  // The last note of each measure: what is outlined is the fret of the measure played next.
+  // The last note of each measure: what is shown is the fret of the measure played next.
   const changes: string[] = [];
   for (const { beat, playing, next } of samples) {
     if (beat % 4 > 3.2 && beat % 4 < 3.8 && next) {
@@ -115,6 +116,71 @@ test("the next note is outlined, through repeats", async ({ page }) => {
     }
   }
   expect(changes.slice(0, 4)).toEqual(["0>2", "2>0", "0>3", "3>5"]);
+  // Before that the same fret is played again: the playing note says so, and nothing else does.
+  const middle = samples.filter(({ beat, playing }) => playing && beat % 4 > 0.3 && beat % 4 < 2.7);
+  expect(middle.length).toBeGreaterThan(10);
+  expect(middle.filter(({ again, next }) => !again || next)).toEqual([]);
+});
+
+// 2.14: "playing > next, second..."; "-" where a nearer or a playing note has the place.
+test("the notes ahead are shown in order, five of them", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("button", { name: /^Lead Guitar, guitar/ }).click();
+  const neck = () =>
+    page.getByTestId("fretboard-viewer").evaluate((panel) => {
+      const frets = (selector: string) =>
+        [...panel.querySelectorAll<HTMLElement>(selector)]
+          .map((note) => note.dataset.fret ?? note.dataset.nextFret)
+          .join("+") || "-";
+      const ahead = [1, 2, 3, 4, 5].map((step) => frets(`[data-next-step="${step}"]`));
+      return `${frets("[data-playing][data-fret]")} > ${ahead.join(", ")}`;
+    });
+
+  for (const [index, expected] of [
+    "0 > 3, 0, 3, 2, -",
+    "3 > 0, 3, 2, -, -",
+    "0 > 3, 2, -, 3, 5",
+    "3 > 2, -, 3, 5, 5",
+    "2 > 3, 3, 5, 5, 4",
+    "3 > 3, 5, 5, 4, 7",
+    "3 > 5, 5, 4, 7, -",
+    "5 > 5, 4, 7, -, -",
+    "5 > 4, 7, 5, 3, -",
+    "4 > 7, 5+5, 3, -, -",
+    "7 > 5+5, 3, -, 5, -",
+    "5+5 > 3, -, 5, 4, -",
+  ].entries()) {
+    if (index > 0) {
+      await page.keyboard.press("Shift+ArrowRight");
+    }
+    await expect.poll(neck, `note ${index + 1}`).toBe(expected);
+  }
+});
+
+test("the notes ahead fit their row, the nearer the clearer", async ({ page }) => {
+  for (const size of [{ width: 1400, height: 900 }, { width: 375, height: 667 }, { width: 844, height: 340 }]) {
+    await page.setViewportSize(size);
+    await page.goto("/");
+    const lead = page.getByRole("button", { name: /^Lead Guitar, guitar/ });
+    if (!(await lead.isVisible())) {
+      await page.getByRole("button", { name: "Tracks", exact: false }).last().click();
+    }
+    await lead.click();
+    const notes = await page.locator("[data-next-step]").evaluateAll((all) =>
+      all
+        .map((note) => ({
+          step: Number((note as HTMLElement).dataset.nextStep),
+          height: note.getBoundingClientRect().height,
+          row: note.parentElement!.getBoundingClientRect().height,
+        }))
+        .sort((left, right) => left.step - right.step),
+    );
+    expect(notes.map((note) => note.step), `${size.width}`).toEqual([1, 2, 3, 4]);
+    for (const { height, row } of notes) {
+      expect(height).toBeLessThan(row);
+    }
+    expect(notes[0].height).toBeGreaterThan(notes[3].height);
+  }
 });
 
 /** Whether the system with a measure is wholly between the fretboard and the footer. */

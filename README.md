@@ -49,15 +49,16 @@ Steps 1–4 need no guitar.
 |---|---|
 | <kbd>Space</kbd> | Play or pause |
 | <kbd>←</kbd> <kbd>→</kbd> | Previous or next measure |
+| <kbd>Shift</kbd> + <kbd>←</kbd> <kbd>→</kbd> | Previous or next note of the track you see |
 | <kbd>L</kbd> | Loop the current section |
 
 ## Good to know
 
-- **Note check covers single notes that you pick.** It skips chords, tied notes, and legato such as hammer-ons, and it does not appear for a track that has only those.
+- **Note check covers single notes that you pick.** It skips chords, tied notes, and legato such as hammer-ons. On a track that has only those, it offers the tracks it can check.
 - **Wear headphones** and turn off Direct Monitor on your interface, or you will hear the guitar twice.
 - **For the most exact timing**, connect the interface's output to its input with a cable once and press **Measure with a cable**.
 - **Old `.gtp` files** have to be converted to a newer Guitar Pro format first.
-- **On a phone**, the mixer and the guitar input open with the **Tracks** button at the bottom.
+- **On a phone**, the mixer and the guitar input open with the **Tracks** button at the bottom. Turned on its side, it shows the tab; the neck is above it, at the top of the page.
 
 ## Run locally
 

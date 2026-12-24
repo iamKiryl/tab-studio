@@ -147,6 +147,31 @@ test("the count-in clicks one measure in time with the music while the cursor wa
   expect(await oscillatorStarts(page)).toBe(0);
 });
 
+test("played from just before its end, the song sounds and stops by itself", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator('html[data-audio-backend="soundfont"]')).toHaveCount(1, { timeout: 20_000 });
+  const timeline = page.getByRole("slider", { name: "Timeline" });
+  // The demo's last eighth note, 0.26 s: less than the output's buffer holds.
+  await timeline.fill(String(Number(await timeline.getAttribute("max")) - 0.5));
+  await pressPlayShortcut(page);
+  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Play", exact: true })).toBeVisible({ timeout: 4_000 });
+  const heard = await page.evaluate(() =>
+    Math.max(...(window as unknown as { __envelope: Array<{ peak: number }> }).__envelope.map(({ peak }) => peak)),
+  );
+  expect(heard).toBeGreaterThan(0.01);
+});
+
+test("a count-in shorter than the output's buffer is played, and the song after it", async ({ page }) => {
+  // One quarter note to a measure, at 260 BPM: one click, 0.23 s.
+  await openScore(page, "short-count-in.musicxml", "Short Count-in Check");
+  await pressButton(page.getByRole("button", { name: "Count-in" }));
+  await pressPlayShortcut(page);
+  await expect.poll(async () => (await soundOnsets(page)).length, { timeout: 4_000 }).toBeGreaterThanOrEqual(2);
+  const [gap] = intervals(await soundOnsets(page));
+  expect(Math.abs(gap - 60 / 260)).toBeLessThan(0.015);
+});
+
 test("cancelling the count-in stops it and leaves the cursor at the start", async ({ page }) => {
   await openScore(page, "tempo-change.musicxml", "Tempo Change Check");
   await pressButton(page.getByRole("button", { name: "Count-in" }));

@@ -233,6 +233,24 @@ describe("the synced-output node", () => {
     expect(node.heard.slice(256).every((level) => level === 0)).toBe(true);
   });
 
+  it("is ready with less than a full buffer once there is no more to come", () => {
+    const node = makeNode();
+    node.send({ cmd: "clear", epoch: 1 });
+    node.add(100, 0.25);
+    expect(node.messages.some(({ cmd }) => cmd === "ready")).toBe(false);
+    node.add(0, 0);
+    expect(node.messages.at(-1)).toMatchObject({ cmd: "ready", ready: true });
+  });
+
+  it("is not ready with nothing at all, nor because the sound before a jump had ended", () => {
+    const node = makeNode();
+    node.send({ cmd: "clear", epoch: 1 });
+    node.add(0, 0);
+    node.send({ cmd: "reset", epoch: 2 });
+    node.add(100, 0.25);
+    expect(node.messages.some(({ cmd }) => cmd === "ready")).toBe(false);
+  });
+
   it("falls silent at once when paused at the end of the count-in", () => {
     const node = makeNode();
     node.send({ cmd: "clear", epoch: 1, countIn: true });

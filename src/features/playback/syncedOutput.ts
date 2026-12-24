@@ -52,6 +52,7 @@ export function syncedOutputProcessor() {
       this.tail = null;
       this.tailAt = 0;
       this.nextFrame = 0;
+      this.ended = false;
       // @ts-ignore
       this.port.onmessage = (event: MessageEvent) => this.message(event.data);
     }
@@ -62,6 +63,8 @@ export function syncedOutputProcessor() {
     declare countIn: boolean; declare lead: number; declare ahead: number;
     /** The end of a count-in, still playing while the music after it is being made. */
     declare tail: Float32Array | null; declare tailAt: number; declare nextFrame: number;
+    /** alphaSynth has no more samples: what is held is all that is left to play. */
+    declare ended: boolean;
     message(data: any) {
       if (data.cmd === "add") {
         this.requested = Math.max(0, this.requested - 1);
@@ -73,11 +76,13 @@ export function syncedOutputProcessor() {
           this.ring[at + 1] = samples[2 * i + 1];
         }
         this.count += frames;
+        this.ended = samples.length === 0;
         this.report();
       } else if (data.cmd === "clear") {
         this.epoch = data.epoch;
         this.wasReady = false;
         this.count = 0;
+        this.ended = false;
         this.requested = 0;
         this.running = false;
         this.startFrame = Infinity;
@@ -98,6 +103,7 @@ export function syncedOutputProcessor() {
         this.countIn = false;
         this.ahead = 0;
         this.count = 0;
+        this.ended = false;
         if (this.running) {
           // alphaSynth dropped its buffer: wait for the group to start again.
           this.running = false;
@@ -120,7 +126,7 @@ export function syncedOutputProcessor() {
       }
     }
     report() {
-      const ready = this.count >= this.needed;
+      const ready = this.count >= this.needed || (this.ended && this.count > 0);
       if (ready !== this.wasReady) {
         this.wasReady = ready;
         // @ts-ignore

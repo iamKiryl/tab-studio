@@ -8,6 +8,7 @@ Scores you do not own (downloaded tabs and the like) go into `test-fixtures/loca
 | `basic.musicxml` | Two measures for one electric guitar (from the first version of the app) | Opens and plays: the quickest import check |
 | `tempo-change.musicxml` | 8 measures of A on the open 5th string; 120 BPM, 60 BPM from measure 5 | Cursor speed 2 beats/s, then 1 beat/s; BPM in the header changes |
 | `repeats.musicxml` | Repeat with first and second endings, measure 4 played three times; each measure is one fret on string 5 (0 2 3 5 7) | Order 1 2 1 3 4 4 4 5; the playing fret matches the measure; loops and seeks on the second pass |
+| `short-count-in.musicxml` | One quarter note to a measure (1/4), 260 BPM | The count-in is one click, shorter than what the output holds before it starts |
 | `dense.musicxml` | A whole note, a measure of 32 thirty-second notes, a whole note; open 6th string, 90 BPM | A measure wider than a phone has a system of its own, which scrolls along with the cursor |
 | `gp/jumps.gp` | Segno, To Coda, D.S. al Coda; frets 0 2 3 5 7 8 | Order 1 2 3 4 2 3 5 6 |
 | `gp/meter.gp` | Pickup (one quarter), eighth triplets, 3/4, 7/8, 6/8, 5/4 with quintuplets, 2/2, dotted notes | The cursor does not jump after the pickup; tuplets sit evenly in the tab |

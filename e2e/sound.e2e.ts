@@ -136,12 +136,13 @@ test("the count-in clicks one measure in time with the music while the cursor wa
   expect(counting.every((sample) => sample.beat === 0)).toBe(true);
   expect(samples.at(-1)!.beat).toBeGreaterThan(0.5);
 
-  // Four clicks, then the first note, all one beat (0.5 s) apart. (The notes after it ring
-  // into each other, so they do not show as separate onsets.)
+  // Four clicks, then the first note, all one beat (0.5 s) apart: the note not late either,
+  // as it was while the synthesizer made the music only after the count-in. (The notes after
+  // it ring into each other, so they do not show as separate onsets.)
   const gaps = intervals(await soundOnsets(page)).slice(0, 4);
   expect(gaps.length, `gaps ${gaps.join(" ")}`).toBe(4);
   for (const gap of gaps) {
-    expect(Math.abs(gap - 0.5), `gaps ${gaps.join(" ")}`).toBeLessThan(0.03);
+    expect(Math.abs(gap - 0.5), `gaps ${gaps.join(" ")}`).toBeLessThan(0.015);
   }
   expect(await oscillatorStarts(page)).toBe(0);
 });

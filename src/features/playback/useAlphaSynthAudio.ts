@@ -41,6 +41,8 @@ interface AudioLoopRange {
 
 interface AlphaSynthOutput extends synth.ISynthOutput {
   readonly context: AudioContext | null;
+  /** SyncedOutput only: the next play starts with a count-in. */
+  countIn?: boolean;
 }
 
 interface InternalSynthRuntime {
@@ -288,19 +290,19 @@ function destroySession(session: AlphaSynthSession) {
   void session.context?.close();
 }
 
-/** Every synthesizer that takes part in playback: the shared one first. */
-function playersOf(session: AlphaSynthSession) {
-  const players = [session.player];
-  session.trackSynths.forEach((trackSynth) => {
-    if (trackSynth.ready) {
-      players.push(trackSynth.player);
-    }
-  });
-  return players;
+/** The clicks before the music, at the next play; 0 for none. Its output joins the two. */
+function setCountIn(unit: SynthUnit, volume: number) {
+  unit.player.countInVolume = volume;
+  unit.output.countIn = volume > 0;
 }
 
-function trackSynthPlayers(session: AlphaSynthSession) {
-  return playersOf(session).slice(1);
+function readyTrackSynths(session: AlphaSynthSession) {
+  return [...session.trackSynths.values()].filter((trackSynth) => trackSynth.ready);
+}
+
+/** Every synthesizer that takes part in playback: the shared one first. */
+function playersOf(session: AlphaSynthSession) {
+  return [session.player, ...readyTrackSynths(session).map((trackSynth) => trackSynth.player)];
 }
 
 // The synth plays the performance timeline (repeats unrolled); the app shows score beats.
@@ -701,7 +703,7 @@ export function useAlphaSynthAudio(
           applyTrackMix(session, now.song, now.trackMix);
           if (now.isPlaying) {
             restartTogether(session, performanceBeatRef.current, resumeTickRef);
-            player.countInVolume = 0;
+            setCountIn(placeholder, 0);
             player.play();
           }
         });
@@ -743,8 +745,8 @@ export function useAlphaSynthAudio(
     if (latest.isPlaying && !countInRef.current) {
       const tick = performanceBeatToMidiTick(session, performanceBeatRef.current);
       resumeTickRef.current = tick;
+      [session, ...readyTrackSynths(session)].forEach((unit) => setCountIn(unit, 0));
       players.forEach((player) => {
-        player.countInVolume = 0;
         player.tickPosition = tick;
         player.play();
       });
@@ -875,10 +877,10 @@ export function useAlphaSynthAudio(
           performanceBeat: startBeat,
         }
       : null;
-    session.player.countInVolume = countInRef.current ? CLICK_VOLUME : 0;
+    setCountIn(session, countInRef.current ? CLICK_VOLUME : 0);
     countInRunRef.current = countInRef.current !== null;
-    trackSynthPlayers(session).forEach((player) => {
-      player.countInVolume = countInRef.current ? SILENT_CLICK_VOLUME : 0;
+    readyTrackSynths(session).forEach((trackSynth) => {
+      setCountIn(trackSynth, countInRef.current ? SILENT_CLICK_VOLUME : 0);
     });
     playersOf(session).forEach((player) => player.play());
   }, [isPlaying, readCurrentBeat, ready, song]);

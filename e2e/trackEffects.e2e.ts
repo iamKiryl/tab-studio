@@ -132,6 +132,29 @@ test("a loop with a track with effects stays in step on every pass", async ({ pa
   expect(beat).toBeLessThan(4);
 });
 
+test("after a count-in, a track with effects starts its music on the beat with the rest", async ({ page }) => {
+  await turnEffectsOn(page, "Drums");
+  const runs = () => page.evaluate(async (path) => {
+    const module = await import(/* @vite-ignore */ path);
+    const { context } = module.liveSyncedOutputs()[0] as { context: AudioContext };
+    const { starts } = module.outputGroupFor(context) as { starts: Array<{ frame: number; members: number }> };
+    return starts.map(({ frame, members }) => ({ seconds: frame / context.sampleRate, members }));
+  }, SYNCED_OUTPUT);
+  // Played once without the count-in: then the track's synthesizer has loaded its bank.
+  await levelFromStart(page);
+  await press(page.getByRole("button", { name: "Stop", exact: true }));
+  const before = (await runs()).length;
+  expect(before).toBeGreaterThan(0);
+  await press(page.getByRole("button", { name: "Count-in" }));
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.locator("body").press("Space");
+  await expect.poll(async () => (await runs()).length, { timeout: 8_000 }).toBe(before + 2);
+  const [countIn, music] = (await runs()).slice(before);
+  expect([countIn.members, music.members]).toEqual([2, 2]);
+  // Four beats at the demo's 116 BPM.
+  expect(Math.abs(music.seconds - countIn.seconds - (4 * 60) / 116)).toBeLessThan(0.005);
+});
+
 test("track effects are kept after a reload", async ({ page }) => {
   await turnEffectsOn(page, "Bass");
   await page.getByRole("group", { name: "Bass effects" }).getByRole("combobox", { name: "Bass effects preset" }).selectOption({

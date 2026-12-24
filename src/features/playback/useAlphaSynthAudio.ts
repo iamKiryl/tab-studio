@@ -6,6 +6,7 @@ import {
   countInClicksLeft,
   countInPlan,
   interpolateReportedBeat,
+  settleLatency,
   type CountInPlan,
   type ExternalPlaybackClock,
 } from "./playbackClock";
@@ -906,6 +907,16 @@ export function useAlphaSynthAudio(
     let seekRequestedAt: number | null = null;
     // After the last note the synth rewinds itself to the start; that is not a position to show.
     let ended = false;
+    let shownLatency: { seconds: number; readAt: number } | null = null;
+    const latencySeconds = (now: number) => {
+      const seconds = settleLatency(
+        shownLatency?.seconds ?? null,
+        outputLatencySeconds(session),
+        now - (shownLatency?.readAt ?? now),
+      );
+      shownLatency = { seconds, readAt: now };
+      return seconds;
+    };
 
     const unregisterFinished = session.player.finished.on(() => {
       if (session.player.isLooping) {
@@ -968,12 +979,13 @@ export function useAlphaSynthAudio(
         }
         // Move along the performance timeline, so a repeat jump shows up only when it is heard.
         const reportedScoreBeat = toScoreBeat(session, song, report.performanceBeat);
+        const now = nowSeconds();
         const audibleScoreBeat = interpolateReportedBeat(
           song,
           { beat: reportedScoreBeat, receivedAt: report.receivedAt },
-          nowSeconds(),
+          now,
           speed,
-          outputLatencySeconds(session),
+          latencySeconds(now),
         );
         const performanceBeat = report.performanceBeat + (audibleScoreBeat - reportedScoreBeat);
         return toScoreBeat(session, song, performanceBeat);

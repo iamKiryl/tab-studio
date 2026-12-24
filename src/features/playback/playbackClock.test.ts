@@ -8,6 +8,7 @@ import {
   countInPlan,
   interpolateReportedBeat,
   keepBeatMonotonic,
+  settleLatency,
 } from "./playbackClock";
 
 // 4/4 at 120 BPM, then 60 BPM from beat 4.
@@ -63,6 +64,29 @@ describe("synth position interpolation", () => {
 
   it("ignores a clock that runs behind the report", () => {
     expect(interpolateReportedBeat(song, { beat: 2, receivedAt: 5 }, 4.9, 1)).toBeCloseTo(2);
+  });
+});
+
+describe("output latency", () => {
+  it("takes the first reading and any smaller one at once", () => {
+    expect(settleLatency(null, 0.12, 0)).toBe(0.12);
+    expect(settleLatency(0.12, 0.03, 0.016)).toBe(0.03);
+  });
+
+  it("grows no faster than time passes, so the cursor stands still and never steps back", () => {
+    const report = { beat: 0, receivedAt: 0 };
+    let latency = settleLatency(null, 0, 0);
+    let shown = 0;
+    for (let frame = 1; frame <= 15; frame += 1) {
+      const now = frame / 60;
+      // Known only from the sixth frame on.
+      latency = settleLatency(latency, frame < 6 ? 0 : 0.1, 1 / 60);
+      const beat = interpolateReportedBeat(song, report, now, 1, latency);
+      expect(beat).toBeGreaterThanOrEqual(shown - 1e-9);
+      shown = beat;
+    }
+    expect(latency).toBeCloseTo(0.1);
+    expect(shown).toBeCloseTo(0.3);
   });
 });
 

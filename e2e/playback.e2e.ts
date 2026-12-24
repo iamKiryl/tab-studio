@@ -52,6 +52,43 @@ test("the demo plays through the synthesizer at its tempo, with notes lit", asyn
   expect(samples.filter((sample) => sample.board).length / samples.length).toBeGreaterThan(0.6);
 });
 
+// A Bluetooth speaker wakes up with the first sound, and Chrome learns its latency only then:
+// the cursor waits for the sound to catch up and does not jump back to the start (3.6).
+test("the cursor does not step back when the output latency becomes known late", async ({ page }) => {
+  await page.addInitScript(() => {
+    let playedAt = Infinity;
+    addEventListener("click", () => { playedAt = performance.now(); }, true);
+    Object.defineProperty(AudioContext.prototype, "outputLatency", {
+      get: () => (performance.now() - playedAt > 200 ? 0.25 : 0),
+    });
+  });
+  await page.goto("/");
+  await expect(page.locator('html[data-audio-backend="soundfont"]')).toHaveCount(1, { timeout: 20_000 });
+  const beats = await page.evaluate(
+    () =>
+      new Promise<number[]>((resolve) => {
+        const input = document.querySelector<HTMLInputElement>('input[aria-label="Timeline"]');
+        const shown: number[] = [];
+        const start = performance.now();
+        document.querySelector<HTMLButtonElement>('button[aria-label="Play"]')?.click();
+        const frame = () => {
+          shown.push(Number(input?.value));
+          if (performance.now() - start < 2_000) {
+            requestAnimationFrame(frame);
+          } else {
+            resolve(shown);
+          }
+        };
+        frame();
+      }),
+  );
+
+  expect(beats.at(-1)).toBeGreaterThan(2);
+  for (let index = 1; index < beats.length; index += 1) {
+    expect(beats[index], `frame ${index}`).toBeGreaterThanOrEqual(beats[index - 1]);
+  }
+});
+
 // repeats.musicxml plays measures 1 2 1 3 4 4 4 5; each measure is one fret on string 5.
 const FRET_OF_MEASURE: Record<number, string> = { 1: "0", 2: "2", 3: "3", 4: "5", 5: "7" };
 

@@ -76,6 +76,19 @@ export function interpolateReportedBeat(
 }
 
 /**
+ * The latency to show the cursor with. A browser may learn the output's latency only after the
+ * sound starts (a Bluetooth speaker waking up: 0, then a quarter of a second). Let in at once,
+ * the growth would throw the cursor back, so it grows no faster than time passes: the cursor
+ * stands still until the sound catches up with it.
+ */
+export function settleLatency(shownSeconds: number | null, reportedSeconds: number, elapsedSeconds: number) {
+  if (shownSeconds === null) {
+    return reportedSeconds;
+  }
+  return Math.min(reportedSeconds, shownSeconds + Math.max(0, elapsedSeconds));
+}
+
+/**
  * Keeps the shown position from stepping back by tiny amounts when a fresh report lands
  * slightly behind the extrapolated one, but lets real jumps through.
  */

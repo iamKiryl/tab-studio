@@ -37,6 +37,19 @@ function outputStats(page: Page) {
   }, SYNCED_OUTPUT);
 }
 
+/** Each start of the song's outputs: when, and how many synthesizers started together. */
+function runs(page: Page) {
+  return page.evaluate(async (path) => {
+    const module = await import(/* @vite-ignore */ path);
+    const { context } = module.liveSyncedOutputs()[0] as { context: AudioContext };
+    const { starts } = module.outputGroupFor(context) as { starts: Array<{ frame: number; members: number }> };
+    return starts.map(({ frame, members }) => ({ seconds: frame / context.sampleRate, members }));
+  }, SYNCED_OUTPUT);
+}
+
+/** One measure of count-in at the demo's 116 BPM. */
+const COUNT_IN_SECONDS = (4 * 60) / 116;
+
 /** Plays the first two seconds from the start and returns the mean output level. */
 async function levelFromStart(page: Page) {
   await press(page.getByRole("button", { name: "Stop", exact: true }));
@@ -134,25 +147,34 @@ test("a loop with a track with effects stays in step on every pass", async ({ pa
 
 test("after a count-in, a track with effects starts its music on the beat with the rest", async ({ page }) => {
   await turnEffectsOn(page, "Drums");
-  const runs = () => page.evaluate(async (path) => {
-    const module = await import(/* @vite-ignore */ path);
-    const { context } = module.liveSyncedOutputs()[0] as { context: AudioContext };
-    const { starts } = module.outputGroupFor(context) as { starts: Array<{ frame: number; members: number }> };
-    return starts.map(({ frame, members }) => ({ seconds: frame / context.sampleRate, members }));
-  }, SYNCED_OUTPUT);
   // Played once without the count-in: then the track's synthesizer has loaded its bank.
   await levelFromStart(page);
   await press(page.getByRole("button", { name: "Stop", exact: true }));
-  const before = (await runs()).length;
+  const before = (await runs(page)).length;
   expect(before).toBeGreaterThan(0);
   await press(page.getByRole("button", { name: "Count-in" }));
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.locator("body").press("Space");
-  await expect.poll(async () => (await runs()).length, { timeout: 8_000 }).toBe(before + 2);
-  const [countIn, music] = (await runs()).slice(before);
+  await expect.poll(async () => (await runs(page)).length, { timeout: 8_000 }).toBe(before + 2);
+  const [countIn, music] = (await runs(page)).slice(before);
   expect([countIn.members, music.members]).toEqual([2, 2]);
-  // Four beats at the demo's 116 BPM.
-  expect(Math.abs(music.seconds - countIn.seconds - (4 * 60) / 116)).toBeLessThan(0.005);
+  expect(Math.abs(music.seconds - countIn.seconds - COUNT_IN_SECONDS)).toBeLessThan(0.005);
+});
+
+test("Play with a count-in does not wait for an effect just turned on", async ({ page }) => {
+  await press(page.getByRole("button", { name: "Count-in" }));
+  await turnEffectsOn(page, "Drums");
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.locator("body").press("Space");
+  // The track's synthesizer is still loading: the shared one counts in and starts the music on
+  // the beat, and the track moves to its own once the music plays.
+  await expect.poll(async () => (await runs(page)).slice(1).at(-1)?.members, { timeout: 8_000 }).toBe(2);
+  const [countIn, music] = await runs(page);
+  expect(Math.abs(music.seconds - countIn.seconds - COUNT_IN_SECONDS)).toBeLessThan(0.005);
+  await page.waitForTimeout(500);
+  const stats = await outputStats(page);
+  expect(stats[0].startFrame).toBe(stats[1].startFrame);
+  expect(stats.map((item) => item.underrun)).toEqual([0, 0]);
 });
 
 test("track effects are kept after a reload", async ({ page }) => {

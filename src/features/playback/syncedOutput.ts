@@ -392,7 +392,6 @@ export class SyncedOutput implements GroupMember {
     private readonly destination: AudioNode | null,
   ) {
     node.port.onmessage = (event: MessageEvent) => this.message(event.data);
-    group.add(this);
     liveOutputs.add(this);
   }
 
@@ -450,6 +449,14 @@ export class SyncedOutput implements GroupMember {
   }
 
   // --- the group's side
+
+  /**
+   * From now on the others start with this output and wait for it. Called once its synthesizer
+   * can play: before that, they would wait for it to load.
+   */
+  joinGroup() {
+    this.group.add(this);
+  }
 
   start(frame: number) {
     this.running = true;

@@ -119,7 +119,7 @@ const CLICK_VOLUME = 1;
 const SILENT_CLICK_VOLUME = 1e-4;
 /** Pan changes are applied this long after the pan slider stops, since each loads the MIDI. */
 const PAN_RELOAD_DELAY_MS = 250;
-/** A bank that arrives during a count-in is tried again this often until the music starts. */
+/** What must wait for the end of a count-in (a new bank or synthesizer) is tried again this often. */
 const COUNT_IN_RETRY_MS = 200;
 /** After a seek, reports from before it are ignored until the synth confirms or this passes. */
 const SEEK_SETTLE_SECONDS = 0.5;
@@ -246,6 +246,7 @@ async function createSession(source: ScoreSource) {
   const context = createSynthContext();
   try {
     const output = await SyncedOutput.create(context, SYNTH_BUFFER_TIME_MS);
+    output.joinGroup();
     return createRuntimeSession(output as unknown as AlphaSynthOutput, "audio-worklet", context);
   } catch (error: unknown) {
     console.warn("AudioWorklet is unavailable; using ScriptProcessor output.", error);
@@ -688,10 +689,16 @@ export function useAlphaSynthAudio(
           `Tab Studio track ${trackIndex + 1}`,
         );
         Object.assign(placeholder, unit);
-        placeholder.player.readyForPlayback.on(() => {
+        const join = () => {
           if (sessionRef.current !== session || session.trackSynths.get(trackIndex) !== placeholder || placeholder.ready) {
             return;
           }
+          if (countInRef.current) {
+            // Not under the clicks: until the music starts, the shared synthesizer has the track.
+            window.setTimeout(join, COUNT_IN_RETRY_MS);
+            return;
+          }
+          output.joinGroup();
           const now = latestRef.current;
           const player = placeholder.player;
           player.playbackSpeed = speedRef.current;
@@ -706,7 +713,8 @@ export function useAlphaSynthAudio(
             setCountIn(placeholder, 0);
             player.play();
           }
-        });
+        };
+        placeholder.player.readyForPlayback.on(join);
         loadSong(session, placeholder.player);
         placeholder.player.loadSoundFont(session.soundFontBytes, false);
       });

@@ -27,6 +27,7 @@ import { channelPlan, type ChannelSetting } from "./trackSynths";
 import { chooseDrumKits, DRUM_CHANNEL, playDrums, separateDrumTracks } from "./drumChannels";
 import { followLevels, meteredWorkerUrl, type PlayedLevels } from "./channelLevels";
 import { stereoMeter } from "./stereoMeter";
+import { createSynthContext } from "./synthContext";
 import { EffectRack } from "../effects/rack";
 import type { TrackEffectsMap } from "../effects/trackEffects";
 import type { SongRunListener } from "./songRuns";
@@ -240,7 +241,7 @@ async function createSession(source: ScoreSource) {
   if (typeof AudioWorkletNode === "undefined") {
     return createRuntimeSession(new runtime.AlphaSynthScriptProcessorOutput(), "script-processor", null);
   }
-  const context = new AudioContext();
+  const context = createSynthContext();
   try {
     const output = await SyncedOutput.create(context, SYNTH_BUFFER_TIME_MS);
     return createRuntimeSession(output as unknown as AlphaSynthOutput, "audio-worklet", context);

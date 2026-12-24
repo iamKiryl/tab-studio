@@ -119,7 +119,9 @@ const DYNAMICS = ["ppp", "pp", "p", "mp", "mf", "f", "ff", "fff"];
 function trackHeader(track: Track) {
   const name = `\\track ${quote(track.name)}`;
   if (track.instrument === "drums") {
-    return `${name} \\instrument percussion`;
+    // The standard kit first: alphaTab starts a track with instrument 25, which is an electronic
+    // kit (TR-808) in a bank that has one.
+    return `${name} \\instrument 0 \\instrument percussion`;
   }
 
   const program = GM_PROGRAM[track.instrument];

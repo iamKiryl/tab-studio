@@ -11,6 +11,8 @@ import * as alphaTab from "@coderline/alphatab";
 const OUT_DIR = "test-fixtures/gp";
 
 const GUITAR = String.raw`\staff {tabs} \tuning (E4 B3 G3 D3 A2 E2)`;
+/** The standard kit: without the 0, alphaTab writes kit 25, an electronic one. */
+const DRUMS = String.raw`\instrument 0 \instrument percussion`;
 const bar = (fret: number, string = 5) => `:4 ${fret}.${string}*4`;
 
 /** Segno, To Coda, D.S. al Coda. Each measure is one fret on string 5: 0 2 3 5 7 8. */
@@ -61,7 +63,7 @@ const band = String.raw`\title "Band Check" \tempo 100
 \track "Bass" \staff {tabs} \tuning (G2 D2 A1 E1) \instrument 33
 :4 0.4 0.4 0.4 0.4 | :4 3.4 3.4 3.4 3.4 | :4 5.4 5.4 5.4 5.4 | :4 3.4 3.4 3.4 3.4 |
 :8 0.4 * 8 | :8 3.4 * 8 | :4 5.4 5.4 3.4 3.4 | :1 0.4
-\track "Drums" \instrument percussion
+\track "Drums" ${DRUMS}
 :8 36 42 38 42 36 42 38 42 | :8 36 42 38 42 36 42 38 42 | :8 36 42 38 42 36 42 38 42 | :8 36 42 38 42 36 36 38 38 |
 :8 (36 49) 42 38 42 36 42 38 42 | :8 36 42 38 42 36 42 38 42 | :8 36 42 38 42 36 42 38 42 | :1 (36 49)`;
 
@@ -69,9 +71,9 @@ const band = String.raw`\title "Band Check" \tempo 100
 const drums = String.raw`\title "Drum Check" \tempo 120
 \track "Guitar" ${GUITAR}
 :4 0.6 0.6 0.6 0.6 | :4 3.6 3.6 3.6 3.6 | :4 0.6 0.6 0.6 0.6 | :4 3.6 3.6 3.6 3.6 | :4 0.6 0.6 0.6 0.6 | :4 3.6 3.6 3.6 3.6 | :4 0.6 0.6 0.6 0.6 | :1 0.6
-\track "Kit" \instrument percussion
+\track "Kit" ${DRUMS}
 :4 36 38 36 38 | :4 36 38 36 38 | :4 36 38 36 38 | :4 36 38 36 38 | :4 36 38 36 38 | :4 36 38 36 38 | :4 36 38 36 38 | :1 36
-\track "Cymbals" \instrument percussion
+\track "Cymbals" ${DRUMS}
 :8 51 51 51 51 51 51 51 51 | :8 49 51 51 51 51 51 51 51 | :8 51 51 51 51 51 51 51 51 | :8 49 51 51 51 51 51 51 51 | :8 51 51 51 51 51 51 51 51 | :8 49 51 51 51 51 51 51 51 | :8 51 51 51 51 51 51 51 51 | :1 49`;
 
 /** A large score for performance checks: 10 tracks, 320 measures of eighth notes. */

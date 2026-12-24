@@ -96,17 +96,36 @@ describe("playback order", () => {
     });
   });
 
-  it("ends a section loop where the pass first reaches the section end", () => {
+  it("loops in a pass that goes straight on from the start to the end", () => {
     const { song, order } = load(REPEAT);
     // Measures 2-3 from the first pass end after measure 3 of the first pass.
     expect(scoreRangeToPerformance(song, order, { startBeat: 4, endBeat: 12 }, 0)).toEqual({
       startBeat: 4,
       endBeat: 12,
     });
-    // Measures 3-4 from the first pass run through the repeat to measure 4.
+    // Only the second pass goes from measure 3 on to 4: the first goes back to 2.
     expect(scoreRangeToPerformance(song, order, { startBeat: 8, endBeat: 16 }, 0)).toEqual({
-      startBeat: 8,
+      startBeat: 16,
       endBeat: 24,
+    });
+    // The same inside measures: from beat 2 of measure 3 to beat 3 of measure 4.
+    expect(scoreRangeToPerformance(song, order, { startBeat: 9, endBeat: 15 }, 0)).toEqual({
+      startBeat: 17,
+      endBeat: 23,
+    });
+  });
+
+  it("skips the first ending, and goes round with the repeat only when there is no other way", () => {
+    const { song, order } = load(VOLTAS);
+    // Played as 1 2 1 3 4: from 1 to 3 is straight in the second pass.
+    expect(scoreRangeToPerformance(song, order, { startBeat: 0, endBeat: 12 }, 0)).toEqual({
+      startBeat: 8,
+      endBeat: 16,
+    });
+    // From the first ending to the second there is always measure 1 in between.
+    expect(scoreRangeToPerformance(song, order, { startBeat: 4, endBeat: 12 }, 0)).toEqual({
+      startBeat: 4,
+      endBeat: 16,
     });
   });
 

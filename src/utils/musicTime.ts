@@ -19,6 +19,7 @@ const tempoMapCache = new WeakMap<Song, TempoSegment[]>();
 
 /** Closer than this, the cursor is on the note: half of a 128th. */
 const SAME_NOTE_BEATS = 1 / 64;
+const BEAT_EPSILON = 1e-6;
 
 export function beatsPerMeasure(song: Song) {
   return song.timeSignature.beatsPerMeasure;
@@ -97,6 +98,20 @@ export function formatBeatTime(song: Song, beat: number) {
 /** A beat of a measure as people count it, from 1: "3", "2.5", "1.33". */
 export function formatBeatInMeasure(localBeat: number) {
   return String(Number((localBeat + 1).toFixed(2)));
+}
+
+/** The beat of a measure (a quarter, or an eighth in 6/8) that holds a position. */
+export function beatSpanAt(song: Song, beat: number) {
+  const measureNumber = beatToMeasureNumber(song, beat);
+  const measureStart = measureStartBeat(song, measureNumber);
+  const duration = measureDurationBeats(song, measureNumber);
+  const unit = 4 / getMeasureTimeSignature(song, measureNumber).beatUnit;
+  const last = Math.max(0, Math.ceil(duration / unit - BEAT_EPSILON) - 1);
+  const index = Math.max(0, Math.min(last, Math.floor((beat - measureStart) / unit + BEAT_EPSILON)));
+  return {
+    startBeat: measureStart + index * unit,
+    endBeat: measureStart + Math.min(duration, (index + 1) * unit),
+  };
 }
 
 /** Where the track's next (1) or previous (-1) note is struck, or null at the end of its notes. */

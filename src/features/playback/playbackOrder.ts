@@ -113,8 +113,10 @@ export function measuresPlayedAfter(
 }
 
 /**
- * A score range (a measure or section loop) as a performance range. It starts at the pass closest
- * to `nearPerformanceBeat` and ends where that pass first reaches the range end.
+ * A score range (a loop) as a performance range. It starts at a pass of its first measure that
+ * goes straight on to its end, with no repeat in between; of several, at the one closest to
+ * `nearPerformanceBeat`. With no such pass (a loop out of a first ending) it goes the way the
+ * score is played: from the closest pass to where that first reaches the range end.
  */
 export function scoreRangeToPerformance(
   song: Song,
@@ -122,9 +124,33 @@ export function scoreRangeToPerformance(
   range: { startBeat: number; endBeat: number },
   nearPerformanceBeat = 0,
 ) {
-  const startBeat = scoreToPerformanceBeat(song, order, range.startBeat, nearPerformanceBeat);
+  const firstMeasure = beatToMeasureNumber(song, range.startBeat);
   const lastMeasure = beatToMeasureNumber(song, Math.max(range.startBeat, range.endBeat - BEAT_EPSILON));
+  const startOffset = range.startBeat - measureStartBeat(song, firstMeasure);
   const endOffset = range.endBeat - measureStartBeat(song, lastMeasure);
+
+  let straight: { startBeat: number; endBeat: number } | null = null;
+  order.measures.forEach((played, index) => {
+    if (played.measureNumber !== firstMeasure) {
+      return;
+    }
+    const startBeat = played.startBeat + startOffset;
+    if (straight && Math.abs(startBeat - nearPerformanceBeat) >= Math.abs(straight.startBeat - nearPerformanceBeat)) {
+      return;
+    }
+    let end = index;
+    while (order.measures[end].measureNumber < lastMeasure && order.measures[end + 1]?.measureNumber > order.measures[end].measureNumber) {
+      end += 1;
+    }
+    if (order.measures[end].measureNumber === lastMeasure) {
+      straight = { startBeat, endBeat: order.measures[end].startBeat + endOffset };
+    }
+  });
+  if (straight) {
+    return straight;
+  }
+
+  const startBeat = scoreToPerformanceBeat(song, order, range.startBeat, nearPerformanceBeat);
   const startIndex = findPlayedIndex(order, startBeat);
   for (let index = startIndex; index < order.measures.length; index += 1) {
     const played = order.measures[index];

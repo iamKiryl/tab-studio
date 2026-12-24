@@ -16,6 +16,7 @@ import { MASTER_DB, MASTER_ROOM } from "../features/playback/mixLevels";
 import { importSongFile } from "../features/song-import/importSongFile";
 import { forgetLastSong, loadLastSong, saveLastSong } from "../features/settings/lastSong";
 import {
+  isBoolean,
   isNumberIn,
   isOneOf,
   isSongMixes,
@@ -29,6 +30,7 @@ import {
 } from "../features/settings/settings";
 import { AppLayout } from "../components/layout/AppLayout";
 import { PlayerControls } from "../components/player/PlayerControls";
+import { PracticePanel } from "../components/player/PracticePanel";
 import { SectionNavigator } from "../components/song/SectionNavigator";
 import { SongImportButton } from "../components/song/SongImportButton";
 import { FretboardViewer } from "../components/fretboard/FretboardViewer";
@@ -36,14 +38,15 @@ import { TabViewer } from "../components/tab/TabViewer";
 import { TrackList } from "../components/tracks/TrackList";
 import { demoSong } from "../data/demoSong";
 import { usePlaybackEngine } from "../features/playback/usePlaybackEngine";
+import { SPEEDS } from "../features/practice/tempoTrainer";
+import { useTempoTrainer } from "../features/practice/useTempoTrainer";
 import { useReaderShortcuts } from "../features/playback/useReaderShortcuts";
 import { useSongAudio } from "../features/playback/useSongAudio";
 import { createInitialTrackMix, getTrackById, withPlayAlong } from "../features/song-reader/songSelectors";
 import type { FretboardNoteDisplay, FretboardOrientation, FretboardSize, PaperTheme, Song, Track, TrackMix } from "../types/song";
 import { isFrettedTrack } from "../utils/guitar";
-import { getSectionAtBeat, measureBeatRange, sectionEndBeat, sectionStartBeat } from "../utils/musicTime";
+import { getSectionAtBeat } from "../utils/musicTime";
 
-const SPEEDS = [0.5, 0.75, 1, 1.25];
 const isSpeed: Validator<number> = (value) => (SPEEDS.includes(value as number) ? (value as number) : undefined);
 const isTunerPreset = isOneOf(TRACK_TUNING, ...TUNING_PRESETS.map((preset) => preset.id));
 const isChannel = isNumberIn(0, 63);
@@ -99,29 +102,12 @@ export function App() {
     isNumberIn(MASTER_ROOM.min, MASTER_ROOM.max),
     MASTER_ROOM.default,
   );
+  const [practiceOpen, setPracticeOpen] = usePersistentState("practice-open", isBoolean, false);
   const [tunerPresetId, setTunerPresetId] = usePersistentState("tuner-tuning", isTunerPreset, TRACK_TUNING);
   const [initialSpeed] = useState(() => readSetting("speed", isSpeed, 1));
   const playback = usePlaybackEngine(song, initialSpeed);
   const selectedTrack = useMemo(() => getTrackById(song, selectedTrackId), [selectedTrackId, song]);
   const currentSectionId = getSectionAtBeat(song, playback.currentBeat)?.id ?? null;
-  const activeLoopRange = useMemo(() => {
-    if (playback.loopMeasureNumber !== null) {
-      return measureBeatRange(song, playback.loopMeasureNumber);
-    }
-
-    if (playback.loopSectionId) {
-      const section = song.sections.find((candidate) => candidate.id === playback.loopSectionId);
-      if (section) {
-        return {
-          startBeat: sectionStartBeat(song, section),
-          endBeat: sectionEndBeat(song, section),
-        };
-      }
-    }
-
-    return undefined;
-  }, [playback.loopMeasureNumber, playback.loopSectionId, song]);
-
   const playAlongTrack = playAlongTrackId ? song.tracks.find((track) => track.id === playAlongTrackId) : undefined;
   // What is heard: the mix with the track the player plays themself silenced.
   const heardMix = useMemo(() => withPlayAlong(trackMix, playAlongTrack?.id ?? null), [playAlongTrack, trackMix]);
@@ -134,7 +120,7 @@ export function App() {
     playback,
     playback.isPlaying,
     playback.speed,
-    activeLoopRange,
+    playback.loopRange,
     trackEffects.effects,
     soundBank.bank,
   );
@@ -190,6 +176,12 @@ export function App() {
     subscribeRuns: songAudio.subscribeRuns,
     shift: guitarDrop.shift,
   });
+  const trainer = useTempoTrainer({
+    loopRange: playback.loopRange,
+    setSpeed: playback.setSpeed,
+    setRoundEndListener: playback.setRoundEndListener,
+    noteCheck,
+  });
 
   // The song is turned down against the guitar only while the guitar is connected.
   useEffect(() => {
@@ -217,6 +209,8 @@ export function App() {
     onPrepareAudio: songAudio.prepareAudio,
     onSeek: playback.seek,
     onLoopSectionChange: playback.setLoopSectionId,
+    onMarkLoopStart: playback.setLoopStart,
+    onMarkLoopEnd: playback.setLoopEnd,
   });
 
   const toggleMute = useCallback((trackId: string) => {
@@ -329,6 +323,21 @@ export function App() {
           onMetronomeEnabledChange={playback.setMetronomeEnabled}
           onPrepareAudio={songAudio.prepareAudio}
           songImport={<SongImportButton onSongLoaded={loadSong} />}
+          practiceOpen={practiceOpen}
+          onPracticeOpenChange={setPracticeOpen}
+          practice={
+            <PracticePanel
+              song={song}
+              currentBeat={playback.currentBeat}
+              speed={playback.speed}
+              marks={playback.loopMarks}
+              looping={playback.loopRange !== undefined}
+              trainer={trainer}
+              onMarkStart={playback.setLoopStart}
+              onMarkEnd={playback.setLoopEnd}
+              onClearMarks={playback.clearLoopMarks}
+            />
+          }
         />
       }
       sidebarNote={selectedTrack.name}
@@ -399,7 +408,7 @@ export function App() {
                 song={song}
                 track={selectedTrack}
                 currentBeat={playback.currentBeat}
-                loopRange={activeLoopRange}
+                loopRange={playback.loopRange}
                 readMeasuresAhead={songAudio.readMeasuresAhead}
                 orientation={fretboardOrientation}
                 size={fretboardSize}
@@ -418,6 +427,7 @@ export function App() {
           isPlaying={playback.isPlaying}
           onSeek={playback.seek}
           verdicts={noteCheck.verdicts}
+          loopMarks={playback.loopMarks}
           paper={paper}
           onPaperChange={setPaper}
         />

@@ -80,6 +80,8 @@ export interface SoundReport {
   performanceBeat: number;
   receivedAt: number;
   startedFrom: number;
+  /** The playback speed it was made at: the next round of a loop may be faster. */
+  speed: number;
 }
 
 /**

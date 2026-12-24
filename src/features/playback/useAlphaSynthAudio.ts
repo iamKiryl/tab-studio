@@ -108,6 +108,8 @@ interface AlphaSynthSession extends SynthUnit {
   trackSynths: Map<number, TrackSynth>;
   /** The mixer pans in the MIDI the synth has loaded. */
   loadedPanKey: string;
+  /** The speed the synthesizers were last set to; null until they are. */
+  speed: number | null;
 }
 
 type AlphaTabModule = typeof import("@coderline/alphatab");
@@ -126,6 +128,8 @@ const PAN_RELOAD_DELAY_MS = 250;
 const COUNT_IN_RETRY_MS = 200;
 /** After a seek, reports from before it are ignored until the synth confirms or this passes. */
 const SEEK_SETTLE_SECONDS = 0.5;
+/** Positions this close are the same place: MIDI ticks round. */
+const SAME_PLACE_BEATS = 1 / 16;
 const NO_TRACK_EFFECTS: TrackEffectsMap = {};
 const assetRoot = `${import.meta.env.BASE_URL}alphatab/`;
 const generatedMidiCache = new WeakMap<model.Score, GeneratedMidi>();
@@ -240,6 +244,7 @@ async function createSession(source: ScoreSource) {
       context,
       trackSynths: new Map(),
       loadedPanKey: "",
+      speed: null,
     };
   };
 
@@ -422,10 +427,7 @@ function applyLoopRange(
     return;
   }
 
-  const { order } = session.generatedMidi;
-  const range = order
-    ? scoreRangeToPerformance(song, order, loopRange, nearPerformanceBeat)
-    : loopRange;
+  const range = loopRangeToPerformance(session, song, loopRange, nearPerformanceBeat);
   players.forEach((player) => {
     player.playbackRange = {
       startTick: performanceBeatToMidiTick(session, range.startBeat),
@@ -433,6 +435,11 @@ function applyLoopRange(
     };
     player.isLooping = true;
   });
+}
+
+function loopRangeToPerformance(session: AlphaSynthSession, song: Song, loopRange: AudioLoopRange, nearPerformanceBeat: number) {
+  const { order } = session.generatedMidi;
+  return order ? scoreRangeToPerformance(song, order, loopRange, nearPerformanceBeat) : loopRange;
 }
 
 /** Loads the session's MIDI (and its transpositions) into a synthesizer. */
@@ -458,6 +465,7 @@ export function useAlphaSynthAudio(
   trackMix: TrackMix,
   readCurrentBeat: () => number,
   setExternalClock: (clock: ExternalPlaybackClock | null) => void,
+  endRound: (whole: boolean) => number,
   isPlaying: boolean,
   speed: number,
   loopRange: AudioLoopRange | undefined,
@@ -829,6 +837,11 @@ export function useAlphaSynthAudio(
     if (!ready || !session) {
       return;
     }
+    if (session.speed === speed) {
+      // Raised at the end of a loop's round, together with the jump back to its start.
+      return;
+    }
+    session.speed = speed;
     playersOf(session).forEach((player) => {
       player.playbackSpeed = speed;
     });
@@ -856,6 +869,10 @@ export function useAlphaSynthAudio(
           ? { startBeat: loopStartBeat, endBeat: loopEndBeat }
           : undefined;
       applyLoopRange(session, song, performanceBeatRef.current, range);
+      if (range && !latestRef.current.isPlaying) {
+        // The synth stands at the loop's start now: Play goes on in the same pass of a repeat.
+        performanceBeatRef.current = loopRangeToPerformance(session, song, range, performanceBeatRef.current).startBeat;
+      }
     }
   }, [loopEndBeat, loopStartBeat, ready, song]);
 
@@ -911,6 +928,8 @@ export function useAlphaSynthAudio(
     let seekRequestedAt: number | null = null;
     // After the last note the synth rewinds itself to the start; that is not a position to show.
     let ended = false;
+    // The synth has played a round of the loop to its end; the jump back to the start is next.
+    let roundPlayed = false;
     let shownLatency: { seconds: number; readAt: number } | null = null;
     const latencySeconds = (now: number) => {
       const seconds = settleLatency(
@@ -924,6 +943,7 @@ export function useAlphaSynthAudio(
 
     const unregisterFinished = session.player.finished.on(() => {
       if (session.player.isLooping) {
+        roundPlayed = true;
         return;
       }
       ended = true;
@@ -952,13 +972,30 @@ export function useAlphaSynthAudio(
       }
       const performanceBeat = midiTickToPerformanceBeat(session, args.currentTick);
       performanceBeatRef.current = performanceBeat;
-      if (wrapped && report && performanceBeat < report.performanceBeat) {
+      if (wrapped && report && report.performanceBeat - performanceBeat > SAME_PLACE_BEATS) {
         passEnd = { lastReport: report, wrappedAt: receivedAt };
       }
       // After a resume the sound goes on from where the synth was, ahead of what is heard: the
       // cursor goes on too. After any other move it waits at the new place for the first sound.
       const startedFrom = args.isSeek && !resumed ? performanceBeat : report?.startedFrom ?? 0;
-      report = { performanceBeat, receivedAt, startedFrom };
+      const roundEnded = wrapped && roundPlayed;
+      if (args.isSeek) {
+        roundPlayed = false;
+      }
+      if (roundEnded) {
+        // The synth has just dropped its buffer to start the round. A new speed set now goes
+        // with that same jump: the round starts at it, with no second break in the sound.
+        const nextSpeed = endRound(report !== null && Math.abs(report.startedFrom - performanceBeat) <= SAME_PLACE_BEATS);
+        if (nextSpeed !== speedRef.current) {
+          speedRef.current = nextSpeed;
+          session.speed = nextSpeed;
+          playersOf(session).forEach((player) => {
+            player.playbackSpeed = nextSpeed;
+          });
+          restartTogether(session, performanceBeat, resumeTickRef);
+        }
+      }
+      report = { performanceBeat, receivedAt, startedFrom, speed: speedRef.current };
     });
 
     const clicksLeft = () => {
@@ -971,7 +1008,12 @@ export function useAlphaSynthAudio(
       if (left === 0) {
         // The music starts now: follow the synth from the start beat.
         countInRef.current = null;
-        report = { performanceBeat: countIn.performanceBeat, receivedAt: nowSeconds(), startedFrom: countIn.performanceBeat };
+        report = {
+          performanceBeat: countIn.performanceBeat,
+          receivedAt: nowSeconds(),
+          startedFrom: countIn.performanceBeat,
+          speed: speedRef.current,
+        };
       }
       return left;
     };
@@ -1001,7 +1043,7 @@ export function useAlphaSynthAudio(
           song,
           { beat: reportedScoreBeat, receivedAt: heard.receivedAt },
           now,
-          speed,
+          heard.speed,
           latency,
         );
         const performanceBeat = heard.performanceBeat + (audibleScoreBeat - reportedScoreBeat);
@@ -1020,8 +1062,9 @@ export function useAlphaSynthAudio(
         });
         seekRequestedAt = nowSeconds();
         ended = false;
-        report = { performanceBeat, receivedAt: seekRequestedAt, startedFrom: performanceBeat };
+        report = { performanceBeat, receivedAt: seekRequestedAt, startedFrom: performanceBeat, speed: speedRef.current };
         passEnd = null;
+        roundPlayed = false;
       },
     };
 
@@ -1031,7 +1074,7 @@ export function useAlphaSynthAudio(
       unregisterPosition();
       setExternalClock(null);
     };
-  }, [isPlaying, ready, setExternalClock, song, speed]);
+  }, [endRound, isPlaying, ready, setExternalClock, song]);
 
   const subscribeRuns = useCallback((listener: SongRunListener) => {
     runListenersRef.current.add(listener);

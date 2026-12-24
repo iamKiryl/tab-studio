@@ -22,6 +22,7 @@ import { cn } from "../../utils/classNames";
 import { measureScrollTarget, readVisibleBand } from "./autoScroll";
 import { laneHitClassName, tabNoteClassName, verdictLabel } from "./tabNoteStyles";
 import type { NoteVerdict } from "../../features/note-check/noteCheck";
+import { marksInMeasure, NO_MARKS, type LoopMarks } from "../../features/practice/loopMarks";
 import {
   DRUM_LANES,
   drumNotationMark,
@@ -40,6 +41,7 @@ import {
   tempoAtBeat,
 } from "../../utils/musicTime";
 import { EmptyState } from "../song/EmptyState";
+import { LoopShade, LoopTags } from "./LoopMarksView";
 import { RHYTHM_LANE_HEIGHT, RhythmLane, TECHNIQUE_LANE_HEIGHT, TechniqueLane } from "./RhythmLane";
 import { VirtualScoreList } from "./VirtualScoreList";
 
@@ -51,6 +53,8 @@ interface TabViewerProps {
   onSeek: (beat: number) => void;
   /** What the note check says of each note played, by event id. */
   verdicts?: ReadonlyMap<string, NoteVerdict>;
+  /** The loop from A to B, or its start alone. */
+  loopMarks?: LoopMarks;
   paper: PaperTheme;
   onPaperChange: (paper: PaperTheme) => void;
 }
@@ -83,7 +87,7 @@ export function TabViewer(props: TabViewerProps) {
   return <KeyboardRollView {...props} />;
 }
 
-function FrettedTabView({ song, track, currentBeat, isPlaying, onSeek, verdicts = NO_VERDICTS, paper, onPaperChange }: TabViewerProps) {
+function FrettedTabView({ song, track, currentBeat, isPlaying, onSeek, verdicts = NO_VERDICTS, loopMarks = NO_MARKS, paper, onPaperChange }: TabViewerProps) {
   const currentMeasure = beatToMeasureNumber(song, currentBeat);
   const { systems, currentSystemIndex, setList, systemWidth } = useScoreSystems(track.measures, currentMeasure, TAB_LABEL_WIDTH);
   const viewerRef = useMeasureAutoScroll(currentMeasure, currentSystemIndex, isPlaying);
@@ -146,6 +150,7 @@ function FrettedTabView({ song, track, currentBeat, isPlaying, onSeek, verdicts 
                     currentMeasure={currentMeasure}
                     activeEventIds={activeEventIds}
                     verdicts={verdicts}
+                    loopMarks={loopMarks}
                     hasTechniques={hasTechniques}
                     onSeek={onSeek}
                   />
@@ -182,6 +187,7 @@ interface FrettedSystemProps {
   currentMeasure: number;
   activeEventIds: Set<string>;
   verdicts: ReadonlyMap<string, NoteVerdict>;
+  loopMarks: LoopMarks;
   hasTechniques: boolean;
   onSeek: (beat: number) => void;
 }
@@ -194,6 +200,7 @@ function FrettedSystem({
   currentMeasure,
   activeEventIds,
   verdicts,
+  loopMarks,
   hasTechniques,
   onSeek,
 }: FrettedSystemProps) {
@@ -208,6 +215,7 @@ function FrettedSystem({
       </div>
       {measures.map((measure) => {
         const section = song.sections.find((candidate) => candidate.startMeasure === measure.number);
+        const marks = marksInMeasure(loopMarks, measureStartBeat(song, measure.number), measureDurationBeats(song, measure.number));
         return (
           <button
             key={`header-${measure.number}`}
@@ -216,8 +224,11 @@ function FrettedSystem({
             className={cn(
               "relative h-7 min-w-0 border-b-2 border-r border-paper-line px-1.5 text-left first:border-l-2",
               measure.number === currentMeasure ? "bg-paper-current-head" : "bg-paper-sheet hover:bg-paper-hover",
+              // The letter A stands where the number was.
+              marks?.a === 0 && "pl-5",
             )}
           >
+            <LoopTags marks={marks} />
             {section && (
               <span
                 className="absolute inset-x-0 top-0 h-0.5"
@@ -253,6 +264,7 @@ function FrettedSystem({
             currentMeasure={currentMeasure}
             activeEventIds={activeEventIds}
             verdicts={verdicts}
+            loopMarks={loopMarks}
             onSeek={onSeek}
           />
         )),
@@ -295,6 +307,7 @@ interface FrettedLaneProps {
   currentMeasure: number;
   activeEventIds: Set<string>;
   verdicts: ReadonlyMap<string, NoteVerdict>;
+  loopMarks: LoopMarks;
   onSeek: (beat: number) => void;
 }
 
@@ -308,6 +321,7 @@ const FrettedLane = memo(function FrettedLane({
   currentMeasure,
   activeEventIds,
   verdicts,
+  loopMarks,
   onSeek,
 }: FrettedLaneProps) {
   const duration = measureDurationBeats(song, measure.number);
@@ -323,6 +337,7 @@ const FrettedLane = memo(function FrettedLane({
         activeMeasure && "bg-paper-current",
       )}
     >
+      <LoopShade marks={marksInMeasure(loopMarks, measureStartBeat(song, measure.number), duration)} />
       <span data-lane-line className="pointer-events-none absolute inset-x-0 top-1/2 h-px bg-paper-line" />
       {activeMeasure && (
         <span
@@ -390,6 +405,7 @@ function areFrettedLanePropsEqual(previous: FrettedLaneProps, next: FrettedLaneP
     previous.stringNumber !== next.stringNumber ||
     previous.stringCount !== next.stringCount ||
     previous.isLastString !== next.isLastString ||
+    previous.loopMarks !== next.loopMarks ||
     previous.onSeek !== next.onSeek
   ) {
     return false;
@@ -405,7 +421,7 @@ function areFrettedLanePropsEqual(previous: FrettedLaneProps, next: FrettedLaneP
   return !wasCurrentMeasure && !isCurrentMeasure && !hadActiveEvent && !hasActiveEvent && !verdictsChanged;
 }
 
-function DrumTabView({ song, track, currentBeat, isPlaying, onSeek, paper, onPaperChange }: TabViewerProps) {
+function DrumTabView({ song, track, currentBeat, isPlaying, onSeek, loopMarks = NO_MARKS, paper, onPaperChange }: TabViewerProps) {
   const currentMeasure = beatToMeasureNumber(song, currentBeat);
   const { systems, currentSystemIndex, setList, systemWidth } = useScoreSystems(track.measures, currentMeasure, LANE_LABEL_WIDTH);
   const viewerRef = useMeasureAutoScroll(currentMeasure, currentSystemIndex, isPlaying);
@@ -445,6 +461,7 @@ function DrumTabView({ song, track, currentBeat, isPlaying, onSeek, paper, onPap
                     currentBeat={currentBeat}
                     currentMeasure={currentMeasure}
                     activeEventIds={activeEventIds}
+                    loopMarks={loopMarks}
                     onSeek={onSeek}
                     hasEvent={(measure, laneId) => {
                       const piece = laneId as DrumPiece;
@@ -472,7 +489,7 @@ function DrumTabView({ song, track, currentBeat, isPlaying, onSeek, paper, onPap
   );
 }
 
-function KeyboardRollView({ song, track, currentBeat, isPlaying, onSeek, paper, onPaperChange }: TabViewerProps) {
+function KeyboardRollView({ song, track, currentBeat, isPlaying, onSeek, loopMarks = NO_MARKS, paper, onPaperChange }: TabViewerProps) {
   const keyboardEvents = useMemo(
     () =>
       track.measures.flatMap((measure) =>
@@ -531,6 +548,7 @@ function KeyboardRollView({ song, track, currentBeat, isPlaying, onSeek, paper, 
                     currentBeat={currentBeat}
                     currentMeasure={currentMeasure}
                     activeEventIds={activeEventIds}
+                    loopMarks={loopMarks}
                     onSeek={onSeek}
                     hasEvent={(measure, laneId) =>
                       measure.events
@@ -559,6 +577,7 @@ interface LaneSystemProps {
   currentBeat: number;
   currentMeasure: number;
   activeEventIds: Set<string>;
+  loopMarks: LoopMarks;
   onSeek: (beat: number) => void;
   hasEvent: (
     measure: Measure,
@@ -579,12 +598,15 @@ function LaneSystem({
   currentBeat,
   currentMeasure,
   activeEventIds,
+  loopMarks,
   onSeek,
   hasEvent,
 }: LaneSystemProps) {
   const columns = `${LANE_LABEL_WIDTH}px ${measures
     .map(measureColumnGridTrack)
     .join(" ")}`;
+  const marksOf = (measure: Measure) =>
+    marksInMeasure(loopMarks, measureStartBeat(song, measure.number), measureDurationBeats(song, measure.number));
 
   return (
     <div className="score-system grid" style={{ gridTemplateColumns: columns }}>
@@ -599,10 +621,12 @@ function LaneSystem({
           )}
           onClick={() => onSeek(measureStartBeat(song, measure.number))}
           className={cn(
-            "h-7 border-b-2 border-r border-paper-line px-1.5 text-left text-[9px] font-bold",
+            "relative h-7 border-b-2 border-r border-paper-line px-1.5 text-left text-[9px] font-bold",
             measure.number === currentMeasure ? "bg-paper-current-head" : "bg-paper-sheet",
+            marksOf(measure)?.a === 0 && "pl-5",
           )}
         >
+          <LoopTags marks={marksOf(measure)} />
           {measure.number}
         </button>
       ))}
@@ -628,6 +652,7 @@ function LaneSystem({
                 activeMeasure && "bg-paper-current",
               )}
             >
+              <LoopShade marks={marksOf(measure)} />
               <span data-lane-line className="absolute inset-x-0 top-1/2 h-px bg-paper-line" />
               {activeMeasure && (
                 <span

@@ -110,6 +110,14 @@ for (const paper of ["dark", "light"] as const) {
 
     await openScore(page, "gp/rhythm.gp", "Rhythm Check");
     expect((await lowContrast(page)).problems).toEqual([]);
+
+    // 3.1: the stretch from A to B is shaded, under the measure being played too.
+    await page.getByRole("button", { name: "Practice", exact: true }).click();
+    await page.getByRole("button", { name: /start \(A\)/ }).click();
+    await page.getByRole("slider", { name: "Timeline" }).fill("7");
+    await page.getByRole("button", { name: /end \(B\)/ }).click();
+    await expect(page.locator("[data-loop-mark]")).toHaveCount(2);
+    expect((await lowContrast(page)).problems).toEqual([]);
   });
 }
 

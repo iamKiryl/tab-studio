@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Song } from "../types/song";
 import {
   advanceBeatBySeconds,
+  beatSpanAt,
   beatSpanToSeconds,
   beatToMeasureNumber,
   beatToSeconds,
@@ -48,6 +49,16 @@ describe("music time conversions", () => {
     expect(measureDurationBeats(variableMeterSong, 2)).toBe(3);
     expect(measureDurationBeats(variableMeterSong, 3)).toBe(3);
     expect(songTotalBeats(variableMeterSong)).toBe(10);
+  });
+
+  it("finds the beat that holds a position, in the measure's own unit", () => {
+    expect(beatSpanAt(variableMeterSong, 2.5)).toEqual({ startBeat: 2, endBeat: 3 });
+    expect(beatSpanAt(variableMeterSong, 3)).toEqual({ startBeat: 3, endBeat: 4 });
+    expect(beatSpanAt(variableMeterSong, 4)).toEqual({ startBeat: 4, endBeat: 5 });
+    // 6/8 counts eighths.
+    expect(beatSpanAt(variableMeterSong, 7.7)).toEqual({ startBeat: 7.5, endBeat: 8 });
+    // The end of the song is still its last beat.
+    expect(beatSpanAt(variableMeterSong, 10)).toEqual({ startBeat: 9.5, endBeat: 10 });
   });
 
   it("maps cumulative beats to the correct measure", () => {

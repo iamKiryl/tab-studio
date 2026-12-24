@@ -212,6 +212,16 @@ export function summarize(expected: readonly ExpectedNote[], verdicts: ReadonlyM
   };
 }
 
+/** How many of the notes in a stretch of the song were hit, and how many there are. */
+export function countHits(
+  expected: readonly ExpectedNote[],
+  verdicts: ReadonlyMap<string, NoteVerdict>,
+  range: { startBeat: number; endBeat: number },
+) {
+  const notes = expected.filter((note) => note.beat >= range.startBeat - 1e-6 && note.beat < range.endBeat - 1e-6);
+  return { hits: notes.filter((note) => verdicts.get(note.eventId)?.kind === "hit").length, total: notes.length };
+}
+
 /** Where a pass of the song started: a frame of the context, the beat there and the speed. */
 export interface PassClock {
   frame: number;

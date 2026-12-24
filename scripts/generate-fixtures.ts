@@ -65,6 +65,15 @@ const band = String.raw`\title "Band Check" \tempo 100
 :8 36 42 38 42 36 42 38 42 | :8 36 42 38 42 36 42 38 42 | :8 36 42 38 42 36 42 38 42 | :8 36 42 38 42 36 36 38 38 |
 :8 (36 49) 42 38 42 36 42 38 42 | :8 36 42 38 42 36 42 38 42 | :8 36 42 38 42 36 42 38 42 | :1 (36 49)`;
 
+/** Two drum tracks: a kit without cymbals, and cymbals the first one never hits. */
+const drums = String.raw`\title "Drum Check" \tempo 120
+\track "Guitar" ${GUITAR}
+:4 0.6 0.6 0.6 0.6 | :4 3.6 3.6 3.6 3.6 | :4 0.6 0.6 0.6 0.6 | :4 3.6 3.6 3.6 3.6 | :4 0.6 0.6 0.6 0.6 | :4 3.6 3.6 3.6 3.6 | :4 0.6 0.6 0.6 0.6 | :1 0.6
+\track "Kit" \instrument percussion
+:4 36 38 36 38 | :4 36 38 36 38 | :4 36 38 36 38 | :4 36 38 36 38 | :4 36 38 36 38 | :4 36 38 36 38 | :4 36 38 36 38 | :1 36
+\track "Cymbals" \instrument percussion
+:8 51 51 51 51 51 51 51 51 | :8 49 51 51 51 51 51 51 51 | :8 51 51 51 51 51 51 51 51 | :8 49 51 51 51 51 51 51 51 | :8 51 51 51 51 51 51 51 51 | :8 49 51 51 51 51 51 51 51 | :8 51 51 51 51 51 51 51 51 | :1 49`;
+
 /** A large score for performance checks: 10 tracks, 320 measures of eighth notes. */
 function longScore() {
   const tracks: string[] = [];
@@ -90,6 +99,7 @@ const scores: Record<string, string> = {
   "rhythm.gp": rhythm,
   "ties.gp": ties,
   "band.gp": band,
+  "drums.gp": drums,
   "long.gp": longScore(),
 };
 

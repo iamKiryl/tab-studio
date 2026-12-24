@@ -24,12 +24,14 @@ import { getTrackMixState, isTrackAudible } from "../song-reader/songSelectors";
 import { applyPanOverrides, panOverrides, panOverridesKey } from "./midiPan";
 import { SyncedOutput, outputGroupFor } from "./syncedOutput";
 import { channelPlan, type ChannelSetting } from "./trackSynths";
+import { chooseDrumKits, DRUM_CHANNEL, playDrums, separateDrumTracks } from "./drumChannels";
 import { followLevels, meteredWorkerUrl, type PlayedLevels } from "./channelLevels";
 import { stereoMeter } from "./stereoMeter";
 import { EffectRack } from "../effects/rack";
 import type { TrackEffectsMap } from "../effects/trackEffects";
 import type { SongRunListener } from "./songRuns";
 import type { SoundBank, SoundQuality } from "../sound-bank/loadSoundBank";
+import { drumKits } from "../sound-bank/soundFontFile";
 
 interface AudioLoopRange {
   startBeat: number;
@@ -57,6 +59,8 @@ interface GeneratedMidi {
   /** Measure order with repeats unrolled; null means the score is played straight through. */
   order: PlaybackOrder | null;
   transpositionPitches: Map<number, number>;
+  /** The channels of the drum tracks after the first, which is on channel 9. */
+  drumChannels: number[];
 }
 
 /** A synthesizer (alphaSynth in its worker) and the output it plays into. */
@@ -176,11 +180,13 @@ function generateMidi(alphaTab: AlphaTabModule, score: model.Score, settings: Se
     return cached;
   }
 
+  const drumChannels = separateDrumTracks(score.tracks.map((track) => track.playbackInfo));
   const file = new alphaTab.midi.MidiFile();
   const handler = new alphaTab.midi.AlphaSynthMidiFileHandler(file);
   const generator = new alphaTab.midi.MidiFileGenerator(score, settings, handler);
   generator.applyTranspositionPitches = false;
   generator.generate();
+  playDrums(file.tracks[0].events, drumChannels, (key) => new alphaTab.midi.NoteOnEvent(0, 0, DRUM_CHANNEL, key, 0));
 
   const generated = {
     file,
@@ -188,6 +194,7 @@ function generateMidi(alphaTab: AlphaTabModule, score: model.Score, settings: Se
     tickShift: handler.tickShift,
     order: playbackOrderFromTickLookup(generator.tickLookup, file.division),
     transpositionPitches: generator.transpositionPitches,
+    drumChannels,
   };
   generatedMidiCache.set(score, generated);
   return generated;
@@ -382,11 +389,15 @@ function mixerPans(session: AlphaSynthSession, song: Song, trackMix: TrackMix) {
   );
 }
 
-/** Writes the mixer's pans into the session's MIDI; returns their key. */
-function writeMixerPans(session: AlphaSynthSession, song: Song, trackMix: TrackMix) {
+/** Writes the mixer's pans and the bank's drum kits into the session's MIDI, before it is loaded. */
+function prepareMidi(session: AlphaSynthSession, song: Song, trackMix: TrackMix) {
+  const { file, drumChannels } = session.generatedMidi;
+  if (drumChannels.length > 0) {
+    chooseDrumKits(file.tracks[0].events, drumChannels, drumKits(session.soundFontBytes));
+  }
   const overrides = mixerPans(session, song, trackMix);
-  applyPanOverrides(session.generatedMidi.file.tracks, overrides);
-  return panOverridesKey(overrides);
+  applyPanOverrides(file.tracks, overrides);
+  session.loadedPanKey = panOverridesKey(overrides);
 }
 
 function applyLoopRange(
@@ -573,7 +584,7 @@ export function useAlphaSynthAudio(
         ];
 
         const { song: latestSong, trackMix: latestMix } = latestRef.current;
-        session.loadedPanKey = writeMixerPans(session, latestSong, latestMix);
+        prepareMidi(session, latestSong, latestMix);
         loadSong(session, session.player);
         session.player.loadSoundFont(session.soundFontBytes, false);
       })
@@ -719,7 +730,7 @@ export function useAlphaSynthAudio(
   // carries on from the same place.
   const reloadSong = useCallback((session: AlphaSynthSession) => {
     const latest = latestRef.current;
-    session.loadedPanKey = writeMixerPans(session, latest.song, latest.trackMix);
+    prepareMidi(session, latest.song, latest.trackMix);
     const players = playersOf(session);
     players.forEach((player) => {
       loadSong(session, player);

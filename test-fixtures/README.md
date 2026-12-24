@@ -15,6 +15,7 @@ Scores you do not own (downloaded tabs and the like) go into `test-fixtures/loca
 | `gp/rhythm.gp` | Every note value and rest, dots, dotted eighth + sixteenth both ways round, 32nds, a triplet of quarters, a triplet with a rest, an empty measure | Stems, beams, flags, rests and tuplet numbers under the tab |
 | `gp/ties.gp` | Notes held over within a measure, across a bar line, across a system, and on one string of a chord | A held note is in brackets, and is not a note to play: not in the note check, not outlined as the next one |
 | `gp/band.gp` | Rhythm guitar, bass (4 strings, E1 A1 D2 G2), drums; Verse and Chorus; 100 → 140 BPM at measure 5, back to 100 inside measure 7 | Instrument types, drum tab, mixer; tempo changes in step with the sound |
+| `gp/drums.gp` | Guitar and two drum tracks: a kick and snare (Kit), and cymbals that the kit never hits (Cymbals); 120 BPM | Mute, Solo, volume, meters and effects of each drum track |
 | `gp/long.gp` | 10 guitar tracks × 320 measures of eighth notes, 132 BPM | Time to first sound, scrolling and cursor smoothness on a large score |
 
 The Guitar Pro files are built from alphaTex by `npx vite-node scripts/generate-fixtures.ts`.

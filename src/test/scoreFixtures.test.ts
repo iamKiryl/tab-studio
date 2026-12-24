@@ -63,7 +63,7 @@ function eventsOutsideTheirMeasure(song: Song) {
   return problems;
 }
 
-const ALL = ["jumps.gp", "meter.gp", "techniques.gp", "rhythm.gp", "ties.gp", "band.gp", "long.gp"];
+const ALL = ["jumps.gp", "meter.gp", "techniques.gp", "rhythm.gp", "ties.gp", "band.gp", "drums.gp", "long.gp"];
 
 describe("Guitar Pro test scores", () => {
   for (const name of ALL) {

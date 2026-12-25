@@ -69,7 +69,7 @@ export function useReaderShortcuts({
         return;
       }
 
-      if (event.key.toLowerCase() === "l" && !event.repeat) {
+      if (!event.repeat && isLetter(event, "l")) {
         const currentSection = getSectionAtBeat(song, currentBeat);
         if (currentSection) {
           event.preventDefault();

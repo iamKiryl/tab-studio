@@ -57,9 +57,10 @@ export function getNextFrettedSteps(
 ): NextFrettedNote[][] {
   const current = beatToMeasureNumber(song, beat);
   let ahead = measuresAhead ?? Array.from({ length: NEXT_NOTE_MEASURES }, (_, index) => current + 1 + index);
-  if (loopRange && beat >= loopRange.startBeat && beat < loopRange.endBeat) {
-    const first = beatToMeasureNumber(song, loopRange.startBeat);
-    const last = beatToMeasureNumber(song, loopRange.endBeat - BEAT_EPSILON);
+  const loop = loopRange && beat >= loopRange.startBeat && beat < loopRange.endBeat ? loopRange : undefined;
+  if (loop) {
+    const first = beatToMeasureNumber(song, loop.startBeat);
+    const last = beatToMeasureNumber(song, loop.endBeat - BEAT_EPSILON);
     const loopEnd = [current, ...ahead].indexOf(last);
     if (loopEnd >= 0) {
       const length = last - first + 1;
@@ -69,33 +70,43 @@ export function getNextFrettedSteps(
   }
 
   const playingUntil = beat + EVENT_TOLERANCE_BEATS;
-  const steps = stepsAfter(song, track, current, playingUntil);
+  const steps = stepsAfter(song, track, current, playingUntil, loop);
   for (const [index, measure] of ahead.slice(0, NEXT_NOTE_MEASURES).entries()) {
     if (steps.length >= NEXT_NOTES) {
       break;
     }
     // Just before the bar line, the first note of the measure after it counts as playing too.
     const goesOn = index === 0 && measure === current + 1;
-    steps.push(...stepsAfter(song, track, measure, goesOn ? playingUntil : undefined));
+    steps.push(...stepsAfter(song, track, measure, goesOn ? playingUntil : undefined, loop));
   }
   let shown = 0;
   const end = steps.findIndex((notes) => (shown += notes.length) > NEXT_NOTES);
   return end < 0 ? steps : steps.slice(0, Math.max(1, end));
 }
 
-/** The notes of a measure that start after a beat, those that start together as one step. */
-function stepsAfter(song: Song, track: Track, measureNumber: number, afterBeat = -Infinity): NextFrettedNote[][] {
+/**
+ * The notes of a measure that start after a beat, those that start together as one step. A loop
+ * may begin and end inside a measure: its first and last measures have only the notes in it.
+ */
+function stepsAfter(
+  song: Song,
+  track: Track,
+  measureNumber: number,
+  afterBeat = -Infinity,
+  loop?: { startBeat: number; endBeat: number },
+): NextFrettedNote[][] {
   const measure = getTrackMeasure(track, measureNumber);
   if (!measure) {
     return [];
   }
+  const holds = (beat: number) => loop !== undefined && beatToMeasureNumber(song, beat) === measureNumber;
+  const from = loop && holds(loop.startBeat) ? loop.startBeat - BEAT_EPSILON : -Infinity;
+  const until = loop && holds(loop.endBeat - BEAT_EPSILON) ? loop.endBeat - BEAT_EPSILON : Infinity;
   const events = measure.events
-    .filter(
-      (event): event is FrettedNoteEvent =>
-        event.type === "fretted" &&
-        event.notes.some((note) => !note.tied) &&
-        eventAbsoluteBeat(song, measure, event) > afterBeat,
-    )
+    .filter((event): event is FrettedNoteEvent => {
+      const beat = eventAbsoluteBeat(song, measure, event);
+      return event.type === "fretted" && event.notes.some((note) => !note.tied) && beat > afterBeat && beat >= from && beat < until;
+    })
     .sort((left, right) => left.startBeat - right.startBeat);
   const steps: NextFrettedNote[][] = [];
   let start = -Infinity;

@@ -103,6 +103,21 @@ test("after a click on a note, Space plays from it", async ({ page }) => {
   await expect.poll(() => timelineBeat(page), { timeout: 10_000 }).toBeGreaterThan(6.2);
 });
 
+// 3.9: the key is found by its place where the layout has no Latin letters.
+for (const [layout, key] of [["Latin", "l"], ["Russian", "д"]]) {
+  test(`L loops the current section and lets it go, on a ${layout} layout`, async ({ page }) => {
+    await page.goto("/");
+    const section = page.getByRole("combobox", { name: "Loop section selection" });
+    const pressL = () =>
+      page.evaluate((key) => window.dispatchEvent(new KeyboardEvent("keydown", { key, code: "KeyL", bubbles: true })), key);
+    await expect(section).toHaveValue("");
+    await pressL();
+    await expect(section.locator("option:checked")).toHaveText("Intro (M1-4)");
+    await pressL();
+    await expect(section).toHaveValue("");
+  });
+}
+
 test("notes are named by fret, string, measure and beat; hits by drum", async ({ page }) => {
   await openScore(page, "gp/band.gp", "Band Check");
   const score = page.getByTestId("tab-viewer");

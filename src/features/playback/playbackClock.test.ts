@@ -70,8 +70,8 @@ describe("synth position interpolation", () => {
 
 describe("loop end", () => {
   it("shows the end of the pass for as long as it is still heard", () => {
-    const lastReport = { performanceBeat: 7.9, receivedAt: 10, startedFrom: 4 };
-    const next = { performanceBeat: 4.1, receivedAt: 10.2, startedFrom: 4 };
+    const lastReport = { performanceBeat: 7.9, receivedAt: 10, startedFrom: 4, speed: 1 };
+    const next = { performanceBeat: 4.1, receivedAt: 10.2, startedFrom: 4, speed: 1.05 };
     const passEnd = { lastReport, wrappedAt: 10.05 };
     expect(heardReport(next, passEnd, 10.2, 0.25)).toBe(lastReport);
     expect(heardReport(next, passEnd, 10.31, 0.25)).toBe(next);

@@ -36,6 +36,10 @@
   --paper-cursor: #ff5a52;
   /* Around a playing note: amber alone is too close to white paper. */
   --paper-playing-edge: #d58a18;
+  /* The loop from A to B: over the sheet or the current measure, and its ends. */
+  --paper-loop: rgb(233 163 47 / 11%);
+  --paper-loop-edge: #e9a32f;
+  --paper-loop-ink: #1f2328;
 }
 
 [data-paper="light"] {
@@ -54,6 +58,9 @@
   --paper-muted: #52525b;
   --paper-cursor: #df352e;
   --paper-playing-edge: #8a5a0c;
+  --paper-loop: rgb(213 138 24 / 16%);
+  --paper-loop-edge: #8a5a0c;
+  --paper-loop-ink: #ffffff;
 }
 
 * {

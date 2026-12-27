@@ -9,7 +9,7 @@ Tab Studio plays Guitar Pro and MusicXML scores with a moving cursor, a live fre
 ## What you can do
 
 - **Read and play.** Open Guitar Pro 3–8, MusicXML and CapXML files. Follow the notes in the tab and on the fretboard, with rhythm, ties and techniques shown. The fretboard also marks the next five notes, the nearest one in white. Use dark or light paper.
-- **Practise.** Play at 0.5x to 1.25x speed, loop a measure or a whole section, and turn on a count-in or a metronome.
+- **Practise.** Play at 0.5x to 1.25x speed, and loop a measure, a section, or any stretch from A to B. The tempo trainer starts slow and speeds up by 5% after each round; with Note check on, only after a clean one. There is a count-in and a metronome, too.
 - **Mix.** Set the volume and pan of every track, mute or solo it, watch its level, and add effects to it.
 - **Plug in your guitar.** Tune up, build a sound from eight effects or start from a preset, and take over a track of the song. The Drop pedal shifts your guitar up to 12 semitones down or up without retuning.
 - **Record a take.** Play over the song, listen back in time with it, and download a WAV file.
@@ -35,7 +35,7 @@ Tab Studio plays Guitar Pro and MusicXML scores with a moving cursor, a live fre
 1. **Listen.** Press **Play** (or <kbd>Space</kbd>). A built-in song is ready.
 2. **Open your own song.** Press **Open score** and choose a file. No file at hand? Download [this short band score](test-fixtures/gp/band.gp): guitar, bass and drums, with a verse and a chorus.
 3. **Pick your part.** Click a track under **Tracks & mixer**. The tab and the fretboard now show it.
-4. **Loop the hard bit.** Press the loop button next to a section in the **Sections** bar at the bottom, and set the speed at the top to **0.75x**.
+4. **Loop the hard bit.** Press the loop button next to a section in the **Sections** bar at the bottom, and set the speed at the top to **0.75x**. For a shorter stretch, press **Practice**, click the first note and press **A**, then the last note and press **B**. **Trainer** there speeds the loop up as you go.
 5. **Plug in.** Connect your guitar to an audio interface, put headphones on, and press **Connect guitar**. Allow the microphone when the browser asks: that is how it hears the interface.
 6. **Tune.** Press **Tuner** and play one string at a time.
 7. **Take over.** Press **Play … myself** to silence that track in the song and play it yourself.
@@ -51,6 +51,7 @@ Steps 1–4 need no guitar.
 | <kbd>←</kbd> <kbd>→</kbd> | Previous or next measure |
 | <kbd>Shift</kbd> + <kbd>←</kbd> <kbd>→</kbd> | Previous or next note of the track you see |
 | <kbd>L</kbd> | Loop the current section |
+| <kbd>A</kbd> <kbd>B</kbd> | Start and end a loop at the cursor, also while the song plays |
 
 ## Good to know
 

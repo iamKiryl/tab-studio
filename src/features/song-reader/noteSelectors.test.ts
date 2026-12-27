@@ -84,6 +84,14 @@ describe("the next notes", () => {
     expect(next(4.5, null, { startBeat: 0, endBeat: 4 })).toEqual([7]);
   });
 
+  it("stay between the ends of a loop that starts and ends inside a measure", () => {
+    // Of the notes at 0, 2 (a chord), 4 and 8, the loop has the chord and the note at 4.
+    const loop = { startBeat: 1, endBeat: 6 };
+    expect(getNextFrettedSteps(song, track, 4, null, loop).map((step) => step.map((note) => note.fret))).toEqual([[3, 2], [5]]);
+    // A loop of one beat, and nothing after its end.
+    expect(next(4.5, null, { startBeat: 4, endBeat: 5 })).toEqual([5]);
+  });
+
   it("are not announced across a long rest", () => {
     const rest = songOf([[0, 1, 0]], [], [], [[0, 1, 5]]);
     expect(getNextFrettedSteps(rest.song, rest.track, 0)).toEqual([]);

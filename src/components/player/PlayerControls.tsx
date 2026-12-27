@@ -2,6 +2,7 @@ import {
   AudioLines,
   ChevronLeft,
   ChevronRight,
+  Dumbbell,
   Gauge,
   Pause,
   Play,
@@ -10,6 +11,7 @@ import {
   Timer,
 } from "lucide-react";
 import type { ReactNode } from "react";
+import { SPEEDS } from "../../features/practice/tempoTrainer";
 import type { Section, Song } from "../../types/song";
 import { cn } from "../../utils/classNames";
 import {
@@ -35,6 +37,10 @@ interface PlayerControlsProps {
   countInEnabled: boolean;
   metronomeEnabled: boolean;
   songImport: ReactNode;
+  /** The practice strip under the header, shown while it is open. */
+  practice: ReactNode;
+  practiceOpen: boolean;
+  onPracticeOpenChange: (open: boolean) => void;
   onTogglePlay: () => void;
   onStop: () => void;
   onSeek: (beat: number) => void;
@@ -58,6 +64,9 @@ export function PlayerControls({
   countInEnabled,
   metronomeEnabled,
   songImport,
+  practice,
+  practiceOpen,
+  onPracticeOpenChange,
   onTogglePlay,
   onStop,
   onSeek,
@@ -136,10 +145,9 @@ export function PlayerControls({
               onChange={(event) => onSpeedChange(Number(event.target.value))}
               className="h-9 rounded border border-white/15 bg-white/10 pl-7 pr-2 text-xs max-sm:pl-2 max-sm:pr-0 sm:max-md:flat:pl-2 font-semibold text-zinc-100"
             >
-              <option className="text-zinc-950" value={0.5}>0.5x</option>
-              <option className="text-zinc-950" value={0.75}>0.75x</option>
-              <option className="text-zinc-950" value={1}>1x</option>
-              <option className="text-zinc-950" value={1.25}>1.25x</option>
+              {SPEEDS.map((option) => (
+                <option key={option} className="text-zinc-950" value={option}>{option}x</option>
+              ))}
             </select>
           </label>
           <ToggleButton
@@ -170,6 +178,21 @@ export function PlayerControls({
           >
             <AudioLines />
           </ToggleButton>
+          <button
+            type="button"
+            aria-label="Practice"
+            title="Practice: a loop from A to B, and the tempo trainer"
+            aria-expanded={practiceOpen}
+            aria-controls="practice-panel"
+            onClick={() => onPracticeOpenChange(!practiceOpen)}
+            className={cn(
+              "flex h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded border border-white/15 px-2 text-xs font-bold transition hover:bg-white/10 hover:text-white",
+              practiceOpen ? "bg-white/15 text-white" : "bg-white/5 text-zinc-300",
+            )}
+          >
+            <Dumbbell aria-hidden="true" className="h-4 w-4" />
+            <span className="hidden xl:inline">Practice</span>
+          </button>
         </div>
       </div>
 
@@ -204,6 +227,7 @@ export function PlayerControls({
           </kbd>
         </div>
       </div>
+      {practiceOpen && practice}
     </div>
   );
 }
@@ -281,7 +305,7 @@ function LoopSectionSelect({ sections, value, currentSection, onChange }: LoopSe
         aria-label="Loop section selection"
         value={value ?? ""}
         onChange={(event) => onChange(event.target.value || null)}
-        className="max-w-[108px] border-l max-sm:w-full max-sm:min-w-0 max-sm:max-w-none border-current/20 bg-transparent px-1.5 text-xs font-semibold"
+        className="max-w-[108px] sm:max-md:flat:max-w-[64px] border-l max-sm:w-full max-sm:min-w-0 max-sm:max-w-none border-current/20 bg-transparent px-1.5 text-xs font-semibold"
       >
         <option className="text-zinc-950" value="">Section</option>
         {sections.map((section) => (

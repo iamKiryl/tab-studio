@@ -12,6 +12,7 @@ const CONTROLS = [
   "Loop section selection",
   "Count-in",
   "Metronome",
+  "Practice",
   "Timeline",
 ];
 

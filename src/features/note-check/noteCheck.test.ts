@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Song, Track } from "../../types/song";
-import { attackBeats, beatAtFrame, expectedNotes, judgePass, summarize, type Attempt } from "./noteCheck";
+import { attackBeats, beatAtFrame, countHits, expectedNotes, judgePass, summarize, type Attempt } from "./noteCheck";
 
 /** 120 BPM: a beat is 500 ms. */
 const track: Track = {
@@ -67,6 +67,15 @@ describe("expected notes", () => {
       ["d", 4, 50],
       ["f", 5, 54],
     ]);
+  });
+});
+
+describe("counting the notes hit", () => {
+  it("counts those of a stretch, also the ones not judged yet", () => {
+    const verdicts = judge([played(0, 40), played(1, 60), played(4, 50)], 4.2);
+    expect(countHits(expected, verdicts, { startBeat: 0, endBeat: 8 })).toEqual({ hits: 2, total: 5 });
+    expect(countHits(expected, verdicts, { startBeat: 1, endBeat: 4 })).toEqual({ hits: 0, total: 2 });
+    expect(countHits(expected, verdicts, { startBeat: 3, endBeat: 4 })).toEqual({ hits: 0, total: 0 });
   });
 });
 

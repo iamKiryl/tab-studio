@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Song } from "../../types/song";
+import { markLoopEnd, markLoopStart, NO_MARKS, type LoopMarks } from "../practice/loopMarks";
 import {
   advanceBeatBySeconds,
   clampBeat,
   clampMeasureNumber,
   isMeasureStartBeat,
-  measureEndBeat,
-  measureStartBeat,
+  measureBeatRange,
   sectionEndBeat,
   sectionStartBeat,
   songTotalBeats,
@@ -22,6 +22,11 @@ import {
 const COUNT_IN_BEATS = 4;
 const UI_FRAME_INTERVAL_MS = 1000 / 30;
 const MAX_ANCHOR_EXTRAPOLATION_SECONDS = 0.1;
+/** The synthesizer's position rounds to MIDI ticks: this close to a loop's start it is there. */
+const LOOP_START_SLACK_BEATS = 0.05;
+
+/** Asked when a loop's round ends, played from its start (`whole`) or not: the next one's speed. */
+export type RoundEndListener = (round: { whole: boolean; speed: number }) => number;
 
 export function usePlaybackEngine(song: Song, initialSpeed = 1) {
   const [isPlaying, setIsPlaying] = useState(false);
@@ -31,6 +36,11 @@ export function usePlaybackEngine(song: Song, initialSpeed = 1) {
   const [speed, setSpeed] = useState(initialSpeed);
   const [loopSectionId, setLoopSectionId] = useState<string | null>(null);
   const [loopMeasureNumber, setLoopMeasureNumberState] = useState<number | null>(null);
+  const [loopMarks, setLoopMarks] = useState<LoopMarks>(NO_MARKS);
+  const loopRange = useMemo(
+    () => activeLoopRange(song, loopMarks, loopMeasureNumber, loopSectionId),
+    [loopMarks, loopMeasureNumber, loopSectionId, song],
+  );
   const [countInEnabled, setCountInEnabled] = useState(false);
   const [metronomeEnabled, setMetronomeEnabled] = useState(false);
 
@@ -40,8 +50,12 @@ export function usePlaybackEngine(song: Song, initialSpeed = 1) {
   const lastPublishedFrameRef = useRef<number | null>(null);
   const countInTimerRef = useRef<number | null>(null);
   const speedRef = useRef(speed);
-  const loopSectionIdRef = useRef(loopSectionId);
-  const loopMeasureNumberRef = useRef(loopMeasureNumber);
+  const loopRangeRef = useRef(loopRange);
+  // Playing inside the loop since the last start, seek or new loop: then the synthesizer goes round by itself.
+  const inLoopRef = useRef(false);
+  // Where the sound last started from: a round from anywhere but the loop's start is not whole.
+  const startedFromRef = useRef(0);
+  const roundEndRef = useRef<RoundEndListener | null>(null);
   const metronomeEnabledRef = useRef(metronomeEnabled);
   const externalClockRef = useRef<ExternalPlaybackClock | null>(null);
   // True while the synthesizer plays the metronome and count-in itself, in time with the music.
@@ -60,12 +74,9 @@ export function usePlaybackEngine(song: Song, initialSpeed = 1) {
   }, [speed]);
 
   useEffect(() => {
-    loopSectionIdRef.current = loopSectionId;
-  }, [loopSectionId]);
-
-  useEffect(() => {
-    loopMeasureNumberRef.current = loopMeasureNumber;
-  }, [loopMeasureNumber]);
+    loopRangeRef.current = loopRange;
+    inLoopRef.current = false;
+  }, [loopRange]);
 
   useEffect(() => {
     metronomeEnabledRef.current = metronomeEnabled;
@@ -90,12 +101,15 @@ export function usePlaybackEngine(song: Song, initialSpeed = 1) {
     setCurrentBeat(0);
     setLoopSectionId(null);
     setLoopMeasureNumberState(null);
+    setLoopMarks(NO_MARKS);
   }, [clearCountIn, song.id]);
 
   const seek = useCallback(
     (beat: number) => {
       const nextBeat = clampBeat(song, beat);
       beatRef.current = nextBeat;
+      startedFromRef.current = nextBeat;
+      inLoopRef.current = false;
       audioAnchorRef.current = null;
       setCurrentBeat(nextBeat);
       externalClockRef.current?.seek(nextBeat);
@@ -111,6 +125,18 @@ export function usePlaybackEngine(song: Song, initialSpeed = 1) {
   /** Tells the engine the synthesizer plays the clicks, so the click generator stays quiet. */
   const setSynthClicks = useCallback((enabled: boolean) => {
     synthClicksRef.current = enabled;
+  }, []);
+
+  /** Lets a listener set the speed of a loop's next round; pass null to keep it. */
+  const setRoundEndListener = useCallback((listener: RoundEndListener | null) => {
+    roundEndRef.current = listener;
+  }, []);
+
+  const endRound = useCallback((whole: boolean) => {
+    const next = roundEndRef.current?.({ whole, speed: speedRef.current }) ?? speedRef.current;
+    speedRef.current = next;
+    setSpeed(next);
+    return next;
   }, []);
 
   const readCurrentBeat = useCallback(() => beatRef.current, []);
@@ -198,6 +224,7 @@ export function usePlaybackEngine(song: Song, initialSpeed = 1) {
       setLoopMeasureNumberState(nextMeasure);
       if (nextMeasure !== null) {
         setLoopSectionId(null);
+        setLoopMarks(NO_MARKS);
       }
     },
     [song],
@@ -207,8 +234,28 @@ export function usePlaybackEngine(song: Song, initialSpeed = 1) {
     setLoopSectionId(sectionId);
     if (sectionId !== null) {
       setLoopMeasureNumberState(null);
+      setLoopMarks(NO_MARKS);
     }
   }, []);
+
+  /** Sets A, the start of a loop of any length, at the cursor. */
+  const setLoopStart = useCallback(() => {
+    setLoopMarks((marks) => markLoopStart(song, marks, beatRef.current, isPlaying));
+  }, [isPlaying, song]);
+
+  /** Sets B, its end, at the cursor: the loop replaces another one and starts from A. */
+  const setLoopEnd = useCallback(() => {
+    const marks = markLoopEnd(song, loopMarks, beatRef.current, isPlaying);
+    if (marks === loopMarks || marks.a === null) {
+      return;
+    }
+    setLoopMarks(marks);
+    setLoopSectionId(null);
+    setLoopMeasureNumberState(null);
+    seek(marks.a);
+  }, [isPlaying, loopMarks, seek, song]);
+
+  const clearLoopMarks = useCallback(() => setLoopMarks(NO_MARKS), []);
 
   useEffect(() => {
     if (!isPlaying) {
@@ -222,6 +269,8 @@ export function usePlaybackEngine(song: Song, initialSpeed = 1) {
       lastPublishedFrameRef.current = null;
       lastAudioTimeRef.current = null;
       audioAnchorRef.current = null;
+      startedFromRef.current = beatRef.current;
+      inLoopRef.current = false;
       if (frameRef.current !== null) {
         cancelAnimationFrame(frameRef.current);
         frameRef.current = null;
@@ -264,18 +313,24 @@ export function usePlaybackEngine(song: Song, initialSpeed = 1) {
       }
       const totalBeats = songTotalBeats(song);
 
-      const loopRange = getActiveLoopRange(song, loopMeasureNumberRef.current, loopSectionIdRef.current);
-      if (loopRange) {
-        if (previousBeat < loopRange.start || previousBeat >= loopRange.end) {
-          nextBeat = loopRange.start;
+      const loop = loopRangeRef.current;
+      if (loop) {
+        const { startBeat, endBeat } = loop;
+        if (!inLoopRef.current && (previousBeat < startBeat || previousBeat >= endBeat)) {
+          nextBeat = startBeat;
+          startedFromRef.current = startBeat;
           externalClock?.seek(nextBeat);
-        } else if (nextBeat >= loopRange.end) {
+        } else if (nextBeat >= endBeat) {
           // An external source wraps at the loop end by itself; only the cursor follows here.
-          nextBeat = loopRange.start + (nextBeat - loopRange.end);
-        } else if (nextBeat < loopRange.start) {
-          // A hair before the start, by rounding to MIDI ticks: not a reason to seek again.
-          nextBeat = loopRange.start;
+          if (!externalClock) {
+            endRound(Math.abs(startedFromRef.current - startBeat) < LOOP_START_SLACK_BEATS);
+            startedFromRef.current = startBeat;
+          }
+          nextBeat = startBeat + (nextBeat - endBeat);
+        } else if (nextBeat < startBeat && nextBeat > startBeat - LOOP_START_SLACK_BEATS) {
+          nextBeat = startBeat;
         }
+        inLoopRef.current = true;
       }
 
       if (metronomeEnabledRef.current && !synthClicksRef.current) {
@@ -316,7 +371,7 @@ export function usePlaybackEngine(song: Song, initialSpeed = 1) {
         cancelAnimationFrame(frameRef.current);
       }
     };
-  }, [isPlaying, song]);
+  }, [endRound, isPlaying, song]);
 
   useEffect(() => clearCountIn, [clearCountIn]);
 
@@ -330,27 +385,38 @@ export function usePlaybackEngine(song: Song, initialSpeed = 1) {
     speed,
     loopSectionId,
     loopMeasureNumber,
+    loopMarks,
+    /** The stretch that goes round, whichever way it was set. */
+    loopRange,
     countInEnabled,
     metronomeEnabled,
     setSpeed,
     setLoopSectionId: setPracticeLoopSectionId,
     setLoopMeasureNumber,
+    setLoopStart,
+    setLoopEnd,
+    clearLoopMarks,
     setCountInEnabled,
     setMetronomeEnabled,
     seek,
     setExternalClock,
+    setRoundEndListener,
+    endRound,
     setSynthClicks,
     stop,
     togglePlay,
   };
 }
 
-function getActiveLoopRange(song: Song, loopMeasure: number | null, loopSectionId: string | null) {
+function activeLoopRange(song: Song, marks: LoopMarks, loopMeasure: number | null, loopSectionId: string | null) {
+  if (marks.a !== null && marks.b !== null) {
+    return { startBeat: marks.a, endBeat: marks.b };
+  }
   if (loopMeasure !== null) {
-    return { start: measureStartBeat(song, loopMeasure), end: measureEndBeat(song, loopMeasure) };
+    return measureBeatRange(song, loopMeasure);
   }
   const section = loopSectionId
     ? song.sections.find((candidate) => candidate.id === loopSectionId)
     : undefined;
-  return section ? { start: sectionStartBeat(song, section), end: sectionEndBeat(song, section) } : null;
+  return section ? { startBeat: sectionStartBeat(song, section), endBeat: sectionEndBeat(song, section) } : undefined;
 }

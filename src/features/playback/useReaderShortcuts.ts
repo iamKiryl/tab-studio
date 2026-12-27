@@ -12,6 +12,8 @@ interface ReaderShortcutOptions {
   onPrepareAudio: () => Promise<void>;
   onSeek: (beat: number) => void;
   onLoopSectionChange: (sectionId: string | null) => void;
+  onMarkLoopStart: () => void;
+  onMarkLoopEnd: () => void;
 }
 
 export function useReaderShortcuts({
@@ -23,6 +25,8 @@ export function useReaderShortcuts({
   onPrepareAudio,
   onSeek,
   onLoopSectionChange,
+  onMarkLoopStart,
+  onMarkLoopEnd,
 }: ReaderShortcutOptions) {
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -59,7 +63,13 @@ export function useReaderShortcuts({
         return;
       }
 
-      if (event.key.toLowerCase() === "l" && !event.repeat) {
+      if (!event.repeat && (isLetter(event, "a") || isLetter(event, "b"))) {
+        event.preventDefault();
+        (isLetter(event, "a") ? onMarkLoopStart : onMarkLoopEnd)();
+        return;
+      }
+
+      if (!event.repeat && isLetter(event, "l")) {
         const currentSection = getSectionAtBeat(song, currentBeat);
         if (currentSection) {
           event.preventDefault();
@@ -70,7 +80,13 @@ export function useReaderShortcuts({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [currentBeat, loopSectionId, onLoopSectionChange, onPrepareAudio, onSeek, onTogglePlay, song, track]);
+  }, [currentBeat, loopSectionId, onLoopSectionChange, onMarkLoopEnd, onMarkLoopStart, onPrepareAudio, onSeek, onTogglePlay, song, track]);
+}
+
+/** A letter key; on a layout without Latin letters, the key in its place. */
+function isLetter(event: KeyboardEvent, letter: string) {
+  const typed = event.key.toLowerCase();
+  return typed === letter || (!/^[a-z]$/.test(typed) && event.code === `Key${letter.toUpperCase()}`);
 }
 
 /** Whether a key belongs to the control in focus, not to the song. */

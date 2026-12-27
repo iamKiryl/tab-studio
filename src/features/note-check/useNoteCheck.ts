@@ -39,6 +39,16 @@ interface Pass {
   verdicts: Map<string, NoteVerdict>;
 }
 
+/** A pass as judged so far. */
+export interface JudgedPass {
+  number: number;
+  /** Heard to its end: the verdicts are final. */
+  ended: boolean;
+  verdicts: ReadonlyMap<string, NoteVerdict>;
+}
+
+export type JudgedPassListener = (pass: JudgedPass) => void;
+
 interface CheckResult {
   /** The song and track checked: another's verdicts are not shown. */
   key: string;
@@ -79,6 +89,7 @@ export function useNoteCheck(deps: NoteCheckDeps) {
   const supported = subscribeRuns !== null;
   const active = on && supported && expected.length > 0 && inputOn && context !== null && roundTripMs !== null;
   const passCount = useRef(0);
+  const passListeners = useRef(new Set<JudgedPassListener>());
   const shiftRef = useRef(shift);
   useEffect(() => {
     shiftRef.current = shift;
@@ -125,6 +136,11 @@ export function useNoteCheck(deps: NoteCheckDeps) {
       setResult(published);
     };
 
+    const tell = (pass: Pass, ended: boolean) => {
+      const number = passCount.current - (passes.length - 1 - passes.indexOf(pass));
+      passListeners.current.forEach((listener) => listener({ number, ended, verdicts: pass.verdicts }));
+    };
+
     /** Re-judges the open passes as heard up to `heardFrame`. */
     const judge = (heardFrame: number) => {
       for (const pass of passes) {
@@ -141,6 +157,7 @@ export function useNoteCheck(deps: NoteCheckDeps) {
           fromBeat: pass.clock.scoreBeat,
           nowBeat: beatAtFrame(song, pass.clock, end, rate),
         });
+        tell(pass, pass.endFrame !== null && heardFrame >= pass.endFrame);
       }
       publish();
     };
@@ -159,6 +176,7 @@ export function useNoteCheck(deps: NoteCheckDeps) {
           attempts: [],
           verdicts: new Map(),
         });
+        tell(passes[passes.length - 1], false);
         while (passes.length > OPEN_PASSES) {
           const old = passes.shift()!;
           settled = new Map(settled);
@@ -204,6 +222,14 @@ export function useNoteCheck(deps: NoteCheckDeps) {
     setResult({ key, verdicts: EMPTY, pass: null });
   }, [key]);
 
+  /** Hears each pass as it is judged, note by note; returns the unsubscribe. */
+  const subscribePasses = useCallback((listener: JudgedPassListener) => {
+    passListeners.current.add(listener);
+    return () => {
+      passListeners.current.delete(listener);
+    };
+  }, []);
+
   const shown = result.key === key ? result : null;
   return {
     /** The song's audio can tell when it runs; whether the track has notes to check is `noteCount`. */
@@ -214,7 +240,10 @@ export function useNoteCheck(deps: NoteCheckDeps) {
     toggle,
     verdicts: shown?.verdicts ?? EMPTY,
     pass: shown?.pass ?? null,
-    /** Single notes of the track that are checked. */
+    subscribePasses,
+    /** The track's single notes, the ones that are checked. */
+    expected,
+    /** How many they are. */
     noteCount: expected.length,
     /** Where there are such notes, if the track has none. */
     checkableTracks,

@@ -39,6 +39,8 @@ export interface PlaybackClockLink {
   readCurrentBeat: () => number;
   readBeatAtAudioTime: (audioTime: number) => number;
   setExternalClock: (clock: ExternalPlaybackClock | null) => void;
+  /** A loop's round has ended, played from its start or not: the speed of the next one. */
+  endRound: (whole: boolean) => number;
   setSynthClicks: (enabled: boolean) => void;
   countInEnabled: boolean;
   metronomeEnabled: boolean;
@@ -59,6 +61,7 @@ export function useSongAudio(
     trackMix,
     clock.readCurrentBeat,
     clock.setExternalClock,
+    clock.endRound,
     isPlaying,
     speed,
     loopRange,

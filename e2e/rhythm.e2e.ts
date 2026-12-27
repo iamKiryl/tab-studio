@@ -64,7 +64,7 @@ for (const width of [981, 1400]) {
   });
 }
 
-test("a note held over is in brackets, over its stem, and not outlined as the next one", async ({ page }) => {
+test("a note held over is in brackets, over its stem, and not shown as the next one", async ({ page }) => {
   await openScore(page, "gp/ties.gp", "Tie Check");
   // From the top string down, system by system.
   await expect(page.locator("[data-tied]")).toHaveText(["(0)", "(12)", "(5)", "(3)", "(7)"]);
@@ -76,8 +76,8 @@ test("a note held over is in brackets, over its stem, and not outlined as the ne
   }
 
   // At the start the 5 sounds, and is held for one more beat: the 7 comes next.
-  await expect(page.locator("[data-next-fret]")).toHaveCount(1);
-  await expect(page.locator("[data-next-fret]")).toHaveAttribute("data-next-fret", "7");
+  await expect(page.locator('[data-next-step="1"]')).toHaveCount(1);
+  await expect(page.locator('[data-next-step="1"]')).toHaveAttribute("data-next-fret", "7");
 });
 
 // The demo has palm mutes in measures 1 and 5: the marks used to lie on the bottom line.

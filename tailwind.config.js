@@ -8,7 +8,7 @@ export default {
         paper: Object.fromEntries(
           [
             "page", "desk", "panel", "sheet", "hover", "current", "current-head", "note",
-            "edge", "line", "frame", "ink", "muted", "cursor",
+            "edge", "line", "frame", "ink", "muted", "cursor", "playing-edge",
           ].map((name) => [name, `var(--paper-${name})`]),
         ),
       },

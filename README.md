@@ -8,7 +8,7 @@ Tab Studio plays Guitar Pro and MusicXML scores with a moving cursor, a live fre
 
 ## What you can do
 
-- **Read and play.** Open Guitar Pro 3–8, MusicXML and CapXML files. Follow the notes in the tab and on the fretboard, with rhythm, ties and techniques shown. Use dark or light paper.
+- **Read and play.** Open Guitar Pro 3–8, MusicXML and CapXML files. Follow the notes in the tab and on the fretboard, with rhythm, ties and techniques shown. The fretboard also marks the next five notes, the nearest one in white. Use dark or light paper.
 - **Practise.** Play at 0.5x to 1.25x speed, loop a measure or a whole section, and turn on a count-in or a metronome.
 - **Mix.** Set the volume and pan of every track, mute or solo it, watch its level, and add effects to it.
 - **Plug in your guitar.** Tune up, build a sound from eight effects or start from a preset, and take over a track of the song. The Drop pedal shifts your guitar up to 12 semitones down or up without retuning.

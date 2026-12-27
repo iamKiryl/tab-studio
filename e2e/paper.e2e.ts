@@ -4,13 +4,12 @@ import { openScore } from "./helpers";
 
 const MIN_CONTRAST = 4.5;
 
-/** Notes the page does not have at rest: what the note check says, chords and tied notes. */
+/** Notes the page does not have at rest: what the note check says, playing and tied notes. */
 const NOTE_STATES = {
-  hit: tabNoteClassName(false, false, "hit"),
-  late: tabNoteClassName(false, false, "late"),
-  tied: tabNoteClassName(false, false, undefined, true),
-  playing: tabNoteClassName(true, false),
-  "playing chord": tabNoteClassName(true, true),
+  hit: tabNoteClassName(false, "hit"),
+  late: tabNoteClassName(false, "late"),
+  tied: tabNoteClassName(false, undefined, true),
+  playing: tabNoteClassName(true),
 };
 
 /** Texts and lines of the score whose contrast with what is under them is too low. */
@@ -126,4 +125,21 @@ test("the paper is dark at first, and the choice is kept", async ({ page }) => {
   await page.reload();
   await expect(page.getByRole("button", { name: "Use dark paper" })).toBeVisible();
   expect(await sheet()).toBe("rgb(255, 255, 255)");
+});
+
+// 2.13: one colour in the tab for what is playing, whatever the track and however many notes.
+test("the playing note has one colour in the tab, set off from light paper", async ({ page }) => {
+  const playing = page.getByTestId("tab-viewer").locator("[data-playing]");
+  await page.goto("/");
+  await page.getByRole("button", { name: "Use light paper" }).click();
+  // A chord first, then single notes.
+  for (const track of [/^Rhythm Guitar, guitar/, /^Lead Guitar, guitar/, /^Bass, bass/, /^Drums, drums/]) {
+    await page.getByRole("button", { name: track }).click();
+    await expect(playing.first()).toBeVisible();
+    for (const note of await playing.all()) {
+      await expect(note).toHaveCSS("background-color", "rgb(233, 163, 47)");
+      // The frame, not the amber, is what stands out on white.
+      await expect(note).toHaveCSS("border-color", "rgb(138, 90, 12)");
+    }
+  }
 });

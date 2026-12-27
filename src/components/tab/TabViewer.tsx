@@ -365,7 +365,7 @@ const FrettedLane = memo(function FrettedLane({
                 data-playing={active || undefined}
                 data-verdict={verdict?.kind}
                 data-tied={note.tied || undefined}
-                className={tabNoteClassName(active, event.notes.length > 1, verdict?.kind, note.tied)}
+                className={tabNoteClassName(active, verdict?.kind, note.tied)}
                 style={{
                   left: alignToMeasureEnd ? undefined : `${left}%`,
                   right: alignToMeasureEnd ? 0 : undefined,

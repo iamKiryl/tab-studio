@@ -9,6 +9,8 @@ Tab Studio plays Guitar Pro and MusicXML scores with a moving cursor, a live fre
 ## What you can do
 
 - **Read and play.** Open Guitar Pro 3–8, MusicXML and CapXML files. Follow the notes in the tab and on the fretboard, with rhythm, ties and techniques shown. The fretboard also marks the next five notes, the nearest one in white. Use dark or light paper.
+- **Keep a library.** Every score you open stays in the list under **Open score**, the last one first, with a search. The next visit starts where you left off.
+- **Play without a network.** After the first visit the built app opens offline, with your library and its sounds, and you can install it like any other app.
 - **Practise.** Play at 0.5x to 1.25x speed, and loop a measure, a section, or any stretch from A to B. The tempo trainer starts slow and speeds up by 5% after each round; with Note check on, only after a clean one. There is a count-in and a metronome, too.
 - **Mix.** Set the volume and pan of every track, mute or solo it, watch its level, and add effects to it.
 - **Plug in your guitar.** Tune up, build a sound from eight effects or start from a preset, and take over a track of the song. The Drop pedal shifts your guitar up to 12 semitones down or up without retuning.
@@ -33,7 +35,7 @@ Tab Studio plays Guitar Pro and MusicXML scores with a moving cursor, a live fre
 [Start the app](#run-locally), then:
 
 1. **Listen.** Press **Play** (or <kbd>Space</kbd>). A built-in song is ready.
-2. **Open your own song.** Press **Open score** and choose a file. No file at hand? Download [this short band score](test-fixtures/gp/band.gp): guitar, bass and drums, with a verse and a chorus.
+2. **Open your own song.** Press **Open score**, then **Choose a file**. No file at hand? Download [this short band score](test-fixtures/gp/band.gp): guitar, bass and drums, with a verse and a chorus.
 3. **Pick your part.** Click a track under **Tracks & mixer**. The tab and the fretboard now show it.
 4. **Loop the hard bit.** Press the loop button next to a section in the **Sections** bar at the bottom, and set the speed at the top to **0.75x**. For a shorter stretch, press **Practice**, click the first note and press **A**, then the last note and press **B**. **Trainer** there speeds the loop up as you go.
 5. **Plug in.** Connect your guitar to an audio interface, put headphones on, and press **Connect guitar**. Allow the microphone when the browser asks: that is how it hears the interface.
@@ -58,6 +60,7 @@ Steps 1–4 need no guitar.
 - **Note check covers single notes that you pick.** It skips chords, tied notes, and legato such as hammer-ons. On a track that has only those, it offers the tracks it can check.
 - **Wear headphones** and turn off Direct Monitor on your interface, or you will hear the guitar twice.
 - **For the most exact timing**, connect the interface's output to its input with a cable once and press **Measure with a cable**.
+- **Your library lives in this browser**, on this device only: clearing the site's data removes it, so keep the original files. Safari also clears the data of a site you have not opened for a week, unless you have installed it (**Share**, then **Add to Home Screen** or **Add to Dock**). An app installed from Safari has a library of its own.
 - **Old `.gtp` files** have to be converted to a newer Guitar Pro format first.
 - **On a phone**, the mixer and the guitar input open with the **Tracks** button at the bottom. Turned on its side, it shows the tab; the neck is above it, at the top of the page.
 
@@ -73,6 +76,17 @@ npm run dev
 Open the address it prints, usually <http://localhost:5173>.
 
 For richer instrument sounds, run `npm run sounds:get` once (a 38 MB download), then choose **High** under **Sounds** in the mixer.
+
+### Without a network
+
+The built app keeps a copy of itself in the browser. Build it once and open it once:
+
+```bash
+npm run build
+npm run preview
+```
+
+At the address it prints, usually <http://localhost:4173>, install the app from the browser's address bar or menu. From then on it opens without the server and without a network. To update it, build it again and open it with the server running. The **High** sounds work offline too, once you have chosen them.
 
 ## How it works
 

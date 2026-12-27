@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { DrumMonitor } from "../components/drums/DrumMonitor";
 import { GuitarInputPanel } from "../components/guitar/GuitarInputPanel";
 import { dbToGain, GUITAR_GAIN_DB, reportedRoundTripMs, SONG_LEVEL_DB } from "../features/guitar-input/inputSignal";
@@ -13,8 +13,7 @@ import { useGuitarEffects } from "../features/effects/useGuitarEffects";
 import { useTrackEffects } from "../features/effects/useTrackEffects";
 import { setMasterRoom, setMasterVolume, setSongLevel } from "../features/playback/songLevel";
 import { MASTER_DB, MASTER_ROOM } from "../features/playback/mixLevels";
-import { importSongFile } from "../features/song-import/importSongFile";
-import { forgetLastSong, loadLastSong, saveLastSong } from "../features/settings/lastSong";
+import { BUILT_IN_SOURCE, useScoreLibrary } from "../features/library/useScoreLibrary";
 import {
   isBoolean,
   isNumberIn,
@@ -67,7 +66,7 @@ function savedGuitarInput(): GuitarInputSettings {
 
 export function App() {
   const [song, setSong] = useState<Song>(demoSong);
-  const [sourceName, setSourceName] = useState("Built-in demo");
+  const [sourceName, setSourceName] = useState(BUILT_IN_SOURCE);
   const [selectedTrackId, setSelectedTrackId] = useState(song.tracks[0].id);
   const [trackMix, setTrackMix] = useState<TrackMix>(() => savedMixFor(song));
   const [playAlongTrackId, setPlayAlongTrackId] = useState<string | null>(null);
@@ -264,39 +263,7 @@ export function App() {
     setPlayAlongTrackId(null);
   }, []);
 
-  // A score opened by hand wins over the last one being restored.
-  const openedByHand = useRef(false);
-  const loadSong = useCallback(
-    (nextSong: Song, fileName: string, file: File) => {
-      openedByHand.current = true;
-      showSong(nextSong, fileName);
-      void saveLastSong(file);
-    },
-    [showSong],
-  );
-
-  // Open the last score again.
-  useEffect(() => {
-    let cancelled = false;
-    void (async () => {
-      const file = await loadLastSong();
-      if (!file || cancelled || openedByHand.current) {
-        return;
-      }
-      try {
-        const restored = await importSongFile(file);
-        if (!cancelled && !openedByHand.current) {
-          showSong(restored, file.name);
-        }
-      } catch {
-        // It no longer opens (a newer alphaTab, a damaged copy): start from the demo next time.
-        void forgetLastSong();
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [showSong]);
+  const library = useScoreLibrary(showSong);
 
   return (
     <AppLayout
@@ -322,7 +289,7 @@ export function App() {
           onCountInEnabledChange={playback.setCountInEnabled}
           onMetronomeEnabledChange={playback.setMetronomeEnabled}
           onPrepareAudio={songAudio.prepareAudio}
-          songImport={<SongImportButton onSongLoaded={loadSong} />}
+          songImport={<SongImportButton library={library} />}
           practiceOpen={practiceOpen}
           onPracticeOpenChange={setPracticeOpen}
           practice={

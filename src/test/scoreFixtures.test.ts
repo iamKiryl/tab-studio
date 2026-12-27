@@ -1,7 +1,7 @@
 import * as alphaTab from "@coderline/alphatab";
 import { describe, expect, it } from "vitest";
 import { playbackOrderFromTickLookup } from "../features/playback/playbackOrder";
-import { attackBeats, expectedNotes } from "../features/note-check/noteCheck";
+import { attackBeats, expectedStrikes } from "../features/note-check/noteCheck";
 import { convertAlphaTabScore } from "../features/song-import/importSongFile";
 import { getNextFrettedSteps } from "../features/song-reader/noteSelectors";
 import type { Song } from "../types/song";
@@ -145,7 +145,9 @@ describe("Guitar Pro test scores", () => {
     const { song } = loadFixture("ties.gp");
     const [track] = song.tracks;
     // Beats 1, 5, 8 and 16 only hold a note; beat 13 also has a new one.
-    expect(expectedNotes(song, track).map((note) => note.beat)).toEqual([0, 2, 3, 4, 6, 10, 14, 18, 20]);
+    const strikes = expectedStrikes(song, track);
+    expect(strikes.map(({ beat }) => beat)).toEqual([0, 2, 3, 4, 6, 10, 12, 13, 14, 18, 20]);
+    expect(strikes.filter(({ beat }) => beat === 12 || beat === 13).map(({ midis }) => midis)).toEqual([[60, 64], [62]]);
     expect(attackBeats(song, track)).toEqual([0, 2, 3, 4, 6, 10, 12, 13, 14, 18, 20]);
 
     const next = (beat: number) => getNextFrettedSteps(song, track, beat)[0].map((note) => note.fret);
@@ -153,6 +155,24 @@ describe("Guitar Pro test scores", () => {
     expect(next(6)).toEqual([5]);
     expect(next(12)).toEqual([3]);
     expect(next(14)).toEqual([5]);
+  });
+
+  it("techniques.gp marks the notes that are not picked: slurred or slid into", () => {
+    const { song } = loadFixture("techniques.gp");
+    const legato = song.tracks[0].measures[1].events.map((event) =>
+      event.type === "fretted" ? event.notes.map((note) => (note.legato ? `~${note.fret}` : `${note.fret}`)).join("+") : "",
+    );
+    expect(legato).toEqual(["5", "~7", "~5", "7", "~9", "~7", "5", "~7"]);
+    const picked = expectedStrikes(song, song.tracks[0]).filter(({ measureNumber }) => measureNumber === 2);
+    expect(picked.map(({ beat }) => beat - 4)).toEqual([0, 1.5, 3]);
+  });
+
+  it("techniques.gp has no muted note among those to check: it has no pitch", () => {
+    const { song } = loadFixture("techniques.gp");
+    const muted = song.tracks[0].measures[2].events.filter((event) => event.type === "fretted" && event.notes.some((note) => note.dead));
+    expect(muted.map(({ startBeat }) => startBeat)).toEqual([2, 2.5]);
+    const picked = expectedStrikes(song, song.tracks[0]).filter(({ measureNumber }) => measureNumber === 3);
+    expect(picked.map(({ beat }) => beat - 8)).toEqual([0, 0.5, 1, 1.5, 3, 3.5]);
   });
 
   it("meter.gp keeps a pickup, odd meters and tuplets", () => {

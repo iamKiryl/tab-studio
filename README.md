@@ -15,7 +15,7 @@ Tab Studio plays Guitar Pro and MusicXML scores with a moving cursor, a live fre
 - **Mix.** Set the volume and pan of every track, mute or solo it, watch its level, and add effects to it.
 - **Plug in your guitar.** Tune up, build a sound from eight effects or start from a preset, and take over a track of the song. The Drop pedal shifts your guitar up to 12 semitones down or up without retuning.
 - **Record a take.** Play over the song, listen back in time with it, and download a WAV file.
-- **Check your playing.** Each note turns green when you play it in time and red when it is early, late, wrong or missed, with a score for every measure.
+- **Check your playing.** Each note or chord turns green when you play it in time and red when it is early, late, wrong or missed, with a score for every measure.
 
 ![Note check: the first three measures of a bass part are green, the fourth is red because it was played late](docs/images/note-check.png)
 
@@ -41,7 +41,7 @@ Tab Studio plays Guitar Pro and MusicXML scores with a moving cursor, a live fre
 5. **Plug in.** Connect your guitar to an audio interface, put headphones on, and press **Connect guitar**. Allow the microphone when the browser asks: that is how it hears the interface.
 6. **Tune.** Press **Tuner** and play one string at a time.
 7. **Take over.** Press **Play … myself** to silence that track in the song and play it yourself.
-8. **Check yourself.** Pick a track with single notes (in the built-in song, **Lead Guitar** or **Bass**), turn on **Note check** at the end of the guitar panel, press **Play** and follow the tab.
+8. **Check yourself.** With a guitar or bass track on screen, turn on **Note check** at the end of the guitar panel, press **Play** and follow the tab.
 
 Steps 1–4 need no guitar.
 
@@ -57,7 +57,7 @@ Steps 1–4 need no guitar.
 
 ## Good to know
 
-- **Note check covers single notes that you pick.** It skips chords, tied notes, and legato such as hammer-ons. On a track that has only those, it offers the tracks it can check.
+- **Note check covers the notes and chords that you pick.** It skips tied notes, muted notes, and legato such as hammer-ons. It hears a chord as a whole: it will not tell you which string was off, and a string left out or a fret off can go unnoticed, most of all in a big chord. It hears a guitar better than a bass, and separate notes better than ones that ring into each other.
 - **Wear headphones** and turn off Direct Monitor on your interface, or you will hear the guitar twice.
 - **For the most exact timing**, connect the interface's output to its input with a cable once and press **Measure with a cable**.
 - **Your library lives in this browser**, on this device only: clearing the site's data removes it, so keep the original files. Safari also clears the data of a site you have not opened for a week, unless you have installed it (**Share**, then **Add to Home Screen** or **Add to Dock**). An app installed from Safari has a library of its own.
@@ -96,7 +96,7 @@ Everything runs in the browser; there is no server.
 2. alphaTab's synthesizer plays the song from a sound bank. A track with effects gets a synthesizer of its own, kept in step with the others.
 3. The effects, the mixer and the guitar input are built on Web Audio. The time-critical parts run on the audio thread.
 4. The cursor follows the audio clock, not a timer, so what you see stays with what you hear.
-5. Note check finds the start and the pitch of each note you play, takes off the delay of your audio interface, and compares the result with the tab.
+5. Note check finds the start of each note or chord you play, takes off the delay of your audio interface, and checks whether the sound that began there has the overtones of what the tab asks for.
 
 Built with React, TypeScript, Vite and Tailwind CSS.
 

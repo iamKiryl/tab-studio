@@ -25,17 +25,17 @@ function describeCounts(counts: CheckCounts) {
 
 /** Checks the notes played against the tab: in time and at pitch, per measure and per pass. */
 export function NoteCheckPanel({ check, trackName, latencyKnown, onSelectTrack }: NoteCheckPanelProps) {
-  if (check.noteCount === 0) {
+  if (check.strikeCount === 0) {
     const offered = check.checkableTracks.slice(0, MAX_OFFERED_TRACKS);
     return (
       <section aria-label="Note check" className="space-y-1.5 rounded border border-white/10 px-2 py-2">
         <h3 className="text-[10px] font-bold uppercase text-zinc-300">Note check</h3>
         <p className="text-[10px] leading-snug text-zinc-400">
-          Only single notes are checked, not chords, and {trackName ?? "this track"} has none.{" "}
+          Only notes and chords you pick are checked, on guitar and bass tracks, and {trackName ?? "this track"} has none.{" "}
           {offered.length > 0 ? "Pick a track that has them:" : "No other track of this song has them either."}
         </p>
         {offered.length > 0 && (
-          <div role="group" aria-label="Tracks with single notes" className="flex flex-wrap gap-1">
+          <div role="group" aria-label="Tracks that can be checked" className="flex flex-wrap gap-1">
             {offered.map((track) => (
               <button
                 key={track.id}
@@ -55,7 +55,7 @@ export function NoteCheckPanel({ check, trackName, latencyKnown, onSelectTrack }
   const summary = check.pass?.summary;
   let status: string;
   if (!check.on) {
-    status = `Checks the ${check.noteCount} single notes of ${trackName ?? "the track"} as you play along.`;
+    status = `Checks the ${check.strikeCount} notes and chords of ${trackName ?? "the track"} as you play along.`;
   } else if (!latencyKnown) {
     status = "Waiting for the input's latency.";
   } else if (!summary) {

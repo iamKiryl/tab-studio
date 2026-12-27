@@ -48,6 +48,10 @@ export interface GuitarNote {
   technique?: Technique;
   /** Held over from the note before it on the string: sounds on, not struck again. */
   tied?: boolean;
+  /** Reached from the note before it on the string by a slur or a legato slide: not picked. */
+  legato?: boolean;
+  /** Muted by the hand: a click with no pitch. */
+  dead?: boolean;
 }
 
 export interface FrettedNoteEvent extends BaseEvent {

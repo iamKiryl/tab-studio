@@ -102,23 +102,54 @@ test("played at the wrong pitch, the notes are red and wrong", async ({ page }) 
   await expect(wrong).toHaveAttribute("title", /Wrong note: D4/);
 });
 
-test("a track of chords only says so, and offers the tracks that can be checked", async ({ page }) => {
+test.describe("chords", () => {
+  test.beforeEach(async ({ page }) => {
+    await press(page.getByRole("button", { name: "Solo Bass" }));
+    await press(page.getByRole("button", { name: "Solo Rhythm Guitar" }));
+    await press(page.getByRole("button", { name: /^Rhythm Guitar, guitar/ }));
+  });
+
+  test("played right are green, every string of them", async ({ page }) => {
+    const check = await startCheck(page);
+    const verdicts = await playAndRead(page);
+    // About 7 chords in six seconds, two strings or more each.
+    expect(verdicts.total).toBeGreaterThanOrEqual(12);
+    expect(verdicts.hit).toBe(verdicts.total);
+    await expect(check.getByRole("status")).toHaveText(/Pass 1: (\d+) of \1 in time/);
+  });
+
+  test("another sound in their place is red", async ({ page }) => {
+    await startCheck(page);
+    await page.evaluate(() => (window as unknown as { __cable: { wrongNote(hz: number): void } }).__cable.wrongNote(300));
+    const verdicts = await playAndRead(page);
+    expect(verdicts.total).toBeGreaterThanOrEqual(12);
+    expect(verdicts.hit).toBe(0);
+    const wrong = page.getByTestId("tab-viewer").locator('[data-verdict="wrong"]').first();
+    await expect(wrong).toHaveAttribute("title", /Another chord, or strings missing/);
+  });
+});
+
+test("a track with nothing to pick says so, and offers the tracks that can be checked", async ({ page }) => {
   const panel = page.getByRole("region", { name: "Guitar input" });
-  await press(page.getByRole("button", { name: /^Rhythm Guitar, guitar/ }));
+  await press(page.getByRole("button", { name: /^Drums, drums/ }));
   await press(panel.getByRole("button", { name: "Connect guitar" }));
   const check = panel.getByRole("region", { name: "Note check" });
-  await expect(check).toContainText("Only single notes are checked, not chords, and Rhythm Guitar has none.");
+  await expect(check).toContainText("Drums has none.");
   await expect(check.getByRole("button", { name: "Check my playing" })).toHaveCount(0);
-  await expect(check.getByRole("group", { name: "Tracks with single notes" }).getByRole("button")).toHaveText(["Lead Guitar", "Bass"]);
+  await expect(check.getByRole("group", { name: "Tracks that can be checked" }).getByRole("button")).toHaveText([
+    "Rhythm Guitar",
+    "Lead Guitar",
+    "Bass",
+  ]);
 
   await press(check.getByRole("button", { name: "Bass" }));
   await expect(page.getByTestId("tab-viewer").getByRole("heading", { name: "Bass" })).toBeVisible();
-  await expect(check.getByRole("status")).toHaveText(/^Checks the \d+ single notes of Bass as you play along\.$/);
+  await expect(check.getByRole("status")).toHaveText(/^Checks the \d+ notes and chords of Bass as you play along\.$/);
 
   // Turned on, it stays on while a track without such notes is looked at.
   await press(check.getByRole("button", { name: "Check my playing" }));
-  await press(page.getByRole("button", { name: /^Rhythm Guitar, guitar/ }));
-  await expect(check).toContainText("Rhythm Guitar has none");
+  await press(page.getByRole("button", { name: /^Drums, drums/ }));
+  await expect(check).toContainText("Drums has none");
   await press(check.getByRole("button", { name: "Bass" }));
   await expect(check.getByRole("button", { name: "Check my playing" })).toHaveAttribute("aria-pressed", "true");
 });

@@ -32,6 +32,9 @@ test("open a song, loop a measure and play it, with the keyboard only", async ({
   await expect(page.locator('html[data-audio-backend="soundfont"]')).toHaveCount(1, { timeout: 20_000 });
 
   await tabTo(page, "Open a Guitar Pro or MusicXML score");
+  await page.keyboard.press("Enter");
+  // The library opens with this button in focus: a second Enter is enough.
+  await expect(page.getByRole("button", { name: "Choose a file" })).toBeFocused();
   const chooser = page.waitForEvent("filechooser");
   await page.keyboard.press("Enter");
   await (await chooser).setFiles("test-fixtures/gp/band.gp");

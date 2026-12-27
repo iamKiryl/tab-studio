@@ -1,50 +1,31 @@
 import { AlertTriangle, CheckCircle2, FolderOpen, LoaderCircle } from "lucide-react";
-import { useRef, useState, type ChangeEvent, type DragEvent } from "react";
-import { importSongFile, SCORE_FILE_ACCEPT } from "../../features/song-import/importSongFile";
-import type { Song } from "../../types/song";
+import { useCallback, useRef, useState, type ChangeEvent, type DragEvent } from "react";
+import type { ScoreLibrary } from "../../features/library/useScoreLibrary";
+import { SCORE_FILE_ACCEPT } from "../../features/song-import/importSongFile";
 import { cn } from "../../utils/classNames";
+import { LibraryDialog } from "./LibraryDialog";
 
-interface SongImportButtonProps {
-  onSongLoaded: (song: Song, fileName: string, file: File) => void;
-}
-
-type ImportState =
-  | { status: "idle" }
-  | { status: "loading"; fileName: string }
-  | { status: "success"; fileName: string }
-  | { status: "error"; message: string };
-
-export function SongImportButton({ onSongLoaded }: SongImportButtonProps) {
+/** Opens the library; a file can also be dropped right on the button. */
+export function SongImportButton({ library }: { library: ScoreLibrary }) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const [importState, setImportState] = useState<ImportState>({ status: "idle" });
+  const [libraryOpen, setLibraryOpen] = useState(false);
   const [dragActive, setDragActive] = useState(false);
+  const importState = library.opening;
   // iPhone does not know these file types and would grey out every score in its picker.
   const touchScreen = window.matchMedia("(pointer: coarse)").matches;
+  const closeLibrary = useCallback(() => setLibraryOpen(false), []);
 
   const loadFile = async (file?: File) => {
-    if (!file) {
-      return;
-    }
-
-    setImportState({ status: "loading", fileName: file.name });
-    try {
-      const song = await importSongFile(file);
-      onSongLoaded(song, file.name, file);
-      setImportState({ status: "success", fileName: file.name });
-    } catch (error: unknown) {
-      setImportState({
-        status: "error",
-        message: error instanceof Error ? error.message : "The score could not be imported.",
-      });
-    } finally {
-      if (inputRef.current) {
-        inputRef.current.value = "";
-      }
+    if (file && (await library.openFile(file))) {
+      closeLibrary();
     }
   };
 
   const handleFileChange = (event: ChangeEvent<HTMLInputElement>) => {
-    void loadFile(event.target.files?.[0]);
+    const file = event.target.files?.[0];
+    // The same file can be chosen again.
+    event.target.value = "";
+    void loadFile(file);
   };
 
   const handleDrop = (event: DragEvent<HTMLButtonElement>) => {
@@ -55,28 +36,37 @@ export function SongImportButton({ onSongLoaded }: SongImportButtonProps) {
 
   const statusText =
     importState.status === "loading"
-      ? `Reading ${importState.fileName}`
+      ? `Reading ${importState.name}`
       : importState.status === "success"
-        ? `Loaded ${importState.fileName}`
+        ? `Loaded ${importState.name}`
         : importState.status === "error"
           ? importState.message
           : "GP3-8, GPX, MusicXML";
 
   return (
     <div className="flex min-w-0 shrink-0 items-center gap-2">
-      <input
-        ref={inputRef}
-        data-testid="score-file-input"
-        className="hidden"
-        aria-hidden="true"
-        tabIndex={-1}
-        type="file"
-        accept={touchScreen ? undefined : SCORE_FILE_ACCEPT}
-        onChange={handleFileChange}
-      />
+      <LibraryDialog
+        library={library}
+        open={libraryOpen}
+        onClose={closeLibrary}
+        onChooseFile={() => inputRef.current?.click()}
+        onDropFile={(file) => void loadFile(file)}
+      >
+        <input
+          ref={inputRef}
+          data-testid="score-file-input"
+          className="hidden"
+          aria-hidden="true"
+          tabIndex={-1}
+          type="file"
+          accept={touchScreen ? undefined : SCORE_FILE_ACCEPT}
+          onChange={handleFileChange}
+        />
+      </LibraryDialog>
       <button
         type="button"
-        onClick={() => inputRef.current?.click()}
+        aria-haspopup="dialog"
+        onClick={() => setLibraryOpen(true)}
         onDragEnter={(event) => {
           event.preventDefault();
           setDragActive(true);

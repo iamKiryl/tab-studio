@@ -1,0 +1,15 @@
+{
+  "name": "Tab Studio",
+  "short_name": "Tab Studio",
+  "description": "Practise guitar and bass with interactive tablature, a virtual fretboard, and looped playback.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#20242a",
+  "theme_color": "#20242a",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

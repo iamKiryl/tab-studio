@@ -30,6 +30,11 @@ export function useReaderShortcuts({
 }: ReaderShortcutOptions) {
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
+      // Over the song: the keys belong to the dialog.
+      if (document.querySelector("dialog[open]")) {
+        return;
+      }
+
       if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || takesKey(event.target, event.code)) {
         return;
       }

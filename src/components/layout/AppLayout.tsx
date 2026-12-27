@@ -87,7 +87,7 @@ export function AppLayout({ header, sidebar, sidebarNote, footer, paper, childre
           aria-controls="side-panel"
           onClick={() => setSheetOpen((open) => !open)}
           className={cn(
-            "flex w-[68px] shrink-0 flex-col items-center justify-center gap-1 border-r border-white/10 text-[10px] font-bold sm:hidden",
+            "flex w-[68px] shrink-0 flex-col items-center justify-center gap-1 low:gap-0 border-r border-white/10 text-[10px] font-bold sm:hidden",
             sheetOpen ? "bg-[#e5a02a] text-[#252a30]" : "text-zinc-200",
           )}
         >

@@ -1,9 +1,11 @@
 import { useEffect } from "react";
-import type { Song } from "../../types/song";
-import { getSectionAtBeat, nextMeasureStartBeat, previousMeasureStartBeat } from "../../utils/musicTime";
+import type { Song, Track } from "../../types/song";
+import { getSectionAtBeat, neighbourNoteBeat, nextMeasureStartBeat, previousMeasureStartBeat } from "../../utils/musicTime";
 
 interface ReaderShortcutOptions {
   song: Song;
+  /** The track shown: Shift with an arrow goes by its notes. */
+  track: Track;
   currentBeat: number;
   loopSectionId: string | null;
   onTogglePlay: () => void;
@@ -14,6 +16,7 @@ interface ReaderShortcutOptions {
 
 export function useReaderShortcuts({
   song,
+  track,
   currentBeat,
   loopSectionId,
   onTogglePlay,
@@ -23,17 +26,23 @@ export function useReaderShortcuts({
 }: ReaderShortcutOptions) {
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || isEditableTarget(event.target)) {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || takesKey(event.target, event.code)) {
         return;
       }
 
       if (event.code === "Space") {
-        if (event.target instanceof HTMLElement && event.target.closest("button, [role='button']")) {
-          return;
-        }
         event.preventDefault();
         if (!event.repeat) {
           void onPrepareAudio().then(onTogglePlay);
+        }
+        return;
+      }
+
+      if (event.shiftKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+        event.preventDefault();
+        const beat = neighbourNoteBeat(song, track, currentBeat, event.key === "ArrowRight" ? 1 : -1);
+        if (beat !== null) {
+          onSeek(beat);
         }
         return;
       }
@@ -61,14 +70,23 @@ export function useReaderShortcuts({
 
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [currentBeat, loopSectionId, onLoopSectionChange, onPrepareAudio, onSeek, onTogglePlay, song]);
+  }, [currentBeat, loopSectionId, onLoopSectionChange, onPrepareAudio, onSeek, onTogglePlay, song, track]);
 }
 
-function isEditableTarget(target: EventTarget | null) {
+/** Whether a key belongs to the control in focus, not to the song. */
+function takesKey(target: EventTarget | null, code: string) {
   if (!(target instanceof HTMLElement)) {
     return false;
   }
-
-  const tagName = target.tagName.toLowerCase();
-  return tagName === "input" || tagName === "select" || tagName === "textarea" || target.isContentEditable;
+  if (target.closest("[data-reader-keys]")) {
+    // The timeline and the tab: Space plays there too. A measure or a note is opened with Enter.
+    return false;
+  }
+  if (target instanceof HTMLInputElement && target.type === "range") {
+    return code !== "Space";
+  }
+  if (target.matches("input, select, textarea") || target.isContentEditable) {
+    return true;
+  }
+  return code === "Space" && target.closest("button, [role='button'], [role='radio']") !== null;
 }

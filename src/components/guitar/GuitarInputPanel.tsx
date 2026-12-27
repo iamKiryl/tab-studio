@@ -39,6 +39,7 @@ interface GuitarInputPanelProps {
   take: TakeControl;
   roundTrip: { ms: number; measured: boolean } | null;
   noteCheck: NoteCheckControl;
+  onSelectTrack: (trackId: string) => void;
 }
 
 /**
@@ -59,6 +60,7 @@ export function GuitarInputPanel({
   take,
   roundTrip,
   noteCheck,
+  onSelectTrack,
 }: GuitarInputPanelProps) {
   const [tunerOpen, setTunerOpen] = useState(false);
   const playingAlong = playAlongTrack !== undefined;
@@ -286,7 +288,7 @@ export function GuitarInputPanel({
       )}
       {noteCheck.supported && input.status === "on" && (
         <div className="mt-2.5">
-          <NoteCheckPanel check={noteCheck} trackName={track?.name} latencyKnown={roundTrip !== null} />
+          <NoteCheckPanel check={noteCheck} trackName={track?.name} latencyKnown={roundTrip !== null} onSelectTrack={onSelectTrack} />
         </div>
       )}
     </section>

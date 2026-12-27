@@ -36,13 +36,16 @@ export function measureScrollTarget(input: ScrollTargetInput): number | null {
 export function readVisibleBand() {
   const headerBottom =
     document.querySelector<HTMLElement>("[data-app-header]")?.getBoundingClientRect().bottom ?? 0;
+  // On a low window the monitor scrolls away with the page: it covers nothing. There every pixel
+  // counts, and the measure goes closer to the header.
+  const monitor = document.querySelector<HTMLElement>("[data-monitor-holder]");
   const monitorHeight =
-    document.querySelector<HTMLElement>("[data-instrument-monitor]")?.getBoundingClientRect().height ?? 0;
+    monitor && getComputedStyle(monitor).position === "sticky" ? monitor.getBoundingClientRect().height : 0;
   const footerTop =
     document.querySelector<HTMLElement>("[data-app-footer]")?.getBoundingClientRect().top ??
     window.innerHeight;
   return {
-    visibleTop: headerBottom + (monitorHeight > 0 ? monitorHeight + 12 : 8),
+    visibleTop: headerBottom + (monitorHeight > 0 ? monitorHeight + 12 : monitor ? 2 : 8),
     visibleBottom: Math.min(window.innerHeight, footerTop) - 8,
   };
 }

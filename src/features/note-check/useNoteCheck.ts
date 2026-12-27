@@ -71,8 +71,13 @@ export function useNoteCheck(deps: NoteCheckDeps) {
   const [result, setResult] = useState<CheckResult>({ key, verdicts: EMPTY, pass: null });
   const expected = useMemo(() => (track ? expectedNotes(song, track) : []), [song, track]);
   const attacks = useMemo(() => (track ? attackBeats(song, track) : []), [song, track]);
-  const supported = subscribeRuns !== null && expected.length > 0;
-  const active = on && supported && inputOn && context !== null && roundTripMs !== null;
+  // The tracks to pick instead, when the selected one has nothing to check.
+  const checkableTracks = useMemo(
+    () => (expected.length > 0 ? [] : song.tracks.filter((candidate) => expectedNotes(song, candidate).length > 0)),
+    [expected, song],
+  );
+  const supported = subscribeRuns !== null;
+  const active = on && supported && expected.length > 0 && inputOn && context !== null && roundTripMs !== null;
   const passCount = useRef(0);
   const shiftRef = useRef(shift);
   useEffect(() => {
@@ -201,6 +206,7 @@ export function useNoteCheck(deps: NoteCheckDeps) {
 
   const shown = result.key === key ? result : null;
   return {
+    /** The song's audio can tell when it runs; whether the track has notes to check is `noteCount`. */
     supported,
     on,
     /** On and listening: the input is connected and its latency known. */
@@ -210,6 +216,8 @@ export function useNoteCheck(deps: NoteCheckDeps) {
     pass: shown?.pass ?? null,
     /** Single notes of the track that are checked. */
     noteCount: expected.length,
+    /** Where there are such notes, if the track has none. */
+    checkableTracks,
   };
 }
 

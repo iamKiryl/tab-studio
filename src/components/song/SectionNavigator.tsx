@@ -20,7 +20,7 @@ export const SectionNavigator = memo(function SectionNavigator({
   onLoopSectionChange,
 }: SectionNavigatorProps) {
   return (
-    <div className="flex h-[58px] min-w-0 items-stretch overflow-x-auto sm:px-3">
+    <div className="flex h-[58px] min-w-0 low:h-10 flat:h-8 items-stretch overflow-x-auto sm:px-3">
       <div className="hidden shrink-0 items-center border-r border-white/10 pr-3 text-[10px] font-bold uppercase text-zinc-500 sm:flex">
         Sections
       </div>
@@ -40,12 +40,12 @@ export const SectionNavigator = memo(function SectionNavigator({
             <button
               type="button"
               onClick={() => onSeek(sectionStartBeat(song, section))}
-              className="min-w-0 px-3 pt-1.5 text-left transition hover:bg-white/5"
+              className="min-w-0 px-3 pt-1.5 text-left transition hover:bg-white/5 low:flex low:items-center low:gap-1.5 low:pt-1"
             >
               <span className={cn("block truncate text-xs font-semibold", active ? "text-white" : "text-zinc-300")}>
                 {section.name}
               </span>
-              <span className="block text-[9px] font-medium tabular-nums text-zinc-500">
+              <span className="block shrink-0 text-[9px] font-medium tabular-nums text-zinc-500">
                 {section.startMeasure}–{section.endMeasure}
               </span>
             </button>

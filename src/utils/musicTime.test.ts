@@ -5,11 +5,13 @@ import {
   beatSpanToSeconds,
   beatToMeasureNumber,
   beatToSeconds,
+  formatBeatInMeasure,
   getEventsAtBeat,
   getEventsStartingBetween,
   measureDurationBeats,
   measureEndBeat,
   measureStartBeat,
+  neighbourNoteBeat,
   secondsToBeat,
   songTotalBeats,
   tempoAtBeat,
@@ -206,5 +208,47 @@ describe("tempo map", () => {
     expect(tempoAtBeat(song, 0)).toBe(120);
     expect(tempoAtBeat(song, 8)).toBe(120);
     expect(beatToSeconds(song, 8)).toBeCloseTo(4);
+  });
+});
+
+describe("notes one by one", () => {
+  const event = (id: string, startBeat: number) => ({
+    id,
+    type: "fretted" as const,
+    startBeat,
+    durationBeats: 1,
+    velocity: 1,
+    notes: [{ stringNumber: 1, fret: 3 }],
+  });
+  const song: Song = {
+    ...variableMeterSong,
+    tracks: [
+      {
+        ...variableMeterSong.tracks[0],
+        measures: [
+          { number: 1, events: [event("a", 0), event("b", 1.5), event("c", 1.5)] },
+          { number: 2, events: [] },
+          { number: 3, events: [event("d", 1)] },
+        ],
+      },
+    ],
+  };
+  const track = song.tracks[0];
+  const last = measureStartBeat(song, 3) + 1;
+
+  it("goes to the next and the previous note, over empty measures", () => {
+    expect(neighbourNoteBeat(song, track, 0, 1)).toBe(1.5);
+    expect(neighbourNoteBeat(song, track, 1.5, 1)).toBe(last);
+    expect(neighbourNoteBeat(song, track, last, -1)).toBe(1.5);
+    expect(neighbourNoteBeat(song, track, 1.6, -1)).toBe(1.5);
+  });
+
+  it("stays at the first and the last note", () => {
+    expect(neighbourNoteBeat(song, track, 0, -1)).toBeNull();
+    expect(neighbourNoteBeat(song, track, last, 1)).toBeNull();
+  });
+
+  it("names a beat from 1, with two digits at most", () => {
+    expect([0, 1.5, 1 / 3, 2.25].map(formatBeatInMeasure)).toEqual(["1", "2.5", "1.33", "3.25"]);
   });
 });

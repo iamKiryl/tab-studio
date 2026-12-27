@@ -28,5 +28,15 @@ export default {
       },
     },
   },
-  plugins: [],
+  plugins: [
+    // Low windows, by height. Not `screens`: with a raw query there, Tailwind drops `max-sm:` and
+    // the like. These come before the width variants, so a class that has to win over one names
+    // both: `max-sm:low:h-7`.
+    ({ addVariant }) => {
+      // A small phone upright, Safari's bars open: the neck and a whole system fit, made smaller.
+      addVariant("low", "@media (max-height: 620px)");
+      // A phone on its side: there is room for the tab only, and the neck scrolls away with the page.
+      addVariant("flat", "@media (max-height: 480px)");
+    },
+  ],
 };

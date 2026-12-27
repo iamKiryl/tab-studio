@@ -17,6 +17,9 @@ interface SongTimeline {
 const timelineCache = new WeakMap<Song, SongTimeline>();
 const tempoMapCache = new WeakMap<Song, TempoSegment[]>();
 
+/** Closer than this, the cursor is on the note: half of a 128th. */
+const SAME_NOTE_BEATS = 1 / 64;
+
 export function beatsPerMeasure(song: Song) {
   return song.timeSignature.beatsPerMeasure;
 }
@@ -89,6 +92,26 @@ export function formatBeatTime(song: Song, beat: number) {
   const measure = beatToMeasureNumber(song, beat);
   const localBeat = beatWithinMeasure(song, beat) + 1;
   return `${measure}.${localBeat.toFixed(2).padStart(4, "0")}`;
+}
+
+/** A beat of a measure as people count it, from 1: "3", "2.5", "1.33". */
+export function formatBeatInMeasure(localBeat: number) {
+  return String(Number((localBeat + 1).toFixed(2)));
+}
+
+/** Where the track's next (1) or previous (-1) note is struck, or null at the end of its notes. */
+export function neighbourNoteBeat(song: Song, track: Track, beat: number, direction: 1 | -1): number | null {
+  let nearest: number | null = null;
+  for (const measure of track.measures) {
+    for (const event of measure.events) {
+      const start = eventAbsoluteBeat(song, measure, event);
+      const ahead = (start - beat) * direction > SAME_NOTE_BEATS;
+      if (ahead && (nearest === null || (start - nearest) * direction < 0)) {
+        nearest = start;
+      }
+    }
+  }
+  return nearest;
 }
 
 /** Tempo in quarter-note BPM at an absolute beat, before the practice speed is applied. */

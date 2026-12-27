@@ -5,9 +5,12 @@ import { getImportedAlphaTabScore } from "../song-import/importSongFile";
 import {
   countInClicksLeft,
   countInPlan,
+  heardReport,
   interpolateReportedBeat,
+  settleLatency,
   type CountInPlan,
   type ExternalPlaybackClock,
+  type SoundReport,
 } from "./playbackClock";
 import {
   measuresPlayedAfter,
@@ -902,10 +905,22 @@ export function useAlphaSynthAudio(
     // The synth reports the position of the samples it has handed to the audio output.
     // That position, less the output latency, is the master clock for the cursor.
     const nowSeconds = () => performance.now() / 1000;
-    let report: { performanceBeat: number; receivedAt: number } | null = null;
+    let report: SoundReport | null = null;
+    // The end of the last pass of a loop, shown while it is still heard.
+    let passEnd: { lastReport: SoundReport; wrappedAt: number } | null = null;
     let seekRequestedAt: number | null = null;
     // After the last note the synth rewinds itself to the start; that is not a position to show.
     let ended = false;
+    let shownLatency: { seconds: number; readAt: number } | null = null;
+    const latencySeconds = (now: number) => {
+      const seconds = settleLatency(
+        shownLatency?.seconds ?? null,
+        outputLatencySeconds(session),
+        now - (shownLatency?.readAt ?? now),
+      );
+      shownLatency = { seconds, readAt: now };
+      return seconds;
+    };
 
     const unregisterFinished = session.player.finished.on(() => {
       if (session.player.isLooping) {
@@ -920,6 +935,7 @@ export function useAlphaSynthAudio(
         return;
       }
       const resumeTick = resumeTickRef.current;
+      const resumed = resumeTick !== null;
       if (resumeTick !== null) {
         if (Math.abs(args.currentTick - resumeTick) > session.generatedMidi.division) {
           return;
@@ -927,6 +943,7 @@ export function useAlphaSynthAudio(
         resumeTickRef.current = null;
       }
       const receivedAt = nowSeconds();
+      const wrapped = args.isSeek && seekRequestedAt === null && session.player.isLooping;
       if (seekRequestedAt !== null) {
         if (!args.isSeek && receivedAt - seekRequestedAt < SEEK_SETTLE_SECONDS) {
           return;
@@ -935,7 +952,13 @@ export function useAlphaSynthAudio(
       }
       const performanceBeat = midiTickToPerformanceBeat(session, args.currentTick);
       performanceBeatRef.current = performanceBeat;
-      report = { performanceBeat, receivedAt };
+      if (wrapped && report && performanceBeat < report.performanceBeat) {
+        passEnd = { lastReport: report, wrappedAt: receivedAt };
+      }
+      // After a resume the sound goes on from where the synth was, ahead of what is heard: the
+      // cursor goes on too. After any other move it waits at the new place for the first sound.
+      const startedFrom = args.isSeek && !resumed ? performanceBeat : report?.startedFrom ?? 0;
+      report = { performanceBeat, receivedAt, startedFrom };
     });
 
     const clicksLeft = () => {
@@ -948,7 +971,7 @@ export function useAlphaSynthAudio(
       if (left === 0) {
         // The music starts now: follow the synth from the start beat.
         countInRef.current = null;
-        report = { performanceBeat: countIn.performanceBeat, receivedAt: nowSeconds() };
+        report = { performanceBeat: countIn.performanceBeat, receivedAt: nowSeconds(), startedFrom: countIn.performanceBeat };
       }
       return left;
     };
@@ -967,16 +990,22 @@ export function useAlphaSynthAudio(
           return null;
         }
         // Move along the performance timeline, so a repeat jump shows up only when it is heard.
-        const reportedScoreBeat = toScoreBeat(session, song, report.performanceBeat);
+        const now = nowSeconds();
+        const latency = latencySeconds(now);
+        const heard = heardReport(report, passEnd, now, latency);
+        if (heard === report) {
+          passEnd = null;
+        }
+        const reportedScoreBeat = toScoreBeat(session, song, heard.performanceBeat);
         const audibleScoreBeat = interpolateReportedBeat(
           song,
-          { beat: reportedScoreBeat, receivedAt: report.receivedAt },
-          nowSeconds(),
+          { beat: reportedScoreBeat, receivedAt: heard.receivedAt },
+          now,
           speed,
-          outputLatencySeconds(session),
+          latency,
         );
-        const performanceBeat = report.performanceBeat + (audibleScoreBeat - reportedScoreBeat);
-        return toScoreBeat(session, song, performanceBeat);
+        const performanceBeat = heard.performanceBeat + (audibleScoreBeat - reportedScoreBeat);
+        return toScoreBeat(session, song, Math.max(heard.startedFrom, performanceBeat));
       },
       seek: (beat) => {
         const performanceBeat = toPerformanceBeat(session, song, beat, performanceBeatRef.current);
@@ -991,7 +1020,8 @@ export function useAlphaSynthAudio(
         });
         seekRequestedAt = nowSeconds();
         ended = false;
-        report = { performanceBeat, receivedAt: seekRequestedAt };
+        report = { performanceBeat, receivedAt: seekRequestedAt, startedFrom: performanceBeat };
+        passEnd = null;
       },
     };
 

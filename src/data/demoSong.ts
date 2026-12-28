@@ -29,6 +29,26 @@ const fretted = (
   })),
 });
 
+const ARRIVING = new Set<Technique | undefined>(["hammer-on", "pull-off", "slide"]);
+
+/** Marks the notes slurred or slid into from the note before on the same string: they are not picked. */
+const withLegato = (measures: Measure[]): Measure[] => {
+  let before: NoteEvent | undefined;
+  return measures.map((measure) => ({
+    ...measure,
+    events: measure.events.map((event) => {
+      const previous = before;
+      before = event;
+      if (event.type !== "fretted" || previous?.type !== "fretted") {
+        return event;
+      }
+      const isLegato = ({ stringNumber, technique }: (typeof event.notes)[number]) =>
+        ARRIVING.has(technique ?? event.technique) && previous.notes.some((note) => note.stringNumber === stringNumber);
+      return { ...event, notes: event.notes.map((note) => (isLegato(note) ? { ...note, legato: true } : note)) };
+    }),
+  }));
+};
+
 const drum = (
   id: string,
   startBeat: number,
@@ -359,7 +379,7 @@ export const demoSong = {
       color: "#4f46e5",
       muted: false,
       solo: false,
-      measures: rhythmMeasures,
+      measures: withLegato(rhythmMeasures),
     },
     {
       id: "lead-guitar",
@@ -369,7 +389,7 @@ export const demoSong = {
       color: "#e11d48",
       muted: false,
       solo: false,
-      measures: leadMeasures,
+      measures: withLegato(leadMeasures),
     },
     {
       id: "bass",
@@ -379,7 +399,7 @@ export const demoSong = {
       color: "#0891b2",
       muted: false,
       solo: false,
-      measures: bassMeasures,
+      measures: withLegato(bassMeasures),
     },
     {
       id: "drums",

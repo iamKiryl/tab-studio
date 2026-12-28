@@ -176,6 +176,9 @@ function convertRhythm(bar: model.Bar): RhythmBeat[] {
     });
 }
 
+/** alphaTab's `SlideOutType.Legato`; its enums are not there until the library is loaded. */
+const LEGATO_SLIDE = 2 satisfies model.SlideOutType;
+
 function convertBeat(
   beat: model.Beat,
   id: string,
@@ -198,6 +201,8 @@ function convertBeat(
         noteName: midiToNoteName(note.realValue),
         technique: getTechnique(note, beat),
         ...(note.isTieDestination ? { tied: true } : {}),
+        ...(note.isHammerPullDestination || note.slideOrigin?.slideOutType === LEGATO_SLIDE ? { legato: true } : {}),
+        ...(note.isDead ? { dead: true } : {}),
       }));
 
     if (notes.length === 0) {

@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { countHits } from "../note-check/noteCheck";
 import type { NoteCheckControl } from "../note-check/useNoteCheck";
 import type { RoundEndListener } from "../playback/usePlaybackEngine";
 import { usePersistentState, type Validator } from "../settings/settings";
@@ -12,6 +11,7 @@ export interface TrainerRange {
 }
 
 const DEFAULT_RANGE: TrainerRange = { from: 0.6, to: 1 };
+const BEAT_EPSILON = 1e-6;
 
 export const isTrainerRange: Validator<TrainerRange> = (value) => {
   const { from, to } = (value ?? {}) as Partial<TrainerRange>;
@@ -33,7 +33,10 @@ export function useTempoTrainer({ loopRange, setSpeed, setRoundEndListener, note
   const [trainer] = useState(() => new TempoTrainer());
   const [lastRound, setLastRound] = useState<{ count: NoteCount; raisesNext: boolean } | null>(null);
   const checked = useMemo(
-    () => listening && loopRange !== undefined && countHits(expected, new Map(), loopRange).total > 0,
+    () =>
+      listening &&
+      loopRange !== undefined &&
+      expected.some(({ beat }) => beat >= loopRange.startBeat - BEAT_EPSILON && beat < loopRange.endBeat - BEAT_EPSILON),
     [expected, listening, loopRange],
   );
 
@@ -63,8 +66,8 @@ export function useTempoTrainer({ loopRange, setSpeed, setRoundEndListener, note
     });
     const unsubscribe =
       checked && loopRange
-        ? subscribePasses(({ number, ended, verdicts }) => {
-            trainer.checkRound({ pass: number, ended, ...countHits(expected, verdicts, loopRange) });
+        ? subscribePasses(({ number, ended, countHits }) => {
+            trainer.checkRound({ pass: number, ended, ...countHits(loopRange.endBeat) });
             publish();
           })
         : undefined;
@@ -72,7 +75,7 @@ export function useTempoTrainer({ loopRange, setSpeed, setRoundEndListener, note
       setRoundEndListener(null);
       unsubscribe?.();
     };
-  }, [checked, expected, loopRange, on, range.to, setRoundEndListener, subscribePasses, trainer]);
+  }, [checked, loopRange, on, range.to, setRoundEndListener, subscribePasses, trainer]);
 
   const toggle = useCallback(() => {
     if (!on) {

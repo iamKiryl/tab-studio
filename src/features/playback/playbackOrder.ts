@@ -3,9 +3,12 @@ import type { Song } from "../../types/song";
 import {
   beatToMeasureNumber,
   clampBeat,
+  measureBeatRange,
   measureDurationBeats,
   measureStartBeat,
   songTotalBeats,
+  songTotalMeasures,
+  tempoAtBeat,
 } from "../../utils/musicTime";
 
 /**
@@ -16,6 +19,8 @@ export interface PlayedMeasure {
   measureNumber: number;
   startBeat: number;
   endBeat: number;
+  /** The tempos it is played at, each from so many beats into it on; the first from its start. */
+  tempos: ReadonlyArray<{ beat: number; bpm: number }>;
 }
 
 /** The order in which the synthesizer plays the score's measures. */
@@ -38,8 +43,33 @@ export function playbackOrderFromTickLookup(
     measureNumber: bar.masterBar.index + 1,
     startBeat: bar.start / division,
     endBeat: bar.end / division,
+    // Not always the score's: back at a repeat start, a tempo changed since then stays.
+    tempos: bar.tempoChanges.map(({ tick, tempo }) => ({ beat: (tick - bar.start) / division, bpm: tempo })),
   }));
   return { measures, totalBeats: measures[measures.length - 1].endBeat };
+}
+
+/** The order for a song played straight through, as it is written. */
+export function straightOrder(song: Song): PlaybackOrder {
+  const measures = Array.from({ length: songTotalMeasures(song) }, (_, index) => {
+    const { startBeat, endBeat } = measureBeatRange(song, index + 1);
+    const changes = (song.tempoChanges ?? []).filter(({ beat }) => beat > startBeat && beat < endBeat);
+    return {
+      measureNumber: index + 1,
+      startBeat,
+      endBeat,
+      tempos: [startBeat, ...changes.map(({ beat }) => beat)].map((beat) => ({ beat: beat - startBeat, bpm: tempoAtBeat(song, beat) })),
+    };
+  });
+  return { measures, totalBeats: songTotalBeats(song) };
+}
+
+/** Seconds from the start of a played measure to so many beats into it, at full speed. */
+export function secondsIntoMeasure({ tempos }: PlayedMeasure, beats: number) {
+  return tempos.reduce((seconds, { beat, bpm }, index) => {
+    const until = Math.min(beats, tempos[index + 1]?.beat ?? Infinity);
+    return index === 0 || until > beat ? seconds + ((until - beat) * 60) / bpm : seconds;
+  }, 0);
 }
 
 /** The score position heard at a performance position. Past the last measure is the song end. */
@@ -73,23 +103,9 @@ export function scoreToPerformanceBeat(
     return order.measures[0].startBeat;
   }
   const measureNumber = beatToMeasureNumber(song, beat);
-  const offset = beat - measureStartBeat(song, measureNumber);
-
-  let best: PlayedMeasure | null = null;
-  let bestDistance = Infinity;
-  for (const played of order.measures) {
-    if (played.measureNumber !== measureNumber) {
-      continue;
-    }
-    const candidate = played.startBeat + offset;
-    const distance = Math.abs(candidate - nearPerformanceBeat);
-    if (distance < bestDistance) {
-      best = played;
-      bestDistance = distance;
-    }
-  }
-  if (best) {
-    return best.startBeat + offset;
+  const closest = closestTo(nearPerformanceBeat, passesOf(song, order, beat));
+  if (closest !== null) {
+    return closest;
   }
 
   // The measure is never played (skipped by a jump): continue at the next one that is.
@@ -98,18 +114,45 @@ export function scoreToPerformanceBeat(
 }
 
 /**
- * The measures played after the one at a score position, in the order they are heard. Which pass
- * of a repeated measure it is comes from `nearPerformanceBeat`, as in `scoreToPerformanceBeat`.
+ * The same while a loop plays, a range of the performance timeline: the synthesizer does not
+ * leave it, so only the passes in it count, the song start's too. An ending that the loop
+ * passes over goes on at the loop's next measure. Null for a position outside the loop.
  */
-export function measuresPlayedAfter(
+export function scoreToLoopPerformanceBeat(
   song: Song,
   order: PlaybackOrder,
   scoreBeat: number,
+  loop: { startBeat: number; endBeat: number },
   nearPerformanceBeat: number,
-  count: number,
 ) {
-  const index = findPlayedIndex(order, scoreToPerformanceBeat(song, order, scoreBeat, nearPerformanceBeat));
-  return order.measures.slice(index + 1, index + 1 + count).map((played) => played.measureNumber);
+  const beat = clampBeat(song, scoreBeat);
+  const inLoop = (performanceBeat: number) =>
+    performanceBeat >= loop.startBeat - BEAT_EPSILON && performanceBeat < loop.endBeat - BEAT_EPSILON;
+  const closest = closestTo(nearPerformanceBeat, passesOf(song, order, beat).filter(inLoop));
+  if (closest !== null || beat < performanceToScoreBeat(song, order, loop.startBeat)) {
+    return closest;
+  }
+  const measureNumber = beatToMeasureNumber(song, beat);
+  return order.measures.find((played) => played.measureNumber > measureNumber && inLoop(played.startBeat))?.startBeat ?? null;
+}
+
+/** Where a score position is heard, once for each time its measure is played. */
+function passesOf(song: Song, order: PlaybackOrder, beat: number) {
+  const measureNumber = beatToMeasureNumber(song, beat);
+  const offset = beat - measureStartBeat(song, measureNumber);
+  return order.measures.filter((played) => played.measureNumber === measureNumber).map((played) => played.startBeat + offset);
+}
+
+function closestTo(target: number, beats: readonly number[]) {
+  return beats.reduce<number | null>(
+    (best, beat) => (best === null || Math.abs(beat - target) < Math.abs(best - target) ? beat : best),
+    null,
+  );
+}
+
+/** The measures as they are played from a performance position on, the one it is in first. */
+export function measuresFrom(order: PlaybackOrder, performanceBeat: number) {
+  return order.measures.slice(findPlayedIndex(order, performanceBeat));
 }
 
 /**

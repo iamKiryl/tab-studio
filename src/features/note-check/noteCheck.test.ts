@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { Song, Track } from "../../types/song";
-import { attackBeats, beatAtFrame, countHits, expectedNotes, judgePass, summarize, type Attempt } from "./noteCheck";
+import type { NoteEvent, Song, Track } from "../../types/song";
+import { straightOrder, type PlayedMeasure } from "../playback/playbackOrder";
+import { expectedStrikes, PassJudge, summarize, tabAttacks, type Attempt } from "./noteCheck";
+import { RunWay } from "./runWay";
 
 /** 120 BPM: a beat is 500 ms. */
 const track: Track = {
@@ -35,7 +37,7 @@ const track: Track = {
       number: 2,
       events: [
         { id: "d", type: "fretted", startBeat: 0, durationBeats: 0.5, velocity: 1, notes: [{ stringNumber: 3, fret: 0 }] },
-        { id: "e", type: "fretted", startBeat: 0.5, durationBeats: 0.5, velocity: 1, technique: "hammer-on", notes: [{ stringNumber: 3, fret: 2 }] },
+        { id: "e", type: "fretted", startBeat: 0.5, durationBeats: 0.5, velocity: 1, technique: "hammer-on", notes: [{ stringNumber: 3, fret: 2, legato: true }] },
         { id: "f", type: "fretted", startBeat: 1, durationBeats: 1, velocity: 1, notes: [{ stringNumber: 3, fret: 4 }] },
       ],
     },
@@ -52,47 +54,117 @@ const song: Song = {
   sections: [],
 };
 
-const expected = expectedNotes(song, track);
-const attacks = attackBeats(song, track);
-const played = (beat: number, midi: number | null): Attempt => ({ beat, midi });
-const judge = (attempts: Attempt[], nowBeat = 8, speed = 1) =>
-  judgePass({ song, speed, expected, attacks, attempts, fromBeat: 0, nowBeat });
+const expected = expectedStrikes(song, track);
+/** A strike of these notes, none for one without a clear pitch, so many beats into the pass. */
+const played = (beat: number, ...notes: number[]): Attempt => ({
+  ms: beat * 500,
+  midi: notes.length === 1 ? notes[0] : null,
+  soundsLike: (midis) => midis.length === notes.length && midis.every((midi, index) => Math.abs(midi - notes[index]) <= 0.5),
+});
+/** The song's measures as they are played, straight through unless told otherwise. */
+const playedMeasures = (...numbers: number[]): PlayedMeasure[] => {
+  const { measures } = straightOrder(song);
+  return numbers.length === 0 ? measures : numbers.map((number) => measures[number - 1]);
+};
+const passOf = ({ tab = tabAttacks(song, track), scoreBeat = 0, speed = 1, measures = playedMeasures() } = {}) =>
+  new PassJudge(new RunWay(song, tab, { scoreBeat, speed, measures }));
+const judge = (attempts: Attempt[], nowBeat = 8, pass = passOf()) => {
+  attempts.forEach((attempt) => pass.add(attempt));
+  pass.judge(nowBeat * 500);
+  return pass.verdicts;
+};
 
-describe("expected notes", () => {
-  it("takes the single notes in time order, without chords or legato notes", () => {
-    expect(expected.map((note) => [note.eventId, note.beat, note.midi])).toEqual([
-      ["a", 0, 40],
-      ["b", 1, 43],
-      ["c", 2, 45],
-      ["d", 4, 50],
-      ["f", 5, 54],
+/** What the tab has in one measure of these events. */
+function attacksOf(...events: Array<Pick<NoteEvent & { type: "fretted" }, "startBeat" | "notes" | "technique">>) {
+  const measure = {
+    number: 1,
+    events: events.map((event, index) => ({ id: `e${index}`, type: "fretted" as const, durationBeats: 1, velocity: 1, ...event })),
+  };
+  return tabAttacks(song, { ...track, measures: [measure] });
+}
+
+describe("expected strikes", () => {
+  it("takes notes and chords in time order, without legato notes", () => {
+    expect(expected.map((strike) => [strike.eventId, strike.beat, strike.midis])).toEqual([
+      ["a", 0, [40]],
+      ["b", 1, [43]],
+      ["c", 2, [45]],
+      ["chord", 3, [43, 47]],
+      ["d", 4, [50]],
+      ["f", 5, [54]],
     ]);
+    // The legato note starts too: what is struck there is not a late d.
+    expect(tabAttacks(song, track).map(({ beat }) => beat)).toEqual([0, 1, 2, 3, 4, 4.5, 5]);
+  });
+
+  it("takes the strings struck of a chord that holds others over", () => {
+    const [{ strikes, midis }] = attacksOf({ startBeat: 0, notes: [{ stringNumber: 1, fret: 0, tied: true }, { stringNumber: 2, fret: 2 }] });
+    expect(strikes[0].midis).toEqual([47]);
+    expect(midis).toEqual([40, 47]);
+  });
+
+  it("joins what two voices have on one beat: it sounds together", () => {
+    const attacks = attacksOf(
+      { startBeat: 0, notes: [{ stringNumber: 6, fret: 0 }] },
+      { startBeat: 0, notes: [{ stringNumber: 1, fret: 0 }] },
+      { startBeat: 1, notes: [{ stringNumber: 6, fret: 2 }] },
+    );
+    expect(attacks.map(({ strikes }) => strikes.map(({ eventId, midis }) => [eventId, midis]))).toEqual([
+      [["e0", [40, 64]], ["e1", [40, 64]]],
+      [["e2", [66]]],
+    ]);
+  });
+
+  it("knows what sounds from each beat on, a legato note too", () => {
+    const attacks = attacksOf(
+      { startBeat: 0, notes: [{ stringNumber: 3, fret: 0 }] },
+      { startBeat: 1, notes: [{ stringNumber: 3, fret: 2, legato: true }] },
+      { startBeat: 2, notes: [{ stringNumber: 3, fret: 2 }] },
+      { startBeat: 3, notes: [{ stringNumber: 2, fret: 2 }, { stringNumber: 1, fret: 0 }] },
+      { startBeat: 3.5, notes: [{ stringNumber: 3, fret: 2 }] },
+    );
+    expect(attacks.map(({ midis }) => midis)).toEqual([[50], [52], [52], [40, 47], [52]]);
+    expect(attacks.map(({ strikes }) => strikes.length)).toEqual([1, 0, 1, 1, 1]);
   });
 });
 
 describe("counting the notes hit", () => {
-  it("counts those of a stretch, also the ones not judged yet", () => {
-    const verdicts = judge([played(0, 40), played(1, 60), played(4, 50)], 4.2);
-    expect(countHits(expected, verdicts, { startBeat: 0, endBeat: 8 })).toEqual({ hits: 2, total: 5 });
-    expect(countHits(expected, verdicts, { startBeat: 1, endBeat: 4 })).toEqual({ hits: 0, total: 2 });
-    expect(countHits(expected, verdicts, { startBeat: 3, endBeat: 4 })).toEqual({ hits: 0, total: 0 });
+  it("counts those up to the end of a loop, also the ones not judged yet", () => {
+    const pass = passOf();
+    judge([played(0, 40), played(1, 60), played(4, 50)], 4.2, pass);
+    expect(pass.countHits(8)).toEqual({ hits: 2, total: 6 });
+    expect(pass.countHits(4)).toEqual({ hits: 1, total: 4 });
+  });
+
+  it("counts what is played: a repeated measure each time, one passed over not at all", () => {
+    const pass = passOf({ measures: playedMeasures(1, 1, 2) });
+    const measure = (from: number) => [played(from + 1, 43), played(from + 2, 45), played(from + 3, 43, 47)];
+    // One wrong note, the first time round; then all right.
+    const verdicts = judge([played(0, 41), ...measure(0), played(4, 40), ...measure(4), played(8, 50), played(9, 54)], 16, pass);
+    expect([...verdicts.values()].map(({ kind }) => kind)).toEqual(Array(6).fill("hit"));
+    expect(pass.countHits(8)).toEqual({ hits: 9, total: 10 });
+    expect(pass.countHits(4)).toEqual({ hits: 3, total: 4 });
+    // As after an ending that is left out: measure 1 is not on the way.
+    expect(passOf({ scoreBeat: 4, measures: playedMeasures(2) }).countHits(8)).toEqual({ hits: 0, total: 2 });
   });
 });
 
 describe("judging a pass", () => {
   it("passes notes struck in time and at pitch, within a slightly sharp or flat string", () => {
-    const verdicts = judge([played(0.04, 40.2), played(1, 42.7), played(2.08, 45), played(4, 50), played(5, 54)]);
-    expect([...verdicts.values()].map((verdict) => verdict.kind)).toEqual(["hit", "hit", "hit", "hit", "hit"]);
+    const verdicts = judge([played(0.04, 40.2), played(1, 42.7), played(2.08, 45), played(3, 43, 47), played(4, 50), played(5, 54)]);
+    expect([...verdicts.values()].map((verdict) => verdict.kind)).toEqual(["hit", "hit", "hit", "hit", "hit", "hit"]);
     expect(verdicts.get("a")!.offsetMs).toBeCloseTo(20);
   });
 
   it("says early or late past the tolerance, and wrong for another note", () => {
-    const verdicts = judge([played(-0.2, 40), played(1.3, 43), played(2, 46), played(4, null), played(5, 54)]);
-    expect(verdicts.get("a")).toEqual({ kind: "early", offsetMs: -100, playedMidi: 40 });
+    const verdicts = judge([played(-0.2, 40), played(1.3, 43), played(2, 46), played(3, 43), played(4), played(5, 54)]);
+    expect(verdicts.get("a")).toEqual({ kind: "early", offsetMs: -100, playedMidi: null });
     expect(verdicts.get("b")!.kind).toBe("late");
     expect(verdicts.get("b")!.offsetMs).toBeCloseTo(150);
     expect(verdicts.get("c")).toEqual({ kind: "wrong", offsetMs: 0, playedMidi: 46 });
-    expect(verdicts.get("d")!.kind).toBe("wrong");
+    // One string of the chord, which has no one note to name; and a sound without a clear pitch.
+    expect(verdicts.get("chord")).toEqual({ kind: "wrong", offsetMs: 0, playedMidi: null });
+    expect(verdicts.get("d")).toEqual({ kind: "wrong", offsetMs: 0, playedMidi: null });
   });
 
   it("misses a note once its window has closed, not before", () => {
@@ -111,37 +183,99 @@ describe("judging a pass", () => {
     const twice = judge([played(0, 40), played(0.06, 40)]);
     expect(twice.get("a")!.offsetMs).toBe(0);
     expect(twice.get("b")!.kind).toBe("missed");
-    // A strike for the chord is not taken as an early or late single note.
-    expect(judge([played(3, 43)]).get("c")!.kind).toBe("missed");
+    // A strike at the chord is not taken for a late note before it.
+    expect(judge([played(3, 45)]).get("c")!.kind).toBe("missed");
+  });
+
+  it("judges as it goes: a note's verdict may change until its window closes, not after", () => {
+    const pass = passOf();
+    pass.add(played(0.05, 41));
+    expect(pass.judge(50)).toBe(true);
+    expect(pass.verdicts.get("a")!.kind).toBe("wrong");
+    expect(pass.judge(75)).toBe(false);
+    // Struck again at once, now right.
+    pass.add(played(0.2, 40));
+    expect(pass.judge(125)).toBe(true);
+    expect(pass.verdicts.get("a")!.kind).toBe("late");
+    pass.judge(250);
+    pass.add(played(0.6, 40));
+    pass.judge(500);
+    expect(pass.verdicts.get("a")!.offsetMs).toBeCloseTo(100);
+    expect(pass.verdicts.get("b")).toMatchObject({ kind: "wrong", playedMidi: 40 });
+  });
+
+  it("does not say what rings at the start of a pass: it may start anywhere", () => {
+    const tab = attacksOf(
+      { startBeat: 0, notes: [{ stringNumber: 3, fret: 0 }] },
+      { startBeat: 1, notes: [{ stringNumber: 6, fret: 0 }] },
+      { startBeat: 1, notes: [{ stringNumber: 1, fret: 0 }] },
+      { startBeat: 2, notes: [{ stringNumber: 3, fret: 0 }] },
+    );
+    const pass = passOf({ tab, scoreBeat: 1 });
+    const told: Array<readonly number[] | null> = [];
+    [0, 500].forEach((ms) => pass.add({ ms, midi: null, soundsLike: (_, before) => told.push(before) > 0 }));
+    pass.judge(4000);
+    // The first beat, both voices of it at once, then the next strike.
+    expect(told).toEqual([null, [40, 64]]);
+    expect([...pass.verdicts.keys()]).toEqual(["e1", "e2", "e3"]);
+  });
+
+  it("passes a bend and a slide on their way, and no other note", () => {
+    const tab = attacksOf(
+      { startBeat: 0, technique: "bend", notes: [{ stringNumber: 3, fret: 7 }] },
+      { startBeat: 1, technique: "slide", notes: [{ stringNumber: 3, fret: 7 }] },
+      { startBeat: 2, notes: [{ stringNumber: 3, fret: 7 }] },
+    );
+    const kinds = (midi: number) => {
+      const verdicts = judge([0, 1, 2].map((beat) => played(beat, midi)), 8, passOf({ tab }));
+      return tab.map(({ strikes: [{ eventId }] }) => verdicts.get(eventId)!.kind);
+    };
+    expect(kinds(57)).toEqual(["hit", "hit", "hit"]);
+    expect(kinds(58)).toEqual(["hit", "wrong", "wrong"]);
+    expect(kinds(56)).toEqual(["wrong", "hit", "wrong"]);
+    expect(kinds(60)).toEqual(["wrong", "wrong", "wrong"]);
   });
 
   it("keeps the tolerance in heard milliseconds at a slower speed", () => {
-    // At half speed a beat lasts 1 s: 0.04 beats is 40 ms, in time; 0.08 beats is 80 ms, late.
-    expect(judge([played(0.04, 40)], 8, 0.5).get("a")!.kind).toBe("hit");
-    expect(judge([played(0.08, 40)], 8, 0.5).get("a")!.kind).toBe("late");
+    // At half speed the second note is 1 s into the pass.
+    const kind = (ms: number) => judge([{ ...played(0, 43), ms }], 8, passOf({ speed: 0.5 })).get("b")!.kind;
+    expect(kind(1040)).toBe("hit");
+    expect(kind(1080)).toBe("late");
   });
 
   it("checks only the notes of the pass, the one it starts on included", () => {
-    const verdicts = judgePass({ song, speed: 1, expected, attacks, attempts: [played(4, 50)], fromBeat: 4, nowBeat: 8 });
-    expect([...verdicts.keys()]).toEqual(["d", "f"]);
+    const from = (scoreBeat: number) => passOf({ scoreBeat, measures: playedMeasures(2) });
+    expect([...judge([played(0, 50)], 4, from(4)).keys()]).toEqual(["d", "f"]);
     // The song starts a tick after the beat it was started at.
-    const late = judgePass({ song, speed: 1, expected, attacks, attempts: [played(4, 50)], fromBeat: 4 + 1 / 960, nowBeat: 8 });
-    expect(late.get("d")!.kind).toBe("hit");
+    expect(judge([played(0, 50)], 4, from(4 + 1 / 960)).get("d")!.kind).toBe("hit");
+  });
+
+  it("follows a repeat: a measure played again gets its last verdicts", () => {
+    const pass = passOf({ measures: playedMeasures(1, 1, 2) });
+    const verdicts = judge([played(0, 41), played(1, 43)], 3.9, pass);
+    const kinds = () => ["a", "b", "c"].map((id) => verdicts.get(id)?.kind);
+    expect(kinds()).toEqual(["wrong", "hit", "missed"]);
+    // The first time's stay until the note comes again.
+    judge([played(4, 40)], 4.2, pass);
+    expect(kinds()).toEqual(["hit", "hit", "missed"]);
+    judge([played(5, 44), played(6, 45)], 8, pass);
+    expect(kinds()).toEqual(["hit", "wrong", "hit"]);
+  });
+
+  it("at a repeat, a note is told from the one played next, not the one written next", () => {
+    // Back from the chord at beat 3 to a, a beat later; 40 is wrong for it and right for a, early.
+    const verdicts = judge([played(3, 43, 47), played(3.7, 40)], 8, passOf({ measures: playedMeasures(1, 1) }));
+    expect(verdicts.get("a")).toEqual({ kind: "early", offsetMs: expect.closeTo(-150), playedMidi: null });
   });
 });
 
-describe("summary and clock", () => {
+describe("summary", () => {
   it("counts a pass overall and by measure", () => {
     const summary = summarize(expected, judge([played(0, 40), played(1.3, 43), played(4, 50)]));
-    expect(summary.counts).toEqual({ total: 5, hit: 2, early: 0, late: 1, wrong: 0, missed: 2 });
+    expect(summary.counts).toEqual({ total: 6, hit: 2, early: 0, late: 1, wrong: 0, missed: 3 });
     expect(summary.measures).toEqual([
-      { measureNumber: 1, counts: { total: 3, hit: 1, early: 0, late: 1, wrong: 0, missed: 1 } },
+      { measureNumber: 1, counts: { total: 4, hit: 1, early: 0, late: 1, wrong: 0, missed: 2 } },
       { measureNumber: 2, counts: { total: 2, hit: 1, early: 0, late: 0, wrong: 0, missed: 1 } },
     ]);
-  });
-
-  it("places a frame on the song's beats from the pass start, at its speed", () => {
-    const clock = { frame: 48_000, scoreBeat: 4, speed: 0.5 };
-    expect(beatAtFrame(song, clock, 48_000 + 48_000, 48_000)).toBeCloseTo(5);
   });
 });

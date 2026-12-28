@@ -34,8 +34,8 @@ export function tabNoteClassName(active: boolean, verdict?: VerdictKind, tied = 
   );
 }
 
-/** What the note check says of a note, for its tooltip. */
-export function verdictLabel(kind: VerdictKind, offsetMs: number | null, playedName: string | null) {
+/** What the note check says of a note or a chord, for its tooltip. */
+export function verdictLabel(kind: VerdictKind, offsetMs: number | null, playedName: string | null, chord = false) {
   const offset = offsetMs === null ? "" : ` (${offsetMs > 0 ? "+" : ""}${Math.round(offsetMs)} ms)`;
   switch (kind) {
     case "hit":
@@ -45,6 +45,9 @@ export function verdictLabel(kind: VerdictKind, offsetMs: number | null, playedN
     case "late":
       return `Late${offset}`;
     case "wrong":
+      if (chord) {
+        return `Another chord, or strings missing${offset}`;
+      }
       return playedName ? `Wrong note: ${playedName}${offset}` : `No clear note${offset}`;
     case "missed":
       return "Missed";

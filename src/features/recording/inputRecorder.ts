@@ -1,8 +1,10 @@
 import { speakersOf } from "../playback/outputFader";
 import type { InputChunk } from "./take";
 
-/** Frames per message from the recorder: about 85 ms at 48 kHz. */
+/** Frames per message from the recorder: about 85 ms at 48 kHz, few messages for a long take; */
 const CHUNK_FRAMES = 4096;
+/** and about 11 ms when each chunk is answered as it comes. */
+const LIVE_CHUNK_FRAMES = 512;
 
 /**
  * Collects the first channel of its input while armed and sends it in chunks, each with the
@@ -15,12 +17,12 @@ function recorderProcessor() {
     declare filled: number;
     declare firstFrame: number;
 
-    constructor() {
+    constructor(options: { processorOptions: { chunkFrames: number } }) {
       super();
       // Set here, not as class fields: the production build turns those into calls to a helper
       // outside this function, and only the function's own text reaches the audio thread.
       this.armed = false;
-      this.buffer = new Float32Array(CHUNK_FRAMES_IN);
+      this.buffer = new Float32Array(options.processorOptions.chunkFrames);
       this.filled = 0;
       this.firstFrame = 0;
       this.port.onmessage = (event: MessageEvent<{ cmd: string }>) => {
@@ -74,7 +76,6 @@ function recorderProcessor() {
   registerProcessor("take-recorder", TakeRecorderProcessor);
 }
 
-declare const CHUNK_FRAMES_IN: number;
 declare const currentFrame: number;
 declare function registerProcessor(name: string, processor: unknown): void;
 declare class AudioWorkletProcessor {
@@ -86,7 +87,7 @@ const modules = new WeakMap<BaseAudioContext, Promise<void>>();
 function loadRecorder(context: AudioContext) {
   let load = modules.get(context);
   if (!load) {
-    const source = `const CHUNK_FRAMES_IN = ${CHUNK_FRAMES};\n(${recorderProcessor.toString()})();`;
+    const source = `(${recorderProcessor.toString()})();`;
     const url = URL.createObjectURL(new Blob([source], { type: "text/javascript" }));
     load = context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
     modules.set(context, load);
@@ -133,6 +134,7 @@ export class InputRecorder {
       numberOfOutputs: 1,
       channelCount: 1,
       channelCountMode: "explicit",
+      processorOptions: { chunkFrames: onChunk ? LIVE_CHUNK_FRAMES : CHUNK_FRAMES },
     });
     // A node is run only when it leads to the speakers: through silence.
     const sink = new GainNode(context, { gain: 0 });

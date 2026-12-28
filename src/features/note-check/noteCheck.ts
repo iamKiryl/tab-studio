@@ -1,21 +1,41 @@
-import type { Song, Track } from "../../types/song";
+import type { FrettedNoteEvent, GuitarNote, Song, Technique, Track } from "../../types/song";
 import { frettedNoteMidi, isFrettedTrack } from "../../utils/guitar";
-import { advanceBeatBySeconds, beatToSeconds, eventAbsoluteBeat } from "../../utils/musicTime";
+import { eventAbsoluteBeat } from "../../utils/musicTime";
+import type { PlayedAttack, RunWay } from "./runWay";
 
-/** A single note of the tab to be played. */
-export interface ExpectedNote {
+/** A strike the tab asks for: a note, or the notes of a chord. */
+export interface ExpectedStrike {
   eventId: string;
   measureNumber: number;
   /** Absolute beat in the song. */
   beat: number;
-  midi: number;
+  /** The notes struck, low to high, each once. */
+  midis: number[];
+  /** How far from the notes it may sound as it starts, in semitones. */
+  glide: readonly number[];
 }
 
-/** A note the player struck, placed on the song's beats. */
-export interface Attempt {
+/** A beat where the tab has notes to sound anew, legato ones included. */
+export interface TabAttack {
+  /** Absolute beat in the song. */
   beat: number;
-  /** Fractional MIDI note number, or null when no clear pitch was found. */
+  /** All notes that sound from there, low to high. */
+  midis: number[];
+  /**
+   * What is picked there and can be checked: none, one, or one for each voice. What two voices
+   * have on one beat is struck, and heard, together: they differ in the event only.
+   */
+  strikes: ExpectedStrike[];
+}
+
+/** A strike the player made. */
+export interface Attempt {
+  /** When, in ms from the start of the pass. */
+  ms: number;
+  /** The note heard, as a fractional MIDI number, or null when no single pitch is clear. */
   midi: number | null;
+  /** Whether it sounds like these notes, after those the song has before them, if known. */
+  soundsLike: (midis: readonly number[], before: readonly number[] | null) => boolean;
 }
 
 export type VerdictKind = "hit" | "early" | "late" | "wrong" | "missed";
@@ -24,7 +44,7 @@ export interface NoteVerdict {
   kind: VerdictKind;
   /** How far from the beat the note was struck, in ms; null for a missed note. */
   offsetMs: number | null;
-  /** The note heard, rounded; null when missed or unclear. */
+  /** The note heard in place of the tab's, rounded; null when missed, unclear or a chord. */
   playedMidi: number | null;
 }
 
@@ -49,136 +69,186 @@ export const TIMING_TOLERANCE_MS = 50;
 const MAX_CATCH_MS = 200;
 /** and at most this share of the way to the neighbouring note. */
 const CATCH_SHARE = 0.5;
-/**
- * A pass starts a MIDI tick or so after the beat it was started at: a note on that beat is
- * still the pass's.
- */
-const PASS_START_SLACK_BEATS = 1 / 32;
-/** Within this many semitones (50 cents) a note is the right one. */
-const PITCH_TOLERANCE = 0.5;
+
+const NO_GLIDE = [0];
+/** Notes whose pitch moves right after the pick: on its way up in a bend, in or out in a slide. */
+const GLIDES: Partial<Record<Technique, readonly number[]>> = {
+  bend: [0, 0.5, 1, 1.5, 2],
+  slide: [0, -0.5, -1, -1.5, -2],
+};
 
 /**
- * Techniques sounded without a new attack: there is no onset to time them by, so they are
- * not checked.
+ * Whether a note can be checked. Tied and legato notes sound without a pick, so there is nothing
+ * to time them by; muted ones have no pitch.
  */
-const LEGATO = new Set(["hammer-on", "pull-off"]);
+export function isCheckable(note: GuitarNote) {
+  return !note.tied && !note.legato && !note.dead;
+}
 
-/** The tab's single notes, in time order; chords, legato and tied notes are left out. */
-export function expectedNotes(song: Song, track: Track): ExpectedNote[] {
+/** Where the tab has notes to sound anew, in time order. */
+export function tabAttacks(song: Song, track: Track): TabAttack[] {
   if (!isFrettedTrack(track) || !track.tuning?.length) {
     return [];
   }
-  const notes: ExpectedNote[] = [];
-  for (const measure of track.measures) {
-    for (const event of measure.events) {
-      if (event.type !== "fretted" || event.notes.length !== 1) {
-        continue;
-      }
-      const note = event.notes[0];
-      if (note.tied || LEGATO.has(note.technique ?? event.technique ?? "")) {
-        continue;
-      }
-      notes.push({
-        eventId: event.id,
-        measureNumber: measure.number,
-        beat: eventAbsoluteBeat(song, measure, event),
-        midi: frettedNoteMidi(track, note),
-      });
-    }
-  }
-  return notes.sort((a, b) => a.beat - b.beat);
+  return eventsByBeat(song, track).map(({ beat, events }) => {
+    const struck = events.flatMap((event) => event.notes.filter(isCheckable).map((note) => ({ event, note })));
+    const techniques = struck.map(({ event, note }) => note.technique ?? event.technique);
+    const strike = {
+      beat,
+      midis: midisOf(track, struck.map(({ note }) => note)),
+      glide: techniques.flatMap((technique) => (technique && GLIDES[technique] ? [GLIDES[technique]] : []))[0] ?? NO_GLIDE,
+    };
+    return {
+      beat,
+      midis: midisOf(track, events.flatMap((event) => event.notes.filter((note) => !note.dead))),
+      strikes: events
+        .filter((event) => struck.some((note) => note.event === event))
+        .map(({ id, measureNumber }) => ({ ...strike, eventId: id, measureNumber })),
+    };
+  });
 }
 
-/** Every beat where the tab has a note to strike, chords included: the neighbours of a note. */
-export function attackBeats(song: Song, track: Track): number[] {
-  const beats = new Set<number>();
+/** The tab's strikes that can be checked, in time order. */
+export function expectedStrikes(song: Song, track: Track): ExpectedStrike[] {
+  return tabAttacks(song, track).flatMap(({ strikes }) => strikes);
+}
+
+/** The pitches of notes, low to high, each once. */
+function midisOf(track: Track, notes: readonly GuitarNote[]) {
+  return [...new Set(notes.map((note) => frettedNoteMidi(track, note)))].sort((a, b) => a - b);
+}
+
+/** The events that sound anew, by the beat they start on. */
+function eventsByBeat(song: Song, track: Track) {
+  const byBeat = new Map<number, Array<FrettedNoteEvent & { measureNumber: number }>>();
   for (const measure of track.measures) {
     for (const event of measure.events) {
       if (event.type === "fretted" && event.notes.some((note) => !note.tied)) {
-        beats.add(eventAbsoluteBeat(song, measure, event));
+        const beat = eventAbsoluteBeat(song, measure, event);
+        byBeat.set(beat, [...(byBeat.get(beat) ?? []), { ...event, measureNumber: measure.number }]);
       }
     }
   }
-  return [...beats].sort((a, b) => a - b);
+  return [...byBeat.entries()].sort(([a], [b]) => a - b).map(([beat, events]) => ({ beat, events }));
+}
+
+/** Whether the player's strike sounds like one of the tab's; `before`: what may still ring. */
+export function sounds({ midis, glide }: ExpectedStrike, attempt: Pick<Attempt, "soundsLike">, before: readonly number[] | null) {
+  return glide.some((shift) => attempt.soundsLike(midis.map((midi) => midi + shift), before));
 }
 
 export function frequencyToMidi(frequency: number, a4 = 440) {
   return 69 + 12 * Math.log2(frequency / a4);
 }
 
-export interface JudgeOptions {
-  song: Song;
-  speed: number;
-  /** The tab's notes to check. */
-  expected: readonly ExpectedNote[];
-  /** Beats where the tab has any attack, for the catch windows. */
-  attacks: readonly number[];
-  /** What the player struck in this pass. */
-  attempts: readonly Attempt[];
-  /** The pass covers notes from this beat */
-  fromBeat: number;
-  /** up to the beat heard by now: a note's window must have closed before it counts as missed. */
-  nowBeat: number;
-  toleranceMs?: number;
+const MISSED: NoteVerdict = { kind: "missed", offsetMs: null, playedMidi: null };
+
+export function isSameVerdict(a: NoteVerdict | undefined, b: NoteVerdict) {
+  return a !== undefined && a.kind === b.kind && a.offsetMs === b.offsetMs && a.playedMidi === b.playedMidi;
 }
 
 /**
- * Pairs the tab's notes with what the player struck, each struck note with one note of the
- * tab at most, and says for each note of the pass whether it was hit, early, late, wrong or
- * missed. A note whose window is still open, with nothing struck in it yet, is left out.
- * Times are as heard, at the playback speed: a 50 ms tolerance is 50 ms at any speed.
+ * Judges a pass of the song as it goes. Every strike of the tab has a stretch of time around
+ * it, up to halfway to its neighbours; what the player strikes there is its: hit, early, late
+ * or wrong, and missed when the stretch closes with nothing in it. Of several, the closest that
+ * sounds right is taken. Times are as heard, at the playback speed: a 50 ms tolerance is 50 ms
+ * at any speed.
  */
-export function judgePass(options: JudgeOptions): Map<string, NoteVerdict> {
-  const { song, speed, expected, attacks, attempts, fromBeat, nowBeat } = options;
-  const tolerance = options.toleranceMs ?? TIMING_TOLERANCE_MS;
-  const ms = (beat: number) => beatToSeconds(song, beat, speed) * 1000;
-  const nowMs = ms(nowBeat);
-  const struck = attempts.map((attempt) => ({ ...attempt, ms: ms(attempt.beat), used: false }));
-  const verdicts = new Map<string, NoteVerdict>();
+export class PassJudge {
+  /**
+   * By event; of a strike whose stretch is still open, as things stand. An event that comes
+   * again in a repeat has its last verdict.
+   */
+  readonly verdicts = new Map<string, NoteVerdict>();
+  private readonly attacks: readonly PlayedAttack[];
+  /** What each attack got, each time round. */
+  private readonly kinds: Array<VerdictKind | undefined> = [];
+  private attempts: Attempt[] = [];
+  /** The first attack whose verdict may still change. */
+  private next = 0;
 
-  for (const note of expected) {
-    if (note.beat < fromBeat - PASS_START_SLACK_BEATS || note.beat > nowBeat) {
-      continue;
-    }
-    const at = ms(note.beat);
-    const index = attacks.findIndex((beat) => Math.abs(beat - note.beat) < 1e-6);
-    const previous = index > 0 ? ms(attacks[index - 1]) : -Infinity;
-    const next = index >= 0 && index < attacks.length - 1 ? ms(attacks[index + 1]) : Infinity;
-    const before = Math.min(MAX_CATCH_MS, (at - previous) * CATCH_SHARE);
-    const after = Math.min(MAX_CATCH_MS, (next - at) * CATCH_SHARE);
-
-    const inWindow = struck.filter((attempt) => !attempt.used && attempt.ms >= at - before && attempt.ms < at + after);
-    const right = (attempt: (typeof struck)[number]) =>
-      attempt.midi !== null && Math.abs(attempt.midi - note.midi) <= PITCH_TOLERANCE;
-    const closest = (candidates: typeof struck) =>
-      candidates.reduce<(typeof struck)[number] | null>(
-        (best, attempt) => (!best || Math.abs(attempt.ms - at) < Math.abs(best.ms - at) ? attempt : best),
-        null,
-      );
-    const match = closest(inWindow.filter(right)) ?? closest(inWindow);
-
-    if (!match) {
-      if (nowMs >= at + after) {
-        verdicts.set(note.eventId, { kind: "missed", offsetMs: null, playedMidi: null });
-      }
-      continue;
-    }
-    match.used = true;
-    const offsetMs = match.ms - at;
-    const playedMidi = match.midi === null ? null : Math.round(match.midi);
-    let kind: VerdictKind;
-    if (!right(match)) {
-      kind = "wrong";
-    } else if (offsetMs < -tolerance) {
-      kind = "early";
-    } else if (offsetMs > tolerance) {
-      kind = "late";
-    } else {
-      kind = "hit";
-    }
-    verdicts.set(note.eventId, { kind, offsetMs, playedMidi });
+  constructor(private readonly way: RunWay) {
+    this.attacks = way.attacks;
   }
-  return verdicts;
+
+  /** Takes a strike of the player's; they come in time order. */
+  add(attempt: Attempt) {
+    this.attempts.push(attempt);
+  }
+
+  /**
+   * Brings the verdicts up to a moment of the pass, in ms from its start: all that was struck
+   * before it has been added. Returns whether any has changed.
+   */
+  judge(nowMs: number) {
+    let changed = false;
+    for (let index = this.next; index < this.attacks.length && this.msOf(index) <= nowMs; index += 1) {
+      const at = this.msOf(index);
+      const from = at - this.reach(index, index - 1);
+      const to = at + this.reach(index, index + 1);
+      const closed = nowMs >= to;
+      const { strikes, before } = this.attacks[index];
+      const verdict = strikes.length > 0 ? (this.verdictOf(strikes[0], before, at, from, to) ?? (closed ? MISSED : null)) : null;
+      if (verdict) {
+        this.kinds[index] = verdict.kind;
+        for (const { eventId } of strikes) {
+          if (!isSameVerdict(this.verdicts.get(eventId), verdict)) {
+            this.verdicts.set(eventId, verdict);
+            changed = true;
+          }
+        }
+      }
+      if (closed) {
+        // Nothing more can come for this one, and the next ones do not reach back past it.
+        this.next = index + 1;
+        this.attempts = this.attempts.filter((attempt) => attempt.ms >= from);
+      }
+    }
+    return changed;
+  }
+
+  /**
+   * How many strikes there are from the start of the pass to where it first gets to this beat
+   * (the end of a loop), those still to come too, and how many of them were hit. A measure that
+   * is repeated on the way counts each time.
+   */
+  countHits(untilBeat: number) {
+    const until = this.way.secondsToEnd(untilBeat) ?? this.way.seconds;
+    let [hits, total] = [0, 0];
+    this.attacks.forEach(({ at, strikes }, index) => {
+      if (at < until - 1e-6) {
+        total += strikes.length;
+        hits += this.kinds[index] === "hit" ? strikes.length : 0;
+      }
+    });
+    return { hits, total };
+  }
+
+  private msOf(index: number) {
+    return this.attacks[index].at * 1000;
+  }
+
+  /** How far around an attack of the tab the player's may be, towards a neighbour. */
+  private reach(index: number, neighbour: number) {
+    return this.attacks[neighbour] ? Math.min(MAX_CATCH_MS, Math.abs(this.msOf(neighbour) - this.msOf(index)) * CATCH_SHARE) : MAX_CATCH_MS;
+  }
+
+  private verdictOf(strike: ExpectedStrike, before: readonly number[] | null, at: number, from: number, to: number): NoteVerdict | null {
+    const near = this.attempts
+      .filter(({ ms }) => ms >= from && ms < to)
+      .sort((a, b) => Math.abs(a.ms - at) - Math.abs(b.ms - at));
+    if (near.length === 0) {
+      return null;
+    }
+    const right = near.find((attempt) => sounds(strike, attempt, before));
+    if (!right) {
+      const [{ ms, midi }] = near;
+      return { kind: "wrong", offsetMs: ms - at, playedMidi: midi === null || strike.midis.length > 1 ? null : Math.round(midi) };
+    }
+    const offsetMs = right.ms - at;
+    const kind = offsetMs < -TIMING_TOLERANCE_MS ? "early" : offsetMs > TIMING_TOLERANCE_MS ? "late" : "hit";
+    return { kind, offsetMs, playedMidi: null };
+  }
 }
 
 function emptyCounts(): CheckCounts {
@@ -186,18 +256,18 @@ function emptyCounts(): CheckCounts {
 }
 
 /** Totals of a pass, overall and by measure. */
-export function summarize(expected: readonly ExpectedNote[], verdicts: ReadonlyMap<string, NoteVerdict>): CheckSummary {
+export function summarize(expected: readonly ExpectedStrike[], verdicts: ReadonlyMap<string, NoteVerdict>): CheckSummary {
   const counts = emptyCounts();
   const byMeasure = new Map<number, CheckCounts>();
-  for (const note of expected) {
-    const verdict = verdicts.get(note.eventId);
+  for (const strike of expected) {
+    const verdict = verdicts.get(strike.eventId);
     if (!verdict) {
       continue;
     }
-    let measure = byMeasure.get(note.measureNumber);
+    let measure = byMeasure.get(strike.measureNumber);
     if (!measure) {
       measure = emptyCounts();
-      byMeasure.set(note.measureNumber, measure);
+      byMeasure.set(strike.measureNumber, measure);
     }
     for (const target of [counts, measure]) {
       target.total += 1;
@@ -210,26 +280,4 @@ export function summarize(expected: readonly ExpectedNote[], verdicts: ReadonlyM
       .sort(([a], [b]) => a - b)
       .map(([measureNumber, measureCounts]) => ({ measureNumber, counts: measureCounts })),
   };
-}
-
-/** How many of the notes in a stretch of the song were hit, and how many there are. */
-export function countHits(
-  expected: readonly ExpectedNote[],
-  verdicts: ReadonlyMap<string, NoteVerdict>,
-  range: { startBeat: number; endBeat: number },
-) {
-  const notes = expected.filter((note) => note.beat >= range.startBeat - 1e-6 && note.beat < range.endBeat - 1e-6);
-  return { hits: notes.filter((note) => verdicts.get(note.eventId)?.kind === "hit").length, total: notes.length };
-}
-
-/** Where a pass of the song started: a frame of the context, the beat there and the speed. */
-export interface PassClock {
-  frame: number;
-  scoreBeat: number;
-  speed: number;
-}
-
-/** The song's beat heard at a frame of the pass (the pass plays straight on from its start). */
-export function beatAtFrame(song: Song, clock: PassClock, frame: number, sampleRate: number) {
-  return advanceBeatBySeconds(song, clock.scoreBeat, (frame - clock.frame) / sampleRate, clock.speed);
 }

@@ -14,8 +14,9 @@ Tab Studio plays Guitar Pro and MusicXML scores with a moving cursor, a live fre
 - **Practise.** Play at 0.5x to 1.25x speed, and loop a measure, a section, or any stretch from A to B. The tempo trainer starts slow and speeds up by 5% after each round; with Note check on, only after a clean one. There is a count-in and a metronome, too.
 - **Mix.** Set the volume and pan of every track, mute or solo it, watch its level, and add effects to it.
 - **Plug in your guitar.** Tune up, build a sound from eight effects or start from a preset, and take over a track of the song. The Drop pedal shifts your guitar up to 12 semitones down or up without retuning.
+- **Learn at your own pace.** With **Wait for me** on, the song stops at each note or chord until you play it, then goes on to the next one.
 - **Record a take.** Play over the song, listen back in time with it, and download a WAV file.
-- **Check your playing.** Each note turns green when you play it in time and red when it is early, late, wrong or missed, with a score for every measure.
+- **Check your playing.** Each note or chord turns green when you play it in time and red when it is early, late, wrong or missed, with a score for every measure.
 
 ![Note check: the first three measures of a bass part are green, the fourth is red because it was played late](docs/images/note-check.png)
 
@@ -41,7 +42,8 @@ Tab Studio plays Guitar Pro and MusicXML scores with a moving cursor, a live fre
 5. **Plug in.** Connect your guitar to an audio interface, put headphones on, and press **Connect guitar**. Allow the microphone when the browser asks: that is how it hears the interface.
 6. **Tune.** Press **Tuner** and play one string at a time.
 7. **Take over.** Press **Play … myself** to silence that track in the song and play it yourself.
-8. **Check yourself.** Pick a track with single notes (in the built-in song, **Lead Guitar** or **Bass**), turn on **Note check** at the end of the guitar panel, press **Play** and follow the tab.
+8. **Go note by note.** With a guitar or bass track on screen, press **Practice**, then **Wait for me**, then **Play**. The song stops at each note until you play it; **Skip** moves on without it.
+9. **Check yourself.** Turn **Wait for me** off. With a guitar or bass track on screen, turn on **Note check** at the end of the guitar panel, press **Play** and follow the tab.
 
 Steps 1–4 need no guitar.
 
@@ -51,13 +53,14 @@ Steps 1–4 need no guitar.
 |---|---|
 | <kbd>Space</kbd> | Play or pause |
 | <kbd>←</kbd> <kbd>→</kbd> | Previous or next measure |
-| <kbd>Shift</kbd> + <kbd>←</kbd> <kbd>→</kbd> | Previous or next note of the track you see |
+| <kbd>Shift</kbd> + <kbd>←</kbd> <kbd>→</kbd> | Previous or next note of the track you see; with **Wait for me** on, <kbd>→</kbd> skips the note |
 | <kbd>L</kbd> | Loop the current section |
 | <kbd>A</kbd> <kbd>B</kbd> | Start and end a loop at the cursor, also while the song plays |
 
 ## Good to know
 
-- **Note check covers single notes that you pick.** It skips chords, tied notes, and legato such as hammer-ons. On a track that has only those, it offers the tracks it can check.
+- **Note check and Wait for me cover the notes and chords that you pick.** It skips tied notes, muted notes, and legato such as hammer-ons. It hears a chord as a whole: it will not tell you which string was off, and a string left out or a fret off can go unnoticed, most of all in a big chord. It hears a guitar better than a bass, and separate notes better than ones that ring into each other.
+- **Wait for me needs your guitar connected.** While it is on, Note check is off, because there is no time to keep. It rests while a take records or plays.
 - **Wear headphones** and turn off Direct Monitor on your interface, or you will hear the guitar twice.
 - **For the most exact timing**, connect the interface's output to its input with a cable once and press **Measure with a cable**.
 - **Your library lives in this browser**, on this device only: clearing the site's data removes it, so keep the original files. Safari also clears the data of a site you have not opened for a week, unless you have installed it (**Share**, then **Add to Home Screen** or **Add to Dock**). An app installed from Safari has a library of its own.
@@ -96,7 +99,8 @@ Everything runs in the browser; there is no server.
 2. alphaTab's synthesizer plays the song from a sound bank. A track with effects gets a synthesizer of its own, kept in step with the others.
 3. The effects, the mixer and the guitar input are built on Web Audio. The time-critical parts run on the audio thread.
 4. The cursor follows the audio clock, not a timer, so what you see stays with what you hear.
-5. Note check finds the start and the pitch of each note you play, takes off the delay of your audio interface, and compares the result with the tab.
+5. Note check finds the start of each note or chord you play, takes off the delay of your audio interface, and checks whether the sound that began there has the overtones of what the tab asks for.
+6. Wait for me stops the sound where it leaves the synthesizer, on an exact sample, and goes on from the next one. Nothing is lost, and if you play in time you will not hear it stop.
 
 Built with React, TypeScript, Vite and Tailwind CSS.
 

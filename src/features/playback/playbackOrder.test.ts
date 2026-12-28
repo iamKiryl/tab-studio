@@ -3,10 +3,11 @@ import { describe, expect, it } from "vitest";
 import repeatsFixture from "../../../test-fixtures/repeats.musicxml?raw";
 import { convertAlphaTabScore } from "../song-import/importSongFile";
 import {
-  measuresPlayedAfter,
+  measuresFrom,
   performanceToScoreBeat,
   playbackOrderFromTickLookup,
   scoreRangeToPerformance,
+  scoreToLoopPerformanceBeat,
   scoreToPerformanceBeat,
 } from "./playbackOrder";
 
@@ -50,8 +51,10 @@ describe("playback order", () => {
   it("tells what is played next in each pass of a repeat", () => {
     const { song, order } = load(REPEAT);
     // Measure 3 starts at score beat 8: heard at 8 in the first pass, at 16 in the second.
-    expect(measuresPlayedAfter(song, order, 11, 11.1, 2)).toEqual([2, 3]);
-    expect(measuresPlayedAfter(song, order, 11, 19.1, 2)).toEqual([4]);
+    const from = (near: number) =>
+      measuresFrom(order, scoreToPerformanceBeat(song, order, 11, near)).map((played) => played.measureNumber);
+    expect(from(11.1)).toEqual([3, 2, 3, 4]);
+    expect(from(19.1)).toEqual([3, 4]);
   });
 
   it("moves the cursor back to the repeat start on the second pass", () => {
@@ -80,8 +83,8 @@ describe("playback order", () => {
     const { song } = load(REPEAT);
     const order = {
       measures: [
-        { measureNumber: 1, startBeat: 0, endBeat: 4 },
-        { measureNumber: 3, startBeat: 4, endBeat: 8 },
+        { measureNumber: 1, startBeat: 0, endBeat: 4, tempos: [{ beat: 0, bpm: 120 }] },
+        { measureNumber: 3, startBeat: 4, endBeat: 8, tempos: [{ beat: 0, bpm: 120 }] },
       ],
       totalBeats: 8,
     };
@@ -127,6 +130,28 @@ describe("playback order", () => {
       startBeat: 4,
       endBeat: 16,
     });
+  });
+
+  it("in a loop, goes only to what the loop plays", () => {
+    const { song, order } = load(VOLTAS);
+    // Played as 1 2 1 3 4, the loop from 1 to 3 is the second pass: 1 3.
+    const loop = scoreRangeToPerformance(song, order, { startBeat: 0, endBeat: 12 }, 0);
+    const go = (scoreBeat: number, near = loop.startBeat) => scoreToLoopPerformanceBeat(song, order, scoreBeat, loop, near);
+    // The start of the song too, wherever playback was.
+    expect([go(0), go(0, 0), go(2, 0), go(9)]).toEqual([8, 8, 10, 13]);
+    // The first ending is passed over: on to the second.
+    expect([go(4), go(6.5)]).toEqual([12, 12]);
+    // Outside the loop.
+    expect([go(12), go(15), go(16)]).toEqual([null, null, null]);
+  });
+
+  it("in a loop between beats, tells what is outside it in its first and last measures", () => {
+    const { song, order } = load(REPEAT);
+    // From beat 3 of measure 2 to beat 3 of measure 3, in the second time round: 1 2 3 2 3 4.
+    const loop = scoreRangeToPerformance(song, order, { startBeat: 6, endBeat: 10 }, 14);
+    expect(loop).toEqual({ startBeat: 14, endBeat: 18 });
+    const go = (scoreBeat: number) => scoreToLoopPerformanceBeat(song, order, scoreBeat, loop, 0);
+    expect([go(4), go(5.9), go(6), go(8), go(9.9), go(10), go(11)]).toEqual([null, null, 14, 16, 17.9, null, null]);
   });
 
   it("is the identity for a score without repeats", () => {

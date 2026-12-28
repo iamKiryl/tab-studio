@@ -21,7 +21,7 @@ import {
 import { cn } from "../../utils/classNames";
 import { measureScrollTarget, readVisibleBand } from "./autoScroll";
 import { laneHitClassName, tabNoteClassName, verdictLabel } from "./tabNoteStyles";
-import type { NoteVerdict } from "../../features/note-check/noteCheck";
+import { isCheckable, type NoteVerdict } from "../../features/note-check/noteCheck";
 import { marksInMeasure, NO_MARKS, type LoopMarks } from "../../features/practice/loopMarks";
 import {
   DRUM_LANES,
@@ -354,9 +354,14 @@ const FrettedLane = memo(function FrettedLane({
             const alignToMeasureEnd = left > 96;
             const active = activeEventIds.has(event.id);
             const technique = formatTechnique(note.technique ?? event.technique);
-            const verdict = verdicts.get(event.id);
+            const verdict = isCheckable(note) ? verdicts.get(event.id) : undefined;
             const judgement = verdict
-              ? verdictLabel(verdict.kind, verdict.offsetMs, verdict.playedMidi === null ? null : midiToNoteName(verdict.playedMidi, true))
+              ? verdictLabel(
+                  verdict.kind,
+                  verdict.offsetMs,
+                  verdict.playedMidi === null ? null : midiToNoteName(verdict.playedMidi, true),
+                  event.notes.filter(isCheckable).length > 1,
+                )
               : undefined;
 
             return (

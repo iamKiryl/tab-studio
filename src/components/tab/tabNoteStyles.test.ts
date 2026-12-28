@@ -67,6 +67,7 @@ describe("note check colours", () => {
     expect(verdictLabel("early", -61, "E2")).toBe("Early (-61 ms)");
     expect(verdictLabel("wrong", 3, "F2")).toBe("Wrong note: F2 (+3 ms)");
     expect(verdictLabel("wrong", 3, null)).toBe("No clear note (+3 ms)");
+    expect(verdictLabel("wrong", 3, null, true)).toBe("Another chord, or strings missing (+3 ms)");
     expect(verdictLabel("missed", null, null)).toBe("Missed");
   });
 });

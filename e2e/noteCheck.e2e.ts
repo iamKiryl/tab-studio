@@ -184,7 +184,6 @@ test.describe("a song with repeats", () => {
     await press(practice.getByRole("button", { name: /start \(A\)/ }));
     await timeline.fill("11.5");
     await press(practice.getByRole("button", { name: /end \(B\)/ }));
-    await timeline.fill("2");
     await press(practice.getByRole("button", { name: "Trainer" }));
     await practice.getByRole("combobox", { name: "Trainer start speed" }).selectOption("0.9");
     await press(page.getByRole("button", { name: "Play", exact: true }));

@@ -149,6 +149,50 @@ test("a loop out of a first ending goes the way the score does, and is not start
   expect(measures.slice(0, 5)).toEqual([2, 1, 3, 2, 1]);
 });
 
+for (const [from, start] of [
+  ["the start of the song", 0],
+  ["inside it", 2],
+  ["the ending it passes over", 5],
+] as const) {
+  test(`a loop over the endings goes round and round from ${from} (1.15)`, async ({ page }) => {
+    await page.addInitScript(tapAudioOutput);
+    await openScore(page, "repeats.musicxml", "Repeat Check");
+    await openPractice(page);
+    // Measures 1 to 3 are played in a row the second time only, as 1 3: eight beats, 4 seconds.
+    await loopBeats(page, 0, 11.5);
+    await page.getByRole("slider", { name: "Timeline" }).fill(String(start));
+    await press(page.getByRole("button", { name: "Play", exact: true }));
+    // From the ending that is passed over, the loop goes on at the second one (measure 3).
+    await expect.poll(() => timelineBeat(page), { timeout: 20_000 }).toBeGreaterThan(start === 5 ? 8 : start + 0.1);
+    const samples = await page.evaluate(async () => {
+      const timeline = document.querySelector<HTMLInputElement>('input[aria-label="Timeline"]')!;
+      const readPeak = (window as unknown as { __outputPeak: () => number }).__outputPeak;
+      const taken: Array<{ t: number; beat: number; peak: number }> = [];
+      const from = performance.now();
+      while (performance.now() - from < 13_000) {
+        await new Promise((resolve) => setTimeout(resolve, 25));
+        taken.push({ t: (performance.now() - from) / 1000, beat: Number(timeline.value), peak: readPeak() });
+      }
+      return taken;
+    });
+    const measures = samples
+      // The slider rounds to 0.01: the last moment of a measure reads as the start of the next.
+      .filter(({ beat }) => beat % 4 !== 0)
+      .map(({ beat }) => Math.floor(beat / 4) + 1)
+      .filter((measure, index, all) => measure !== all[index - 1]);
+    expect(new Set(measures)).toEqual(new Set([1, 3]));
+    // Three times back to the start, and heard all the way.
+    expect(roundsOf(samples).length).toBeGreaterThanOrEqual(4);
+    let heardAt = 0;
+    let longestSilence = 0;
+    for (const { t, peak } of samples) {
+      longestSilence = Math.max(longestSilence, t - heardAt);
+      heardAt = peak > 0.003 ? t : heardAt;
+    }
+    expect(longestSilence).toBeLessThan(0.5);
+  });
+}
+
 /** Watches the loop: for each round the speed shown, and the one the cursor really moved at. */
 async function watchRounds(page: Page, durationMs: number) {
   const samples = await page.evaluate(async (duration) => {

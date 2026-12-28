@@ -80,24 +80,25 @@ const fretted = (id: string, startBeat: number, durationBeats: number, notes: Ar
 });
 
 describe("the demo song, played right", () => {
-  const [rhythm, lead, bass] = demoSong.tracks;
+  // Playing and hearing a whole track takes seconds on a slow machine: once for all the tests.
+  const [rhythm, lead, bass] = demoSong.tracks.slice(0, 3).map((track) => {
+    const song = solo(track);
+    return { song, strikes: hear(song) };
+  });
 
   it.each([
     ["chords", rhythm],
     ["a melody with bends and slides", lead],
     ["a bass line", bass],
-  ])("%s: at least 95 in 100 are in time and right", (_, track) => {
-    const song = solo(track);
-    const { hit, total } = check(song, hear(song));
+  ])("%s: at least 95 in 100 are in time and right", (_, { song, strikes }) => {
+    const { hit, total } = check(song, strikes);
     expect(total).toBeGreaterThan(35);
     expect(hit / total).toBeGreaterThanOrEqual(0.95);
   });
 
   it("nearly nothing is right for a tab one or two frets off", () => {
     // A bend passes for the frets it goes through, so the melody has some more.
-    for (const [track, most] of [[rhythm, 0.02], [lead, 0.1], [bass, 0.02]] as const) {
-      const song = solo(track);
-      const strikes = hear(song);
+    for (const [{ song, strikes }, most] of [[rhythm, 0.02], [lead, 0.1], [bass, 0.02]] as const) {
       for (const fretsOff of [-2, -1, 1, 2]) {
         const { hit, total } = check(song, strikes, fretsOff);
         expect(hit / total).toBeLessThanOrEqual(most);

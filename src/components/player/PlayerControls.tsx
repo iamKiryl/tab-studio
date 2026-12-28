@@ -181,7 +181,7 @@ export function PlayerControls({
           <button
             type="button"
             aria-label="Practice"
-            title="Practice: a loop from A to B, and the tempo trainer"
+            title="Practice: a loop from A to B, the tempo trainer, and a song that waits for you"
             aria-expanded={practiceOpen}
             aria-controls="practice-panel"
             onClick={() => onPracticeOpenChange(!practiceOpen)}

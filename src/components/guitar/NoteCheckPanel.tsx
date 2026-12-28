@@ -56,6 +56,8 @@ export function NoteCheckPanel({ check, trackName, latencyKnown, onSelectTrack }
   let status: string;
   if (!check.on) {
     status = `Checks the ${check.strikeCount} notes and chords of ${trackName ?? "the track"} as you play along.`;
+  } else if (check.suspended) {
+    status = "Off while the song waits for you.";
   } else if (!latencyKnown) {
     status = "Waiting for the input's latency.";
   } else if (!summary) {

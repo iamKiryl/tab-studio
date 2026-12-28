@@ -288,7 +288,8 @@ export function usePlaybackEngine(song: Song, initialSpeed = 1) {
 
       const previousBeat = beatRef.current;
       const externalClock = externalClockRef.current;
-      const externalBeat = externalClock?.readBeat() ?? null;
+      const heldBeat = externalClock?.heldBeat?.() ?? null;
+      const externalBeat = heldBeat ?? externalClock?.readBeat() ?? null;
       // The synthesizer's count-in: the cursor waits while the clicks are shown on Play.
       const countInLeft = externalClock?.countInClicksLeft?.() ?? 0;
       if (countInLeft !== shownCountInRef.current) {
@@ -300,7 +301,8 @@ export function usePlaybackEngine(song: Song, initialSpeed = 1) {
       let audioTime: number | null = null;
       if (externalBeat !== null) {
         // The synthesizer's own output position is the master clock.
-        nextBeat = keepBeatMonotonic(previousBeat, externalBeat);
+        // Waiting for the player, the cursor stands on the note.
+        nextBeat = heldBeat ?? keepBeatMonotonic(previousBeat, externalBeat);
         lastAudioTimeRef.current = null;
       } else {
         // Count the time the audio output has played; animation frames are only a fallback

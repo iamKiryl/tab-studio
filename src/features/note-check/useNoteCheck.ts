@@ -1,11 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Song, Track } from "../../types/song";
 import type { SubscribeSongRuns } from "../playback/songRuns";
-import { InputRecorder } from "../recording/inputRecorder";
 import {
   beatAtFrame,
   expectedStrikes,
-  frequencyToMidi,
   isSameVerdict,
   PassJudge,
   summarize,
@@ -13,8 +11,7 @@ import {
   type NoteVerdict,
   type PassClock,
 } from "./noteCheck";
-import { OnsetDetector } from "./noteOnsets";
-import { soundsLike } from "./struckSound";
+import { listenForStrikes } from "./strikeListener";
 
 export interface NoteCheckDeps {
   song: Song;
@@ -27,6 +24,8 @@ export interface NoteCheckDeps {
   /** Output plus input latency, in ms; null if unknown. */
   roundTripMs: number | null;
   subscribeRuns: SubscribeSongRuns | null;
+  /** The song waits for the player: there is no time to keep. */
+  suspended: boolean;
   /** Semitones the drop pedal shifts the guitar by: what is heard is what is checked. */
   shift: number;
 }
@@ -71,7 +70,7 @@ const EMPTY: ReadonlyMap<string, NoteVerdict> = new Map();
  * trip earlier, at a frame of the pass, and so at a beat of the song.
  */
 export function useNoteCheck(deps: NoteCheckDeps) {
-  const { song, track, context, inputOn, readCheckSource, roundTripMs, subscribeRuns, shift } = deps;
+  const { song, track, context, inputOn, readCheckSource, roundTripMs, subscribeRuns, suspended, shift } = deps;
   const [on, setOn] = useState(false);
   const key = `${song.id}/${track?.id ?? ""}`;
   const [result, setResult] = useState<CheckResult>({ key, verdicts: EMPTY, pass: null });
@@ -82,7 +81,7 @@ export function useNoteCheck(deps: NoteCheckDeps) {
     [expected, song],
   );
   const supported = subscribeRuns !== null;
-  const active = on && supported && expected.length > 0 && inputOn && context !== null && roundTripMs !== null;
+  const active = on && !suspended && supported && expected.length > 0 && inputOn && context !== null && roundTripMs !== null;
   const passCount = useRef(0);
   const passListeners = useRef(new Set<JudgedPassListener>());
   const shiftRef = useRef(shift);
@@ -101,11 +100,9 @@ export function useNoteCheck(deps: NoteCheckDeps) {
     const rate = context.sampleRate;
     const roundTrip = Math.round((roundTripMs / 1000) * rate);
     const earlyFrames = Math.round((EARLY_START_MS / 1000) * rate);
-    const detector = new OnsetDetector(rate);
     const passes: Pass[] = [];
     let settled = new Map<string, NoteVerdict>();
     let published: CheckResult = { key, verdicts: EMPTY, pass: null };
-    let disposed = false;
 
     const publish = () => {
       const verdicts = new Map(settled);
@@ -173,39 +170,24 @@ export function useNoteCheck(deps: NoteCheckDeps) {
       }
     });
 
-    let recorder: InputRecorder | null = null;
-    void InputRecorder.create(context, source, (chunk) => {
-      for (const { frame, sound } of detector.push(chunk.frame, chunk.samples)) {
+    const stopListening = listenForStrikes({
+      context,
+      source,
+      readShift: () => shiftRef.current,
+      onStrike: ({ frame, midi, soundsLike }) => {
         const heard = frame - roundTrip;
-        // The guitar is heard before the drop pedal: a note of the tab is fretted this much higher.
-        const shifted = shiftRef.current;
         // The pass playing then; or, struck a moment before a pass begins, that pass (early).
         const pass =
           passes.find((candidate) => heard >= candidate.clock.frame && (candidate.endFrame === null || heard < candidate.endFrame)) ??
           passes.find((candidate) => heard < candidate.clock.frame && heard >= candidate.clock.frame - earlyFrames);
-        pass?.judge.add({
-          beat: beatAtFrame(song, pass.clock, heard, rate),
-          midi: sound.frequency === null ? null : frequencyToMidi(sound.frequency) + shifted,
-          soundsLike: (midis, before) => {
-            const asHeard = (notes: readonly number[]) => notes.map((midi) => midi - shifted);
-            return soundsLike(sound, asHeard(midis), before && asHeard(before));
-          },
-        });
-      }
-      // Strikes are found a little behind the input: judge only as far as they have been looked for.
-      judge(detector.settledFrame - roundTrip);
-    }).then((created) => {
-      if (disposed) {
-        created.dispose();
-      } else {
-        recorder = created;
-      }
+        pass?.judge.add({ beat: beatAtFrame(song, pass.clock, heard, rate), midi, soundsLike });
+      },
+      onSettled: (frame) => judge(frame - roundTrip),
     });
 
     return () => {
-      disposed = true;
       unsubscribe();
-      recorder?.dispose();
+      stopListening();
     };
   }, [active, context, expected, key, readCheckSource, roundTripMs, song, subscribeRuns]);
 
@@ -229,6 +211,7 @@ export function useNoteCheck(deps: NoteCheckDeps) {
     /** The song's audio can tell when it runs; whether the track has notes to check is `strikeCount`. */
     supported,
     on,
+    suspended,
     /** On and listening: the input is connected and its latency known. */
     listening: active,
     toggle,

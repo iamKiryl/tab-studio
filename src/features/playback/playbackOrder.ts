@@ -112,6 +112,11 @@ export function measuresPlayedAfter(
   return order.measures.slice(index + 1, index + 1 + count).map((played) => played.measureNumber);
 }
 
+/** The measures played after the one at a performance position, to the end of the song. */
+export function measuresFrom(order: PlaybackOrder, performanceBeat: number) {
+  return order.measures.slice(findPlayedIndex(order, performanceBeat) + 1).map((played) => played.measureNumber);
+}
+
 /**
  * A score range (a loop) as a performance range. It starts at a pass of its first measure that
  * goes straight on to its end, with no repeat in between; of several, at the one closest to

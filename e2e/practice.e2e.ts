@@ -17,6 +17,8 @@ function press(button: Locator) {
 const practice = (page: Page) => page.getByRole("region", { name: "Practice" });
 const markStart = (page: Page) => practice(page).getByRole("button", { name: /start \(A\)/ });
 const markEnd = (page: Page) => practice(page).getByRole("button", { name: /end \(B\)/ });
+/** What the tempo trainer says; the strip has another status, of Wait for me. */
+const trainerStatus = (page: Page) => practice(page).getByRole("group", { name: "Tempo trainer" }).getByRole("status");
 const speedSelect = (page: Page) => page.getByRole("combobox", { name: "Playback speed" });
 
 async function openPractice(page: Page) {
@@ -139,7 +141,11 @@ test("a loop out of a first ending goes the way the score does, and is not start
   await page.getByRole("button", { name: "Play", exact: true }).click();
   await expect.poll(() => timelineBeat(page), { timeout: 20_000 }).toBeGreaterThan(6.2);
   const samples = await sampleTimeline(page, 7_000, 20);
-  const measures = samples.map(({ beat }) => Math.floor(beat / 4) + 1).filter((measure, index, all) => measure !== all[index - 1]);
+  const measures = samples
+    // The slider rounds to 0.01: the last moment of a measure reads as the start of the next.
+    .filter(({ beat }) => beat % 4 !== 0)
+    .map(({ beat }) => Math.floor(beat / 4) + 1)
+    .filter((measure, index, all) => measure !== all[index - 1]);
   expect(measures.slice(0, 5)).toEqual([2, 1, 3, 2, 1]);
 });
 
@@ -176,10 +182,10 @@ test("the trainer raises the speed by 5 % after each round, up to the top", asyn
   const trainer = practice(page).getByRole("button", { name: "Trainer" });
   await press(trainer);
   await expect(speedSelect(page)).toHaveValue("0.6");
-  await expect(practice(page).getByRole("status")).toHaveText("Set a loop: A and B, a measure or a section");
+  await expect(trainerStatus(page)).toHaveText("Set a loop: A and B, a measure or a section");
   await practice(page).getByRole("combobox", { name: "Trainer top speed" }).selectOption("0.75");
   await loopBeats(page, 4, 5);
-  await expect(practice(page).getByRole("status")).toHaveText("0.6x, +5% after each round");
+  await expect(trainerStatus(page)).toHaveText("0.6x, +5% after each round");
 
   await page.getByRole("button", { name: "Play", exact: true }).click();
   await expect.poll(() => timelineBeat(page), { timeout: 20_000, intervals: [10] }).toBeGreaterThan(4.02);
@@ -192,7 +198,7 @@ test("the trainer raises the speed by 5 % after each round, up to the top", asyn
     expect(round.to).toBeLessThanOrEqual(6.01);
     expect(round.to).toBeGreaterThan(5.8);
   }
-  await expect(practice(page).getByRole("status")).toHaveText("Top speed reached");
+  await expect(trainerStatus(page)).toHaveText("Top speed reached");
 
   // Off, the speed stays; on again, the training starts over.
   await press(trainer);
@@ -266,13 +272,13 @@ test.describe("with the note check", () => {
     await press(page.getByRole("button", { name: "Loop measure 1" }));
     await press(practice(page).getByRole("button", { name: "Trainer" }));
     await practice(page).getByRole("combobox", { name: "Trainer start speed" }).selectOption("0.9");
-    await expect(practice(page).getByRole("status")).toHaveText("0.9x, +5% after a clean round: 9 of 10 notes in time");
+    await expect(trainerStatus(page)).toHaveText("0.9x, +5% after a clean round: 9 of 10 notes in time");
   });
 
   test("the speed goes up after a clean round", async ({ page }) => {
     await press(page.getByRole("button", { name: "Play", exact: true }));
     await expect(speedSelect(page)).toHaveValue("0.95", { timeout: 12_000 });
-    await expect(practice(page).getByRole("status")).toHaveText(/^0.95x now\. (\d) of \1 in time: clean$/);
+    await expect(trainerStatus(page)).toHaveText(/^0.95x now\. (\d) of \1 in time: clean$/);
     await expect(speedSelect(page)).toHaveValue("1", { timeout: 12_000 });
   });
 
@@ -280,7 +286,7 @@ test.describe("with the note check", () => {
     await page.evaluate(() => (window as unknown as { __cable: { setDelay(seconds: number): void } }).__cable.setDelay(0.145));
     await press(page.getByRole("button", { name: "Play", exact: true }));
     // Two rounds of 2.3 s, and the start of the third.
-    await expect(practice(page).getByRole("status")).toHaveText(/^\d of \d in time: 0\.9x once more$/, { timeout: 12_000 });
+    await expect(trainerStatus(page)).toHaveText(/^\d of \d in time: 0\.9x once more$/, { timeout: 12_000 });
     await page.waitForTimeout(3_500);
     await expect(speedSelect(page)).toHaveValue("0.9");
   });
@@ -299,7 +305,11 @@ test.describe("on a phone", () => {
       const header = document.querySelector("[data-app-header]")!.getBoundingClientRect();
       const footer = document.querySelector("[data-app-footer]")!.getBoundingClientRect();
       return {
+        // What Wait for me would do is left out on a phone while it is off.
         cut: [...strip.querySelectorAll("button, select, p")].filter((element) => {
+          if (getComputedStyle(element).display === "none") {
+            return false;
+          }
           const box = element.getBoundingClientRect();
           return box.width === 0 || box.left < 0 || box.right > window.innerWidth;
         }).length,

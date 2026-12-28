@@ -1,10 +1,12 @@
-import { TrendingUp } from "lucide-react";
+import { Hourglass, TrendingUp } from "lucide-react";
 import type { ReactNode } from "react";
+import type { WaitForNotesControl } from "../../features/note-check/useWaitForNotes";
 import { canMarkLoopEnd, type LoopMarks } from "../../features/practice/loopMarks";
 import { isClean, SPEEDS } from "../../features/practice/tempoTrainer";
 import type { TempoTrainerControl } from "../../features/practice/useTempoTrainer";
 import type { Song } from "../../types/song";
 import { cn } from "../../utils/classNames";
+import { midiToNoteName } from "../../utils/guitar";
 import { beatSpanAt, beatToMeasureNumber, formatBeatInMeasure, measureStartBeat } from "../../utils/musicTime";
 
 interface PracticePanelProps {
@@ -15,12 +17,15 @@ interface PracticePanelProps {
   /** Something goes round: A–B, a measure or a section. */
   looping: boolean;
   trainer: TempoTrainerControl;
+  wait: WaitForNotesControl;
+  /** The selected track: whose notes the song waits for. */
+  trackName: string;
   onMarkStart: () => void;
   onMarkEnd: () => void;
   onClearMarks: () => void;
 }
 
-/** The strip under the header: a loop from A to B, and the tempo trainer that goes with a loop. */
+/** The strip under the header: a loop from A to B, the tempo trainer that goes with a loop, and waiting for each note. */
 export function PracticePanel({
   song,
   currentBeat,
@@ -28,6 +33,8 @@ export function PracticePanel({
   marks,
   looping,
   trainer,
+  wait,
+  trackName,
   onMarkStart,
   onMarkEnd,
   onClearMarks,
@@ -92,6 +99,39 @@ export function PracticePanel({
           {trainerStatus(trainer, speed, looping)}
         </p>
       </div>
+
+      <div role="group" aria-label="Wait for me" className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+        <button
+          type="button"
+          aria-pressed={wait.on}
+          disabled={!wait.supported}
+          title={wait.supported ? undefined : "This browser cannot stop the song at a note"}
+          onClick={wait.toggle}
+          className={cn(
+            "flex h-8 items-center gap-1.5 rounded border px-2 font-bold transition disabled:opacity-60",
+            wait.on
+              ? "border-[#e9a32f] bg-[#e9a32f] text-[#1f2328]"
+              : "border-white/15 bg-white/5 text-zinc-300 enabled:hover:bg-white/10 enabled:hover:text-white",
+          )}
+        >
+          <Hourglass aria-hidden="true" className="h-4 w-4" />
+          Wait for me
+        </button>
+        {wait.active && (
+          <button
+            type="button"
+            aria-label="Skip this note"
+            title="Skip this note (Shift+→)"
+            onClick={wait.skip}
+            className="h-8 rounded border border-white/15 bg-white/5 px-2 font-semibold text-zinc-300 transition hover:bg-white/10 hover:text-white"
+          >
+            Skip
+          </button>
+        )}
+        <p role="status" className={cn("min-w-0 text-zinc-400", !wait.on && "max-sm:hidden")}>
+          {waitStatus(wait, trackName)}
+        </p>
+      </div>
     </section>
   );
 }
@@ -118,6 +158,32 @@ function trainerStatus({ on, range, checked, lastRound }: TempoTrainerControl, s
     return `${score}: clean, faster from the next round`;
   }
   return isClean(lastRound.count) ? `${speed}x now. ${score}: clean` : `${score}: ${speed}x once more`;
+}
+
+function waitStatus({ on, active, inputOn, latencyKnown, hasNotes, isPlaying, waiting }: WaitForNotesControl, trackName: string): ReactNode {
+  if (!on) {
+    return "The song stops at each note until you play it";
+  }
+  if (!hasNotes) {
+    return `${trackName} has no notes to pick: choose a guitar or bass track`;
+  }
+  if (!inputOn) {
+    return "Connect your guitar first";
+  }
+  if (!active) {
+    return latencyKnown ? "Off while a take records or plays" : "Waiting for the input's latency";
+  }
+  if (!waiting) {
+    return isPlaying ? "Listening to your guitar" : "Press Play: the song stops at each note";
+  }
+  const { strike, heardMidi } = waiting;
+  const names = strike.midis.map((midi) => midiToNoteName(midi, true)).join(" ");
+  return (
+    <>
+      Waiting for <strong className="font-bold text-zinc-100">{names}</strong>
+      {heardMidi !== null && !strike.midis.includes(heardMidi) && `, heard ${midiToNoteName(heardMidi, true)}`}
+    </>
+  );
 }
 
 function placeName(song: Song, beat: number) {

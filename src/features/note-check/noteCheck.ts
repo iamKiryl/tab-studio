@@ -123,6 +123,11 @@ function attacksOf(song: Song, track: Track) {
   return [...byBeat.entries()].sort(([a], [b]) => a - b).map(([beat, events]) => ({ beat, events }));
 }
 
+/** Whether the player's strike sounds like one of the tab's; `before`: what may still ring. */
+export function sounds({ midis, glide }: ExpectedStrike, attempt: Pick<Attempt, "soundsLike">, before: readonly number[] | null) {
+  return glide.some((shift) => attempt.soundsLike(midis.map((midi) => midi + shift), before));
+}
+
 /** Every beat where the tab has a note to sound anew, legato ones included. */
 export function attackBeats(song: Song, track: Track): number[] {
   return attacksOf(song, track).map(({ beat }) => beat);
@@ -214,7 +219,7 @@ export class PassJudge {
 
   /** `before`: what may still ring; at the start of a pass that is not what the tab has there. */
   private verdictOf(
-    { midis, glide }: ExpectedStrike,
+    strike: ExpectedStrike,
     before: readonly number[] | null,
     at: number,
     from: number,
@@ -226,10 +231,10 @@ export class PassJudge {
     if (near.length === 0) {
       return null;
     }
-    const right = near.find((attempt) => glide.some((shift) => attempt.soundsLike(midis.map((midi) => midi + shift), before)));
+    const right = near.find((attempt) => sounds(strike, attempt, before));
     if (!right) {
       const [{ ms, midi }] = near;
-      return { kind: "wrong", offsetMs: ms - at, playedMidi: midi === null || midis.length > 1 ? null : Math.round(midi) };
+      return { kind: "wrong", offsetMs: ms - at, playedMidi: midi === null || strike.midis.length > 1 ? null : Math.round(midi) };
     }
     const offsetMs = right.ms - at;
     const kind = offsetMs < -TIMING_TOLERANCE_MS ? "early" : offsetMs > TIMING_TOLERANCE_MS ? "late" : "hit";

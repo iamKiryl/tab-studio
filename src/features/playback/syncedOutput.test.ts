@@ -6,6 +6,10 @@ class Member implements GroupMember {
   running = false;
   hasSamples = false;
   soundsUntil = 0;
+  held = false;
+  /** The frame it was last asked to stand still from, and to go on at. */
+  heldFrom: number | null = null;
+  releasedAt: number | null = null;
   startedAt: number | null = null;
   stops = 0;
   constructor(private readonly group: OutputGroup) {}
@@ -17,7 +21,15 @@ class Member implements GroupMember {
     this.running = false;
     this.stops += 1;
   }
-  set(change: Partial<Pick<Member, "playing" | "running" | "hasSamples" | "soundsUntil">>) {
+  hold(frame: number) {
+    this.heldFrom = frame;
+  }
+  release(frame: number) {
+    this.releasedAt = frame;
+    this.held = false;
+    this.running = true;
+  }
+  set(change: Partial<Pick<Member, "playing" | "running" | "hasSamples" | "soundsUntil" | "held">>) {
     Object.assign(this, change);
     this.group.update();
   }
@@ -118,9 +130,9 @@ describe("OutputGroup", () => {
     members[0].set({ running: false, hasSamples: false });
     members[0].set({ hasSamples: true });
     expect(events).toEqual([
-      { kind: "start", frame: 2048 },
-      { kind: "stop", frame: 9000 },
-      { kind: "start", frame: Math.ceil((9000 + 960) / 128) * 128 },
+      { kind: "start", frame: 2048, resumed: false },
+      { kind: "stop", frame: 9000, held: false },
+      { kind: "start", frame: Math.ceil((9000 + 960) / 128) * 128, resumed: false },
     ]);
     unsubscribe();
     members[0].set({ playing: false, running: false });
@@ -154,6 +166,103 @@ describe("OutputGroup", () => {
     members[0].set({ hasSamples: true });
     expect(members[0].startedAt).toBe(Math.ceil(98_000 / 128) * 128);
   });
+
+  describe("standing still", () => {
+    function playing(count: number) {
+      const made = setup(count);
+      const events: unknown[] = [];
+      made.group.addRunListener((event) => events.push(event));
+      made.members.forEach((member) => member.set({ playing: true, hasSamples: true }));
+      events.length = 0;
+      const stand = (frame: number) => {
+        made.clock.frame = frame;
+        made.members.forEach((member) => member.set({ running: false, held: true }));
+      };
+      return { ...made, events, stand };
+    }
+
+    it("holds every output on one frame, and starts none of them until it is released", () => {
+      const { events, group, members, runTimers, stand } = playing(2);
+      group.hold(20_000);
+      expect(members.map((member) => member.heldFrom)).toEqual([20_000, 20_000]);
+      expect(group.held).toBe(false);
+      stand(20_100);
+      runTimers();
+      expect(group.held).toBe(true);
+      expect(events).toEqual([{ kind: "stop", frame: 20_000, held: true }]);
+      expect(members.every((member) => member.releasedAt === null)).toBe(true);
+
+      expect(group.release(60_000)).toBe(40_000);
+      expect(members.map((member) => member.releasedAt)).toEqual([60_000, 60_000]);
+      expect(events.at(-1)).toEqual({ kind: "start", frame: 60_000, resumed: true });
+      expect(group.held).toBe(false);
+    });
+
+    it("goes on as soon as the audio thread can hear of it when the frame asked for is past", () => {
+      const { clock, group, members, stand } = playing(1);
+      group.hold(20_000);
+      stand(20_100);
+      clock.frame = 50_000;
+      expect(group.release(45_000)).toBe(30_960);
+      expect(members[0].releasedAt).toBe(50_960);
+    });
+
+    it("does not stop at all when released in time", () => {
+      const { clock, events, group, members } = playing(2);
+      group.hold(20_000);
+      clock.frame = 19_000;
+      expect(group.release(20_000)).toBe(0);
+      expect(members.map((member) => member.heldFrom)).toEqual([Infinity, Infinity]);
+      expect(members.every((member) => member.releasedAt === null)).toBe(true);
+      expect(events).toEqual([]);
+    });
+
+    it("released a moment before the stop, stops and goes on: the outputs may not hear of it in time", () => {
+      const { clock, events, group, members } = playing(2);
+      group.hold(20_000);
+      clock.frame = 19_500;
+      expect(group.release(20_000)).toBe(460);
+      expect(members.map((member) => member.releasedAt)).toEqual([20_460, 20_460]);
+      expect(events).toEqual([
+        { kind: "stop", frame: 20_000, held: true },
+        { kind: "start", frame: 20_460, resumed: true },
+      ]);
+    });
+
+    it("stands still through a new speed, which drops its samples, and starts again when released", () => {
+      const { clock, events, group, members, stand } = playing(1);
+      group.hold(20_000);
+      stand(20_100);
+      members[0].set({ held: false, hasSamples: false });
+      members[0].set({ hasSamples: true });
+      expect(members[0].running).toBe(false);
+      clock.frame = 50_000;
+      group.release(50_000);
+      expect(members[0].running).toBe(true);
+      expect(events.at(-1)).toMatchObject({ kind: "start", resumed: false });
+    });
+
+    it("moved elsewhere, starts there once the old samples are gone", () => {
+      const { group, members, stand } = playing(1);
+      group.hold(20_000);
+      stand(20_100);
+      group.forgetHold();
+      expect(members[0].running).toBe(false);
+      members[0].set({ held: false, hasSamples: false });
+      members[0].set({ hasSamples: true });
+      expect(members[0].running).toBe(true);
+    });
+
+    it("paused while it stood still, plays as usual afterwards", () => {
+      const { group, members, stand } = playing(1);
+      group.hold(20_000);
+      stand(20_100);
+      members[0].set({ playing: false, held: false, hasSamples: false });
+      expect(group.held).toBe(false);
+      members[0].set({ playing: true, hasSamples: true });
+      expect(members[0].running).toBe(true);
+    });
+  });
 });
 
 describe("the synced-output node", () => {
@@ -177,7 +286,7 @@ describe("the synced-output node", () => {
       Processor = made;
     });
     syncedOutputProcessor();
-    const node = new Processor!({ processorOptions: { bufferMs: 1000, countInLeadMs: 200 } });
+    const node = new Processor!({ processorOptions: { bufferMs: 1000, countInLeadMs: 200, holdFadeMs: 20 } });
     let frame = 0;
     const heard: number[] = [];
     return {
@@ -249,6 +358,64 @@ describe("the synced-output node", () => {
     node.send({ cmd: "reset", epoch: 2 });
     node.add(100, 0.25);
     expect(node.messages.some(({ cmd }) => cmd === "ready")).toBe(false);
+  });
+
+  /** Samples whose level is their number, in ten-thousandths. */
+  const numbered = (from: number, frames: number) =>
+    Float32Array.from({ length: frames * 2 }, (_, index) => (from + Math.floor(index / 2)) / 10_000);
+  const sampleNumbers = (heard: number[]) => heard.map((level) => Math.round(level * 10_000));
+
+  it("stands still on a frame, and goes on from the very next sample, fading out and in", () => {
+    const node = makeNode();
+    node.send({ cmd: "clear", epoch: 1 });
+    node.send({ cmd: "add", samples: numbered(1, 1000) });
+    node.send({ cmd: "start", frame: 0 });
+    node.send({ cmd: "hold", frame: 300 });
+    node.run(4);
+    expect(node.messages.find(({ cmd }) => cmd === "held")).toMatchObject({ frame: 300, epoch: 1 });
+    expect(node.played()).toBe(300);
+    const before = sampleNumbers(node.heard);
+    expect(before.slice(0, 280)).toEqual(Array.from({ length: 280 }, (_, index) => index + 1));
+    expect(before[290]).toBeLessThan(291);
+    expect(before.slice(300).every((level) => level === 0)).toBe(true);
+
+    node.send({ cmd: "release", frame: 600 });
+    node.run(3);
+    const after = sampleNumbers(node.heard);
+    expect(after.slice(512, 601).every((level) => level === 0)).toBe(true);
+    // The 301st sample is the first one, silent as the fade begins.
+    expect(after.slice(620, 896)).toEqual(Array.from({ length: 276 }, (_, index) => 321 + index));
+    expect(node.played()).toBe(300 + 296);
+  });
+
+  it("told to go on before it stopped, stops and goes on by itself, up to the next stop", () => {
+    const node = makeNode();
+    node.send({ cmd: "clear", epoch: 1 });
+    node.send({ cmd: "add", samples: numbered(1, 1000) });
+    node.send({ cmd: "start", frame: 0 });
+    node.send({ cmd: "hold", frame: 200 });
+    node.send({ cmd: "release", frame: 400 });
+    node.send({ cmd: "hold", frame: 500 });
+    node.run(8);
+    const heard = sampleNumbers(node.heard);
+    expect(heard.slice(200, 401).every((level) => level === 0)).toBe(true);
+    expect(heard[430]).toBe(231);
+    expect(heard.slice(500).every((level) => level === 0)).toBe(true);
+    expect(node.messages.filter(({ cmd }) => cmd === "held")).toHaveLength(2);
+  });
+
+  it("forgets a stop when the music jumps before it", () => {
+    const node = makeNode();
+    node.send({ cmd: "clear", epoch: 1 });
+    node.add(1000, 0.25);
+    node.send({ cmd: "start", frame: 0 });
+    node.send({ cmd: "hold", frame: 300 });
+    node.run(1);
+    node.send({ cmd: "reset", epoch: 2 });
+    node.add(1000, 0.5);
+    node.send({ cmd: "start", frame: 256 });
+    node.run(4);
+    expect(node.heard.slice(256).every((level) => level === 0.5)).toBe(true);
   });
 
   it("falls silent at once when paused at the end of the count-in", () => {

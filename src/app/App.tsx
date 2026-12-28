@@ -5,6 +5,7 @@ import { dbToGain, GUITAR_GAIN_DB, reportedRoundTripMs, SONG_LEVEL_DB } from "..
 import { useTake } from "../features/recording/useTake";
 import { useSoundBank } from "../features/sound-bank/useSoundBank";
 import { useNoteCheck } from "../features/note-check/useNoteCheck";
+import { useWaitForNotes } from "../features/note-check/useWaitForNotes";
 import { rackLatencyMs } from "../features/recording/rackLatency";
 import { TRACK_TUNING, TUNING_PRESETS } from "../features/guitar-input/tunerTarget";
 import { useGuitarDrop } from "../features/guitar-drop/useGuitarDrop";
@@ -165,6 +166,22 @@ export function App() {
     setSpeed: playback.setSpeed,
     playbackGain: dbToGain(guitarInput.monitorGainDb),
   });
+  const waitForNotes = useWaitForNotes({
+    song,
+    track: selectedTrack,
+    context: songAudio.audioContext,
+    inputOn: guitarOn,
+    readCheckSource: guitarInput.readCheckSource,
+    roundTripMs: roundTrip?.ms ?? null,
+    subscribeRuns: songAudio.subscribeRuns,
+    songHold: songAudio.songHold,
+    loopRange: playback.loopRange,
+    shift: guitarDrop.shift,
+    busy: take.status !== "idle",
+    isPlaying: playback.isPlaying,
+    readCurrentBeat: playback.readCurrentBeat,
+    seek: playback.seek,
+  });
   const noteCheck = useNoteCheck({
     song,
     track: selectedTrack,
@@ -173,6 +190,7 @@ export function App() {
     readCheckSource: guitarInput.readCheckSource,
     roundTripMs: roundTrip?.ms ?? null,
     subscribeRuns: songAudio.subscribeRuns,
+    suspended: waitForNotes.active,
     shift: guitarDrop.shift,
   });
   const trainer = useTempoTrainer({
@@ -300,6 +318,8 @@ export function App() {
               marks={playback.loopMarks}
               looping={playback.loopRange !== undefined}
               trainer={trainer}
+              wait={waitForNotes}
+              trackName={selectedTrack.name}
               onMarkStart={playback.setLoopStart}
               onMarkEnd={playback.setLoopEnd}
               onClearMarks={playback.clearLoopMarks}

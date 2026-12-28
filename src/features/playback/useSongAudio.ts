@@ -150,6 +150,8 @@ export function useSongAudio(
     trackEffectsSupported: alphaSynth.trackEffectsSupported,
     /** A take can be recorded over the song only where tracks can have effects (same output). */
     subscribeRuns: alphaSynth.trackEffectsSupported ? alphaSynth.subscribeRuns : null,
+    /** Lets the song stand still for the player; goes with `subscribeRuns`. */
+    songHold: alphaSynth.songHold,
   } as const;
 }
 

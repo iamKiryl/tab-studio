@@ -17,6 +17,8 @@ export interface ExternalPlaybackClock {
   seek(beat: number): void;
   /** Count-in clicks still to come before the music starts; 0 when none is playing. */
   countInClicksLeft?(): number;
+  /** Where the cursor stands while the song waits for the player; null while it plays. */
+  heldBeat?(): number | null;
 }
 
 /** The count-in the synthesizer plays before `beat`: one measure of clicks. */

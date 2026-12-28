@@ -13,6 +13,7 @@ import {
   type SoundReport,
 } from "./playbackClock";
 import {
+  measuresFrom,
   measuresPlayedAfter,
   performanceToScoreBeat,
   playbackOrderFromTickLookup,
@@ -33,7 +34,7 @@ import { stereoMeter } from "./stereoMeter";
 import { createSynthContext } from "./synthContext";
 import { EffectRack } from "../effects/rack";
 import type { TrackEffectsMap } from "../effects/trackEffects";
-import type { SongRunListener } from "./songRuns";
+import type { SongHold, SongRunListener } from "./songRuns";
 import type { SoundBank, SoundQuality } from "../sound-bank/loadSoundBank";
 import { drumKits } from "../sound-bank/soundFontFile";
 
@@ -504,6 +505,10 @@ export function useAlphaSynthAudio(
   const runsRef = useRef<{ attach: () => () => void; detach: (() => void) | null } | null>(null);
   // Play was pressed with a count-in: the next run is the count-in, not the music.
   const countInRunRef = useRef(false);
+  // Where the cursor stands while the song stands still for the player, or is about to.
+  const heldCursorRef = useRef<{ scoreBeat: number; fromFrame: number } | null>(null);
+  // Moves the clock on by the seconds the song stood still for.
+  const skipClockRef = useRef<(seconds: number) => void>(() => {});
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   // The bank the synthesizer has unpacked and plays.
@@ -568,11 +573,24 @@ export function useAlphaSynthAudio(
               runListenersRef.current.forEach((listener) => listener(event));
               return;
             }
+            if (!event.resumed) {
+              heldCursorRef.current = null;
+            }
             const countIn = countInRunRef.current;
             countInRunRef.current = false;
             const tick = session.player.tickPosition;
-            const scoreBeat = toScoreBeat(session, latestRef.current.song, midiTickToPerformanceBeat(session, tick));
-            const run = { kind: "start" as const, frame: event.frame, tick: countIn ? null : tick, scoreBeat, speed: speedRef.current, division: session.generatedMidi.division };
+            const performanceBeat = midiTickToPerformanceBeat(session, tick);
+            const { division, order } = session.generatedMidi;
+            const run = {
+              kind: "start" as const,
+              frame: event.frame,
+              tick: countIn ? null : tick,
+              scoreBeat: toScoreBeat(session, latestRef.current.song, performanceBeat),
+              speed: speedRef.current,
+              division,
+              resumed: event.resumed,
+              measuresAhead: order && measuresFrom(order, performanceBeat),
+            };
             runListenersRef.current.forEach((listener) => listener(run));
           });
           runsRef.current = { attach, detach: runListenersRef.current.size > 0 ? attach() : null };
@@ -869,6 +887,11 @@ export function useAlphaSynthAudio(
           ? { startBeat: loopStartBeat, endBeat: loopEndBeat }
           : undefined;
       applyLoopRange(session, song, performanceBeatRef.current, range);
+      if (range && session.context) {
+        // The synth goes to the loop's start: it no longer stands where the song waited.
+        heldCursorRef.current = null;
+        outputGroupFor(session.context).forgetHold();
+      }
       if (range && !latestRef.current.isPlaying) {
         // The synth stands at the loop's start now: Play goes on in the same pass of a repeat.
         performanceBeatRef.current = loopRangeToPerformance(session, song, range, performanceBeatRef.current).startBeat;
@@ -883,6 +906,7 @@ export function useAlphaSynthAudio(
     }
 
     if (!isPlaying) {
+      heldCursorRef.current = null;
       countInRef.current = null;
       countInRunRef.current = false;
       playersOf(session).forEach((player) => player.pause());
@@ -1018,8 +1042,22 @@ export function useAlphaSynthAudio(
       return left;
     };
 
+    skipClockRef.current = (seconds) => {
+      if (report) {
+        report = { ...report, receivedAt: report.receivedAt + seconds };
+      }
+    };
+
     const clock: ExternalPlaybackClock = {
       countInClicksLeft: clicksLeft,
+      heldBeat: () => {
+        const cursor = heldCursorRef.current;
+        if (!cursor || !session.context) {
+          return null;
+        }
+        const heardFrame = (session.context.currentTime - outputLatencySeconds(session)) * session.context.sampleRate;
+        return outputGroupFor(session.context).held || heardFrame >= cursor.fromFrame ? cursor.scoreBeat : null;
+      },
       readBeat: () => {
         if (ended) {
           return songTotalBeats(song);
@@ -1056,6 +1094,10 @@ export function useAlphaSynthAudio(
           countInRef.current = { ...countInRef.current, scoreBeat: beat, performanceBeat };
         }
         performanceBeatRef.current = performanceBeat;
+        if (session.context) {
+          heldCursorRef.current = null;
+          outputGroupFor(session.context).forgetHold();
+        }
         const tick = performanceBeatToMidiTick(session, performanceBeat);
         playersOf(session).forEach((player) => {
           player.tickPosition = tick;
@@ -1091,6 +1133,28 @@ export function useAlphaSynthAudio(
       }
     };
   }, []);
+
+  const songHold = useMemo<SongHold>(
+    () => ({
+      hold: (frame, scoreBeat, cursorFrame) => {
+        const context = sessionRef.current?.context;
+        if (context) {
+          heldCursorRef.current = { scoreBeat, fromFrame: cursorFrame };
+          outputGroupFor(context).hold(frame);
+        }
+      },
+      release: (frame) => {
+        heldCursorRef.current = null;
+        const context = sessionRef.current?.context;
+        const frames = context ? outputGroupFor(context).release(frame) : 0;
+        if (context && frames > 0) {
+          skipClockRef.current(frames / context.sampleRate);
+        }
+        return frames;
+      },
+    }),
+    [],
+  );
 
   /** The next measures the synth plays after a score position; null while there is no synth. */
   const readMeasuresAhead = useCallback(
@@ -1134,6 +1198,7 @@ export function useAlphaSynthAudio(
     bankInUse,
     readMeasuresAhead,
     readTrackPeaks,
+    songHold,
     subscribeRuns,
     ready: Boolean(score) && !failed && ready,
   } as const;

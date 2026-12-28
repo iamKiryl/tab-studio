@@ -117,3 +117,42 @@ export function fakeCableInput() {
     return stream;
   };
 }
+
+/**
+ * Replaces the input device with a guitar played by the test: `__strum` picks strings that sound
+ * at the given frequencies, each a few harmonics that die away. Made in the page: no microphone,
+ * so this runs in Chrome too.
+ */
+export function fakeGuitarInput() {
+  const HARMONICS = [1, 0.7, 0.5, 0.35, 0.2, 0.12];
+  let guitar: { context: AudioContext; output: MediaStreamAudioDestinationNode } | null = null;
+  let ringing: GainNode | null = null;
+  (window as unknown as { __strum: (...frequencies: number[]) => void }).__strum = (...frequencies) => {
+    const { context, output } = guitar!;
+    const now = context.currentTime + 0.01;
+    // The hand on the strings: what rang before is damped.
+    ringing?.gain.setTargetAtTime(0, now - 0.01, 0.004);
+    const strum = new GainNode(context, { gain: 0.3 / frequencies.length });
+    strum.connect(output);
+    ringing = strum;
+    for (const frequency of frequencies) {
+      HARMONICS.forEach((level, index) => {
+        const tone = new OscillatorNode(context, { frequency: frequency * (index + 1) });
+        const envelope = new GainNode(context, { gain: 0 });
+        envelope.gain.setValueAtTime(0, now);
+        envelope.gain.linearRampToValueAtTime(level, now + 0.003);
+        envelope.gain.setTargetAtTime(0, now + 0.003, 0.9 / (index + 1));
+        tone.connect(envelope).connect(strum);
+        tone.start(now);
+        tone.stop(now + 5);
+      });
+    }
+  };
+  MediaDevices.prototype.getUserMedia = async function () {
+    const context = new AudioContext();
+    await context.resume();
+    const output = context.createMediaStreamDestination();
+    guitar = { context, output };
+    return output.stream;
+  };
+}

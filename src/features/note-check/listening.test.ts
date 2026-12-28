@@ -3,8 +3,10 @@ import { demoSong } from "../../data/demoSong";
 import { renderSong, RENDER_RATE } from "../../test/renderSong";
 import type { NoteEvent, Song, Track } from "../../types/song";
 import { songTotalBeats, beatToSeconds } from "../../utils/musicTime";
-import { beatAtFrame, expectedStrikes, frequencyToMidi, PassJudge } from "./noteCheck";
+import { straightOrder } from "../playback/playbackOrder";
+import { expectedStrikes, frequencyToMidi, PassJudge, tabAttacks } from "./noteCheck";
 import { OnsetDetector, type Strike } from "./noteOnsets";
+import { RunWay } from "./runWay";
 import { soundsLike } from "./struckSound";
 
 /** The whole way from sound to verdicts, on sound that the app's own synthesizer plays. */
@@ -32,17 +34,17 @@ function hear(...songs: Song[]) {
 /** How many of the tab's strikes got each verdict, played as `strikes`. */
 function check(song: Song, strikes: Strike[], fretsOff = 0) {
   const expected = expectedStrikes(song, song.tracks[0]);
-  const judge = new PassJudge({ song, speed: 1, expected, fromBeat: 0 });
-  const clock = { frame: 0, scoreBeat: 0, speed: 1 };
+  const way = new RunWay(song, tabAttacks(song, song.tracks[0]), { scoreBeat: 0, speed: 1, measures: straightOrder(song).measures });
+  const judge = new PassJudge(way);
   for (const { frame, sound } of strikes) {
     judge.add({
-      beat: beatAtFrame(song, clock, frame, RENDER_RATE),
+      ms: (frame / RENDER_RATE) * 1000,
       midi: sound.frequency && frequencyToMidi(sound.frequency),
       soundsLike: (midis, before) =>
         soundsLike(sound, midis.map((midi) => midi + fretsOff), before && before.map((midi) => midi + fretsOff)),
     });
   }
-  judge.judge(songTotalBeats(song) + 4);
+  judge.judge((way.seconds + 1) * 1000);
   const kinds = expected.map(({ eventId }) => judge.verdicts.get(eventId)!.kind);
   return { total: kinds.length, hit: kinds.filter((kind) => kind === "hit").length };
 }

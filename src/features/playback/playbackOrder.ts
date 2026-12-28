@@ -3,9 +3,12 @@ import type { Song } from "../../types/song";
 import {
   beatToMeasureNumber,
   clampBeat,
+  measureBeatRange,
   measureDurationBeats,
   measureStartBeat,
   songTotalBeats,
+  songTotalMeasures,
+  tempoAtBeat,
 } from "../../utils/musicTime";
 
 /**
@@ -16,6 +19,8 @@ export interface PlayedMeasure {
   measureNumber: number;
   startBeat: number;
   endBeat: number;
+  /** The tempos it is played at, each from so many beats into it on; the first from its start. */
+  tempos: ReadonlyArray<{ beat: number; bpm: number }>;
 }
 
 /** The order in which the synthesizer plays the score's measures. */
@@ -38,8 +43,33 @@ export function playbackOrderFromTickLookup(
     measureNumber: bar.masterBar.index + 1,
     startBeat: bar.start / division,
     endBeat: bar.end / division,
+    // Not always the score's: back at a repeat start, a tempo changed since then stays.
+    tempos: bar.tempoChanges.map(({ tick, tempo }) => ({ beat: (tick - bar.start) / division, bpm: tempo })),
   }));
   return { measures, totalBeats: measures[measures.length - 1].endBeat };
+}
+
+/** The order for a song played straight through, as it is written. */
+export function straightOrder(song: Song): PlaybackOrder {
+  const measures = Array.from({ length: songTotalMeasures(song) }, (_, index) => {
+    const { startBeat, endBeat } = measureBeatRange(song, index + 1);
+    const changes = (song.tempoChanges ?? []).filter(({ beat }) => beat > startBeat && beat < endBeat);
+    return {
+      measureNumber: index + 1,
+      startBeat,
+      endBeat,
+      tempos: [startBeat, ...changes.map(({ beat }) => beat)].map((beat) => ({ beat: beat - startBeat, bpm: tempoAtBeat(song, beat) })),
+    };
+  });
+  return { measures, totalBeats: songTotalBeats(song) };
+}
+
+/** Seconds from the start of a played measure to so many beats into it, at full speed. */
+export function secondsIntoMeasure({ tempos }: PlayedMeasure, beats: number) {
+  return tempos.reduce((seconds, { beat, bpm }, index) => {
+    const until = Math.min(beats, tempos[index + 1]?.beat ?? Infinity);
+    return index === 0 || until > beat ? seconds + ((until - beat) * 60) / bpm : seconds;
+  }, 0);
 }
 
 /** The score position heard at a performance position. Past the last measure is the song end. */
@@ -112,9 +142,9 @@ export function measuresPlayedAfter(
   return order.measures.slice(index + 1, index + 1 + count).map((played) => played.measureNumber);
 }
 
-/** The measures played after the one at a performance position, to the end of the song. */
+/** The measures as they are played from a performance position on, the one it is in first. */
 export function measuresFrom(order: PlaybackOrder, performanceBeat: number) {
-  return order.measures.slice(findPlayedIndex(order, performanceBeat) + 1).map((played) => played.measureNumber);
+  return order.measures.slice(findPlayedIndex(order, performanceBeat));
 }
 
 /**

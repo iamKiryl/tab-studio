@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { FrettedNoteEvent, Song, Track } from "../../types/song";
+import { measuresFrom, straightOrder } from "../playback/playbackOrder";
 import { NoteWaiter, type WaitedRun } from "./noteWaiter";
 
 const note = (id: string, startBeat: number, fret: number, more: Partial<FrettedNoteEvent["notes"][0]> = {}): FrettedNoteEvent => ({
@@ -80,7 +81,8 @@ function play(run: Partial<WaitedRun> = {}, roundTrip = 0) {
       waiter.stop(true);
     }
   };
-  const start = (more: Partial<WaitedRun>) => waiter.start({ frame: 0, scoreBeat: 0, speed: 1, measuresAhead: null, ...more });
+  const start = (more: Partial<WaitedRun>) =>
+    waiter.start({ frame: 0, scoreBeat: 0, speed: 1, measures: measuresFrom(straightOrder(song), more.scoreBeat ?? 0), ...more });
   start(run);
   return {
     state,
@@ -176,7 +178,7 @@ describe("NoteWaiter", () => {
   });
 
   it("goes the way the song is played: a repeated measure is waited for again", () => {
-    const { state, strike } = play({ measuresAhead: [1, 2] });
+    const { state, strike } = play({ measures: [1, 1, 2].map((number) => straightOrder(song).measures[number - 1]) });
     for (const [at, fret] of [[0, 0], [500, 3], [1000, 5], [1500, 8], [2000, 0], [2500, 3], [3000, 5], [3500, 8]]) {
       expect(strike(at, fret)).toBe(true);
     }

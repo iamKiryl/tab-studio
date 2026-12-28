@@ -1,16 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Song, Track } from "../../types/song";
 import type { SubscribeSongRuns } from "../playback/songRuns";
-import {
-  beatAtFrame,
-  expectedStrikes,
-  isSameVerdict,
-  PassJudge,
-  summarize,
-  type CheckSummary,
-  type NoteVerdict,
-  type PassClock,
-} from "./noteCheck";
+import { expectedStrikes, isSameVerdict, PassJudge, summarize, tabAttacks, type CheckSummary, type NoteVerdict } from "./noteCheck";
+import { RunWay } from "./runWay";
 import { listenForStrikes } from "./strikeListener";
 
 export interface NoteCheckDeps {
@@ -31,7 +23,7 @@ export interface NoteCheckDeps {
 }
 
 interface Pass {
-  clock: PassClock;
+  startFrame: number;
   /** Where the pass ended (a stop or the next start), or null while it plays. */
   endFrame: number | null;
   judge: PassJudge;
@@ -42,7 +34,8 @@ export interface JudgedPass {
   number: number;
   /** Heard to its end: the verdicts are final. */
   ended: boolean;
-  verdicts: ReadonlyMap<string, NoteVerdict>;
+  /** Its notes up to the end of a loop, and how many of them were hit (see PassJudge). */
+  countHits: PassJudge["countHits"];
 }
 
 export type JudgedPassListener = (pass: JudgedPass) => void;
@@ -67,14 +60,15 @@ const EMPTY: ReadonlyMap<string, NoteVerdict> = new Map();
  * Listens to the guitar while the song plays and checks the selected track's notes and chords:
  * struck in time and at pitch, early, late, wrong or missed. Each run of the song (see
  * songRuns.ts) is a pass; what is struck at an input frame was played to what was heard a round
- * trip earlier, at a frame of the pass, and so at a beat of the song.
+ * trip earlier, at a frame of the pass, and so at a place on its way through the tab.
  */
 export function useNoteCheck(deps: NoteCheckDeps) {
   const { song, track, context, inputOn, readCheckSource, roundTripMs, subscribeRuns, suspended, shift } = deps;
   const [on, setOn] = useState(false);
   const key = `${song.id}/${track?.id ?? ""}`;
   const [result, setResult] = useState<CheckResult>({ key, verdicts: EMPTY, pass: null });
-  const expected = useMemo(() => (track ? expectedStrikes(song, track) : []), [song, track]);
+  const tab = useMemo(() => (track ? tabAttacks(song, track) : []), [song, track]);
+  const expected = useMemo(() => tab.flatMap(({ strikes }) => strikes), [tab]);
   // The tracks to pick instead, when the selected one has nothing to check.
   const checkableTracks = useMemo(
     () => (expected.length > 0 ? [] : song.tracks.filter((candidate) => expectedStrikes(song, candidate).length > 0)),
@@ -127,9 +121,11 @@ export function useNoteCheck(deps: NoteCheckDeps) {
       setResult(published);
     };
 
+    const msInto = (pass: Pass, frame: number) => ((frame - pass.startFrame) / rate) * 1000;
+
     const tell = (pass: Pass, ended: boolean) => {
       const number = passCount.current - (passes.length - 1 - passes.indexOf(pass));
-      passListeners.current.forEach((listener) => listener({ number, ended, verdicts: pass.judge.verdicts }));
+      passListeners.current.forEach((listener) => listener({ number, ended, countHits: (untilBeat) => pass.judge.countHits(untilBeat) }));
     };
 
     /** Judges the open passes as heard up to `heardFrame`. */
@@ -137,10 +133,10 @@ export function useNoteCheck(deps: NoteCheckDeps) {
       let changed = false;
       for (const pass of passes) {
         const end = pass.endFrame === null ? heardFrame : Math.min(heardFrame, pass.endFrame);
-        if (end <= pass.clock.frame) {
+        if (end <= pass.startFrame) {
           continue;
         }
-        changed = pass.judge.judge(beatAtFrame(song, pass.clock, end, rate)) || changed;
+        changed = pass.judge.judge(msInto(pass, end)) || changed;
         tell(pass, pass.endFrame !== null && heardFrame >= pass.endFrame);
       }
       if (changed) {
@@ -157,9 +153,9 @@ export function useNoteCheck(deps: NoteCheckDeps) {
       if (event.kind === "start" && event.tick !== null) {
         passCount.current += 1;
         passes.push({
-          clock: { frame: event.frame, scoreBeat: event.scoreBeat, speed: event.speed },
+          startFrame: event.frame,
           endFrame: null,
-          judge: new PassJudge({ song, speed: event.speed, expected, fromBeat: event.scoreBeat }),
+          judge: new PassJudge(new RunWay(song, tab, event)),
         });
         tell(passes[passes.length - 1], false);
         while (passes.length > OPEN_PASSES) {
@@ -178,9 +174,9 @@ export function useNoteCheck(deps: NoteCheckDeps) {
         const heard = frame - roundTrip;
         // The pass playing then; or, struck a moment before a pass begins, that pass (early).
         const pass =
-          passes.find((candidate) => heard >= candidate.clock.frame && (candidate.endFrame === null || heard < candidate.endFrame)) ??
-          passes.find((candidate) => heard < candidate.clock.frame && heard >= candidate.clock.frame - earlyFrames);
-        pass?.judge.add({ beat: beatAtFrame(song, pass.clock, heard, rate), midi, soundsLike });
+          passes.find((candidate) => heard >= candidate.startFrame && (candidate.endFrame === null || heard < candidate.endFrame)) ??
+          passes.find((candidate) => heard < candidate.startFrame && heard >= candidate.startFrame - earlyFrames);
+        pass?.judge.add({ ms: msInto(pass, heard), midi, soundsLike });
       },
       onSettled: (frame) => judge(frame - roundTrip),
     });
@@ -189,7 +185,7 @@ export function useNoteCheck(deps: NoteCheckDeps) {
       unsubscribe();
       stopListening();
     };
-  }, [active, context, expected, key, readCheckSource, roundTripMs, song, subscribeRuns]);
+  }, [active, context, expected, key, readCheckSource, roundTripMs, song, subscribeRuns, tab]);
 
   const toggle = useCallback(() => {
     setOn((current) => !current);

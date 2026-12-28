@@ -1,20 +1,11 @@
 import type { Song, Track } from "../../types/song";
-import {
-  beatSpanToSeconds,
-  beatToMeasureNumber,
-  measureEndBeat,
-  measureStartBeat,
-  songTotalMeasures,
-} from "../../utils/musicTime";
 import type { SongHold } from "../playback/songRuns";
-import { attackBeats, expectedStrikes, sounds, type Attempt, type ExpectedStrike } from "./noteCheck";
+import { sounds, tabAttacks, type Attempt, type ExpectedStrike, type TabAttack } from "./noteCheck";
+import { RunWay, type PlayedAttack, type RunStart } from "./runWay";
 
-/** A run of the song (see songRuns.ts): where and when it starts, and the way it goes. */
-export interface WaitedRun {
+/** A run of the song (see songRuns.ts), from a frame of the audio context on. */
+export interface WaitedRun extends RunStart {
   frame: number;
-  scoreBeat: number;
-  speed: number;
-  measuresAhead: readonly number[] | null;
 }
 
 export interface NoteWaiterOptions {
@@ -43,24 +34,14 @@ const BEFORE_NEXT_MS = 15;
 const SHORTEST_MS = 40;
 /** A strike this far ahead of its note counts for it, and at most halfway from the one before. */
 const EARLY_MS = 400;
-/** A run starts a MIDI tick or so after the beat it was started at. */
-const RUN_START_SLACK_BEATS = 1 / 32;
 /** A hold is asked for at least this long ahead: the audio thread must hear of it in time. */
 const HOLD_MARGIN_MS = 20;
 
-/** Where the tab has notes to start along the way of a run; `frame`: if nothing held the run up. */
-interface Attack {
+/** An attack of the tab along the way of a run, where it sounds if nothing held the run up. */
+interface Attack extends PlayedAttack {
   frame: number;
-  beat: number;
   /** Null when it is not picked: the song does not wait for it. */
   strike: ExpectedStrike | null;
-}
-
-/** A piece of the song the run plays in one go. */
-interface Stretch {
-  frame: number;
-  fromBeat: number;
-  toBeat: number;
 }
 
 /**
@@ -69,11 +50,9 @@ interface Stretch {
  * goes on as much later as the note was played late: from there on it is in time with the player.
  */
 export class NoteWaiter {
-  /** The beats the tab has attacks on, by measure. */
-  private readonly beats = new Map<number, number[]>();
-  private readonly strikes: ReadonlyMap<number, ExpectedStrike>;
+  private readonly tab: readonly TabAttack[];
   private run: WaitedRun | null = null;
-  private way: Stretch[] = [];
+  private way: RunWay | null = null;
   private attacks: Attack[] = [];
   /** How many frames the run has stood still for so far. */
   private delay = 0;
@@ -86,20 +65,19 @@ export class NoteWaiter {
   private inTime = false;
 
   constructor(private readonly options: NoteWaiterOptions) {
-    const { song, track } = options;
-    this.strikes = new Map(expectedStrikes(song, track).map((strike) => [strike.beat, strike]));
-    for (const beat of attackBeats(song, track)) {
-      const measure = beatToMeasureNumber(song, beat);
-      this.beats.set(measure, [...(this.beats.get(measure) ?? []), beat]);
-    }
+    this.tab = tabAttacks(options.song, options.track);
   }
 
   /** A run starts: from the first note on, or after the song was moved. */
   start(run: WaitedRun) {
     this.run = run;
     this.delay = 0;
-    this.way = this.wayOf(run);
-    this.attacks = this.attacksAlong(run);
+    this.way = new RunWay(this.options.song, this.tab, run);
+    this.attacks = this.way.attacks.map((attack) => ({
+      ...attack,
+      frame: this.frameAt(attack.at),
+      strike: attack.strikes[0] ?? null,
+    }));
     this.next = this.attacks.findIndex(({ strike }) => strike !== null);
     this.stand(false);
     this.plan(run.frame);
@@ -132,7 +110,7 @@ export class NoteWaiter {
     const late = attempt.frame - this.options.readRoundTrip() - (target.frame + this.delay);
     const gap = target.frame - (this.attacks[this.next - 1]?.frame ?? -Infinity);
     const early = Math.min(this.frames(EARLY_MS), gap / 2);
-    if (late < -early || !sounds(target.strike, attempt, target.strike.before)) {
+    if (late < -early || !sounds(target.strike, attempt, target.before)) {
       return false;
     }
     this.goOn(this.holdFrame + Math.max(0, late), nowFrame, late <= this.frames(IN_TIME_MS));
@@ -179,43 +157,15 @@ export class NoteWaiter {
     this.options.hold.hold(this.holdFrame, target.beat, this.inTime ? Infinity : target.frame + this.delay);
   }
 
-  /** The measures of a run from where it starts, one after another as they are played. */
-  private wayOf({ frame, scoreBeat, speed, measuresAhead }: WaitedRun): Stretch[] {
-    const { song } = this.options;
-    const first = beatToMeasureNumber(song, scoreBeat);
-    const last = songTotalMeasures(song);
-    const ahead = measuresAhead ?? Array.from({ length: last - first }, (_, index) => first + 1 + index);
-    let at = frame;
-    return [first, ...ahead].map((measure, index) => {
-      const fromBeat = index === 0 ? scoreBeat : measureStartBeat(song, measure);
-      const toBeat = measureEndBeat(song, measure);
-      const stretch = { frame: at, fromBeat, toBeat };
-      at += beatSpanToSeconds(song, fromBeat, toBeat, speed) * this.options.sampleRate;
-      return stretch;
-    });
-  }
-
-  private attacksAlong({ speed }: WaitedRun): Attack[] {
-    return this.way.flatMap((stretch, index) => {
-      const measure = beatToMeasureNumber(this.options.song, stretch.fromBeat);
-      const from = stretch.fromBeat - (index === 0 ? RUN_START_SLACK_BEATS : 0);
-      return (this.beats.get(measure) ?? [])
-        .filter((beat) => beat >= from)
-        .map((beat) => ({ frame: this.frameIn(stretch, beat, speed), beat, strike: this.strikes.get(beat) ?? null }));
-    });
-  }
-
   /** Where the run ends: at the end of the loop, or of the song. */
   private endFrame() {
-    const { speed } = this.run!;
     const loopEnd = this.options.readLoopEnd();
-    const lastOfLoop = loopEnd === null ? undefined : this.way.find(({ fromBeat, toBeat }) => loopEnd > fromBeat && loopEnd <= toBeat);
-    const last = lastOfLoop ?? this.way[this.way.length - 1];
-    return this.frameIn(last, lastOfLoop ? loopEnd! : last.toBeat, speed);
+    return this.frameAt((loopEnd === null ? null : this.way!.secondsToEnd(loopEnd)) ?? this.way!.seconds);
   }
 
-  private frameIn({ frame, fromBeat }: Stretch, beat: number, speed: number) {
-    return frame + beatSpanToSeconds(this.options.song, fromBeat, beat, speed) * this.options.sampleRate;
+  /** The frame so many seconds into the run, if nothing held it up. */
+  private frameAt(seconds: number) {
+    return this.run!.frame + seconds * this.options.sampleRate;
   }
 
   private stand(standing: boolean) {

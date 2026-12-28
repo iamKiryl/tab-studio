@@ -19,6 +19,7 @@ import {
   playbackOrderFromTickLookup,
   scoreRangeToPerformance,
   scoreToPerformanceBeat,
+  straightOrder,
   type PlaybackOrder,
 } from "./playbackOrder";
 import { songToAlphaTex } from "./songToAlphaTex";
@@ -589,7 +590,7 @@ export function useAlphaSynthAudio(
               speed: speedRef.current,
               division,
               resumed: event.resumed,
-              measuresAhead: order && measuresFrom(order, performanceBeat),
+              measures: measuresFrom(order ?? straightOrder(latestRef.current.song), performanceBeat),
             };
             runListenersRef.current.forEach((listener) => listener(run));
           });

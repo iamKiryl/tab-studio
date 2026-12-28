@@ -1,3 +1,5 @@
+import type { PlayedMeasure } from "./playbackOrder";
+
 /**
  * The song's runs: each stretch the synthesizers play without a break, from a start on a known
  * frame of the audio context to a stop. A seek, a loop end, the end of the count-in and a
@@ -18,8 +20,8 @@ export type SongRunEvent =
       division: number;
       /** It goes on after standing still, from the sample it stopped at. */
       resumed: boolean;
-      /** The measures played after the one it starts in, repeats included; null: straight on. */
-      measuresAhead: readonly number[] | null;
+      /** The measures as it plays them, repeats included, from the one it starts in. */
+      measures: readonly PlayedMeasure[];
     }
   | {
       kind: "stop";

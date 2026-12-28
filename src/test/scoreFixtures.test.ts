@@ -1,7 +1,7 @@
 import * as alphaTab from "@coderline/alphatab";
 import { describe, expect, it } from "vitest";
 import { playbackOrderFromTickLookup } from "../features/playback/playbackOrder";
-import { attackBeats, expectedStrikes } from "../features/note-check/noteCheck";
+import { expectedStrikes, tabAttacks } from "../features/note-check/noteCheck";
 import { convertAlphaTabScore } from "../features/song-import/importSongFile";
 import { getNextFrettedSteps } from "../features/song-reader/noteSelectors";
 import type { Song } from "../types/song";
@@ -148,7 +148,7 @@ describe("Guitar Pro test scores", () => {
     const strikes = expectedStrikes(song, track);
     expect(strikes.map(({ beat }) => beat)).toEqual([0, 2, 3, 4, 6, 10, 12, 13, 14, 18, 20]);
     expect(strikes.filter(({ beat }) => beat === 12 || beat === 13).map(({ midis }) => midis)).toEqual([[60, 64], [62]]);
-    expect(attackBeats(song, track)).toEqual([0, 2, 3, 4, 6, 10, 12, 13, 14, 18, 20]);
+    expect(tabAttacks(song, track).map(({ beat }) => beat)).toEqual([0, 2, 3, 4, 6, 10, 12, 13, 14, 18, 20]);
 
     const next = (beat: number) => getNextFrettedSteps(song, track, beat)[0].map((note) => note.fret);
     expect(next(0)).toEqual([7]);

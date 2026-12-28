@@ -80,8 +80,8 @@ describe("playback order", () => {
     const { song } = load(REPEAT);
     const order = {
       measures: [
-        { measureNumber: 1, startBeat: 0, endBeat: 4 },
-        { measureNumber: 3, startBeat: 4, endBeat: 8 },
+        { measureNumber: 1, startBeat: 0, endBeat: 4, tempos: [{ beat: 0, bpm: 120 }] },
+        { measureNumber: 3, startBeat: 4, endBeat: 8, tempos: [{ beat: 0, bpm: 120 }] },
       ],
       totalBeats: 8,
     };

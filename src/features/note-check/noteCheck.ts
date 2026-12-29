@@ -21,6 +21,8 @@ export interface TabAttack {
   beat: number;
   /** All notes that sound from there, low to high. */
   midis: number[];
+  /** The notes as they are written, those held over from before left out. */
+  notes: GuitarNote[];
   /**
    * What is picked there and can be checked: none, one, or one for each voice. What two voices
    * have on one beat is struck, and heard, together: they differ in the event only.
@@ -101,6 +103,7 @@ export function tabAttacks(song: Song, track: Track): TabAttack[] {
     return {
       beat,
       midis: midisOf(track, events.flatMap((event) => event.notes.filter((note) => !note.dead))),
+      notes: events.flatMap((event) => event.notes.filter((note) => !note.tied)),
       strikes: events
         .filter((event) => struck.some((note) => note.event === event))
         .map(({ id, measureNumber }) => ({ ...strike, eventId: id, measureNumber })),
@@ -161,14 +164,22 @@ export class PassJudge {
    */
   readonly verdicts = new Map<string, NoteVerdict>();
   private readonly attacks: readonly PlayedAttack[];
-  /** What each attack got, each time round. */
-  private readonly kinds: Array<VerdictKind | undefined> = [];
+  private readonly given: Array<VerdictKind | undefined> = [];
   private attempts: Attempt[] = [];
-  /** The first attack whose verdict may still change. */
   private next = 0;
 
-  constructor(private readonly way: RunWay) {
+  constructor(readonly way: RunWay) {
     this.attacks = way.attacks;
+  }
+
+  /** What each attack on the way got, each time round; of the open ones, as things stand. */
+  get kinds(): ReadonlyArray<VerdictKind | undefined> {
+    return this.given;
+  }
+
+  /** How many attacks have their final verdict, or nothing to judge: those before this one. */
+  get settled() {
+    return this.next;
   }
 
   /** Takes a strike of the player's; they come in time order. */
@@ -178,19 +189,24 @@ export class PassJudge {
 
   /**
    * Brings the verdicts up to a moment of the pass, in ms from its start: all that was struck
-   * before it has been added. Returns whether any has changed.
+   * before it has been added. Returns whether any has changed. A note struck right before its
+   * beat is judged at once; anything else in its place may be a slip that the note still follows.
    */
   judge(nowMs: number) {
     let changed = false;
-    for (let index = this.next; index < this.attacks.length && this.msOf(index) <= nowMs; index += 1) {
+    for (let index = this.next; index < this.attacks.length; index += 1) {
       const at = this.msOf(index);
       const from = at - this.reach(index, index - 1);
+      if (from > nowMs) {
+        break;
+      }
       const to = at + this.reach(index, index + 1);
       const closed = nowMs >= to;
       const { strikes, before } = this.attacks[index];
-      const verdict = strikes.length > 0 ? (this.verdictOf(strikes[0], before, at, from, to) ?? (closed ? MISSED : null)) : null;
+      const struck = strikes.length > 0 ? this.verdictOf(strikes[0], before, at, from, to) : null;
+      const verdict = struck?.kind === "wrong" && nowMs < at ? null : (struck ?? (closed && strikes.length > 0 ? MISSED : null));
       if (verdict) {
-        this.kinds[index] = verdict.kind;
+        this.given[index] = verdict.kind;
         for (const { eventId } of strikes) {
           if (!isSameVerdict(this.verdicts.get(eventId), verdict)) {
             this.verdicts.set(eventId, verdict);
@@ -207,6 +223,11 @@ export class PassJudge {
     return changed;
   }
 
+  /** Whether the pass has come to the last attack on its way. */
+  isOver(nowMs: number) {
+    return this.attacks.length > 0 && nowMs >= this.msOf(this.attacks.length - 1);
+  }
+
   /**
    * How many strikes there are from the start of the pass to where it first gets to this beat
    * (the end of a loop), those still to come too, and how many of them were hit. A measure that
@@ -218,7 +239,7 @@ export class PassJudge {
     this.attacks.forEach(({ at, strikes }, index) => {
       if (at < until - 1e-6) {
         total += strikes.length;
-        hits += this.kinds[index] === "hit" ? strikes.length : 0;
+        hits += this.given[index] === "hit" ? strikes.length : 0;
       }
     });
     return { hits, total };
@@ -251,7 +272,7 @@ export class PassJudge {
   }
 }
 
-function emptyCounts(): CheckCounts {
+export function emptyCounts(): CheckCounts {
   return { total: 0, hit: 0, early: 0, late: 0, wrong: 0, missed: 0 };
 }
 
@@ -280,4 +301,14 @@ export function summarize(expected: readonly ExpectedStrike[], verdicts: Readonl
       .sort(([a], [b]) => a - b)
       .map(([measureNumber, measureCounts]) => ({ measureNumber, counts: measureCounts })),
   };
+}
+
+/** "18 of 20 in time · 1 late · 1 missed" */
+export function describeCounts(counts: CheckCounts) {
+  const parts = [`${counts.hit} of ${counts.total} in time`];
+  if (counts.early) parts.push(`${counts.early} early`);
+  if (counts.late) parts.push(`${counts.late} late`);
+  if (counts.wrong) parts.push(`${counts.wrong} wrong`);
+  if (counts.missed) parts.push(`${counts.missed} missed`);
+  return parts.join(" · ");
 }

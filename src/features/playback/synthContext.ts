@@ -20,3 +20,8 @@ export function createSynthContext(): AudioContext {
   void context.close();
   return new AudioContext({ sampleRate: ASKED_RATE });
 }
+
+/** How long after it is made the sound of a context is heard, in seconds. */
+export function outputLatencySeconds(context: AudioContext | null) {
+  return context ? (context.baseLatency || 0) + (context.outputLatency || 0) : 0;
+}

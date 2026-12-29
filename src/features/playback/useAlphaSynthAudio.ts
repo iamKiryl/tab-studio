@@ -33,7 +33,7 @@ import { channelPlan, type ChannelSetting } from "./trackSynths";
 import { chooseDrumKits, DRUM_CHANNEL, playDrums, separateDrumTracks } from "./drumChannels";
 import { followLevels, meteredWorkerUrl, type PlayedLevels } from "./channelLevels";
 import { stereoMeter } from "./stereoMeter";
-import { createSynthContext } from "./synthContext";
+import { createSynthContext, outputLatencySeconds } from "./synthContext";
 import { EffectRack } from "../effects/rack";
 import type { TrackEffectsMap } from "../effects/trackEffects";
 import type { SongHold, SongRunListener } from "./songRuns";
@@ -358,11 +358,6 @@ function toPerformanceBeat(
   // Outside the loop: the engine is about to move the cursor to its start.
   const inLoop = loop && scoreToLoopPerformanceBeat(song, order, scoreBeat, loop, nearPerformanceBeat);
   return inLoop ?? scoreToPerformanceBeat(song, order, scoreBeat, nearPerformanceBeat);
-}
-
-function outputLatencySeconds(session: AlphaSynthSession) {
-  const context = session.output.context as AudioContext | null;
-  return context ? (context.baseLatency || 0) + (context.outputLatency || 0) : 0;
 }
 
 /** The mix as channels of each synthesizer; `withEffects` are the tracks meant to be split. */
@@ -971,7 +966,7 @@ export function useAlphaSynthAudio(
     const latencySeconds = (now: number) => {
       const seconds = settleLatency(
         shownLatency?.seconds ?? null,
-        outputLatencySeconds(session),
+        outputLatencySeconds(session.output.context),
         now - (shownLatency?.readAt ?? now),
       );
       shownLatency = { seconds, readAt: now };
@@ -1040,7 +1035,7 @@ export function useAlphaSynthAudio(
       if (!countIn) {
         return 0;
       }
-      const heardFor = nowSeconds() - countIn.startedAt - outputLatencySeconds(session);
+      const heardFor = nowSeconds() - countIn.startedAt - outputLatencySeconds(session.output.context);
       const left = countInClicksLeft(countIn.plan, heardFor);
       if (left === 0) {
         // The music starts now: follow the synth from the start beat.
@@ -1068,7 +1063,7 @@ export function useAlphaSynthAudio(
         if (!cursor || !session.context) {
           return null;
         }
-        const heardFrame = (session.context.currentTime - outputLatencySeconds(session)) * session.context.sampleRate;
+        const heardFrame = (session.context.currentTime - outputLatencySeconds(session.output.context)) * session.context.sampleRate;
         return outputGroupFor(session.context).held || heardFrame >= cursor.fromFrame ? cursor.scoreBeat : null;
       },
       readBeat: () => {

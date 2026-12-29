@@ -15,6 +15,7 @@ Tab Studio plays Guitar Pro and MusicXML scores with a moving cursor, a live fre
 - **Mix.** Set the volume and pan of every track, mute or solo it, watch its level, and add effects to it.
 - **Plug in your guitar.** Tune up, build a sound from eight effects or start from a preset, and take over a track of the song. The Drop pedal shifts your guitar up to 12 semitones down or up without retuning.
 - **Learn at your own pace.** With **Wait for me** on, the song stops at each note or chord until you play it, then goes on to the next one.
+- **Play for points.** The notes travel along the strings to a line: play each one as it gets there. You see at once whether it was in time, a streak of notes in time earns more, and your best run of each song is kept.
 - **Record a take.** Play over the song, listen back in time with it, and download a WAV file.
 - **Check your playing.** Each note or chord turns green when you play it in time and red when it is early, late, wrong or missed, with a score for every measure.
 
@@ -44,6 +45,7 @@ Tab Studio plays Guitar Pro and MusicXML scores with a moving cursor, a live fre
 7. **Take over.** Press **Play … myself** to silence that track in the song and play it yourself.
 8. **Go note by note.** With a guitar or bass track on screen, press **Practice**, then **Wait for me**, then **Play**. The song stops at each note until you play it; **Skip** moves on without it.
 9. **Check yourself.** Turn **Wait for me** off. With a guitar or bass track on screen, turn on **Note check** at the end of the guitar panel, press **Play** and follow the tab.
+10. **Play for points.** Press **Practice**, then **Play for points**, then **Play**. For a best, play the whole song in one go.
 
 Steps 1–4 need no guitar.
 
@@ -59,7 +61,8 @@ Steps 1–4 need no guitar.
 
 ## Good to know
 
-- **Note check and Wait for me cover the notes and chords that you pick.** It skips tied notes, muted notes, and legato such as hammer-ons. It hears a chord as a whole: it will not tell you which string was off, and a string left out or a fret off can go unnoticed, most of all in a big chord. It hears a guitar better than a bass, and separate notes better than ones that ring into each other.
+- **Note check, Wait for me and Play for points cover the notes and chords that you pick.** They skip tied notes, muted notes, and legato such as hammer-ons. They hear a chord as a whole: they will not tell you which string was off, and a string left out or a fret off can go unnoticed, most of all in a big chord. They hear a guitar better than a bass, and separate notes better than ones that ring into each other.
+- **Points.** A note in time is worth 100, and 5 more for each one in time right before it, up to 200. The right note off the beat is worth 50 and ends the streak; a wrong or missed one is worth nothing. A best is kept for each song, track and speed, in this browser. A measure that repeats counts each time you play it, while Note check counts each note of the tab once.
 - **Wait for me needs your guitar connected.** While it is on, Note check is off, because there is no time to keep. It rests while a take records or plays.
 - **Wear headphones** and turn off Direct Monitor on your interface, or you will hear the guitar twice.
 - **For the most exact timing**, connect the interface's output to its input with a cable once and press **Measure with a cable**.
@@ -101,6 +104,7 @@ Everything runs in the browser; there is no server.
 4. The cursor follows the audio clock, not a timer, so what you see stays with what you hear.
 5. Note check finds the start of each note or chord you play, takes off the delay of your audio interface, and checks whether the sound that began there has the overtones of what the tab asks for.
 6. Wait for me stops the sound where it leaves the synthesizer, on an exact sample, and goes on from the next one. Nothing is lost, and if you play in time you will not hear it stop.
+7. Play for points moves the notes by the same audio clock and scores what Note check says, so the two cannot disagree about a note.
 
 Built with React, TypeScript, Vite and Tailwind CSS.
 

@@ -1,5 +1,5 @@
 import { Target } from "lucide-react";
-import type { CheckCounts } from "../../features/note-check/noteCheck";
+import { describeCounts } from "../../features/note-check/noteCheck";
 import type { NoteCheckControl } from "../../features/note-check/useNoteCheck";
 import { cn } from "../../utils/classNames";
 
@@ -13,15 +13,6 @@ interface NoteCheckPanelProps {
 
 /** Tracks offered in place of one with nothing to check: enough to choose from in a narrow panel. */
 const MAX_OFFERED_TRACKS = 4;
-
-function describeCounts(counts: CheckCounts) {
-  const parts = [`${counts.hit} of ${counts.total} in time`];
-  if (counts.early) parts.push(`${counts.early} early`);
-  if (counts.late) parts.push(`${counts.late} late`);
-  if (counts.wrong) parts.push(`${counts.wrong} wrong`);
-  if (counts.missed) parts.push(`${counts.missed} missed`);
-  return parts.join(" · ");
-}
 
 /** Checks the notes played against the tab: in time and at pitch, per measure and per pass. */
 export function NoteCheckPanel({ check, trackName, latencyKnown, onSelectTrack }: NoteCheckPanelProps) {
@@ -74,6 +65,8 @@ export function NoteCheckPanel({ check, trackName, latencyKnown, onSelectTrack }
           type="button"
           aria-pressed={check.on}
           aria-label="Check my playing"
+          disabled={check.needed}
+          title={check.needed ? "On while you play for points" : undefined}
           onClick={check.toggle}
           className={cn(
             "flex h-6 items-center gap-1 rounded border px-2 text-[10px] font-bold transition",

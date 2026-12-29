@@ -23,6 +23,7 @@ import {
   type PlaybackOrder,
 } from "./playbackOrder";
 import { songToAlphaTex } from "./songToAlphaTex";
+import { stateWrittenTempos } from "./writtenTempos";
 import { songTotalBeats } from "../../utils/musicTime";
 import { installOutputFader } from "./outputFader";
 import { getTrackMixState, isTrackAudible } from "../song-reader/songSelectors";
@@ -195,6 +196,7 @@ function generateMidi(alphaTab: AlphaTabModule, score: model.Score, settings: Se
   }
 
   const drumChannels = separateDrumTracks(score.tracks.map((track) => track.playbackInfo));
+  stateWrittenTempos(score, () => new alphaTab.model.Automation());
   const file = new alphaTab.midi.MidiFile();
   const handler = new alphaTab.midi.AlphaSynthMidiFileHandler(file);
   const generator = new alphaTab.midi.MidiFileGenerator(score, settings, handler);

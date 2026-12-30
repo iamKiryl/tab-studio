@@ -187,6 +187,7 @@ export function App() {
     seek: playback.seek,
   });
   const [timedPlayOn, setTimedPlayOn] = useState(false);
+  const takePlaying = take.status === "playing";
   const noteCheck = useNoteCheck({
     song,
     track: selectedTrack,
@@ -195,9 +196,10 @@ export function App() {
     readCheckSource: guitarInput.readCheckSource,
     roundTripMs: roundTrip?.ms ?? null,
     subscribeRuns: songAudio.subscribeRuns,
+    loopRange: playback.loopRange,
     suspended: waitForNotes.active,
     shift: guitarDrop.shift,
-    needed: timedPlayOn,
+    needed: timedPlayOn && !takePlaying,
   });
   const songRun = useSongRun({
     on: timedPlayOn,
@@ -213,7 +215,8 @@ export function App() {
     track: selectedTrack,
     speed: playback.speed,
     inputOn: guitarOn,
-    latencyKnown: roundTrip !== null,
+    roundTripMs: roundTrip?.ms ?? null,
+    takePlaying,
     noteCheck,
     isPlaying: playback.isPlaying,
     readCurrentBeat: playback.readCurrentBeat,
@@ -234,10 +237,12 @@ export function App() {
     toggleWait();
   }, [toggleWait, waitOn]);
   const { loopRange, seek, togglePlay } = playback;
-  const playAgain = useCallback(() => {
+  const { prepareAudio } = songAudio;
+  const playAgain = useCallback(async () => {
+    await prepareAudio();
     seek(loopRange?.startBeat ?? 0);
     togglePlay();
-  }, [loopRange, seek, togglePlay]);
+  }, [loopRange, prepareAudio, seek, togglePlay]);
   const trainer = useTempoTrainer({
     loopRange: playback.loopRange,
     setSpeed: playback.setSpeed,

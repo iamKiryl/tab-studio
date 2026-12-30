@@ -13,7 +13,10 @@ export interface TimedPlayDeps {
   speed: number;
   /** The input is connected. */
   inputOn: boolean;
-  latencyKnown: boolean;
+  /** Output plus input latency, in ms; null if unknown. */
+  roundTripMs: number | null;
+  /** A take plays back: it needs the song as it is, and nobody plays along. */
+  takePlaying: boolean;
   noteCheck: Pick<NoteCheckControl, "listening" | "strikeCount" | "subscribePasses" | "supported">;
   isPlaying: boolean;
   readCurrentBeat: () => number;
@@ -51,8 +54,9 @@ const NOTHING: LiveRun = { startFrame: -1, score: NO_SCORE, kinds: [] };
  * The best run of a track at each speed is kept.
  */
 export function useTimedPlay(deps: TimedPlayDeps) {
-  const { on, song, track, speed, inputOn, latencyKnown, noteCheck, isPlaying } = deps;
+  const { on, song, track, speed, inputOn, roundTripMs, takePlaying, noteCheck, isPlaying } = deps;
   const { listening, strikeCount, subscribePasses, supported } = noteCheck;
+  const active = on && !takePlaying;
   const [live, setLive] = useState<LiveRun>(NOTHING);
   // Its last notes are judged while the next round of a loop plays already.
   const [previous, setPrevious] = useState<Judged>(NOTHING);
@@ -68,7 +72,7 @@ export function useTimedPlay(deps: TimedPlayDeps) {
   });
 
   useEffect(() => {
-    if (!on) {
+    if (!active) {
       return;
     }
     let latest = -1;
@@ -100,7 +104,7 @@ export function useTimedPlay(deps: TimedPlayDeps) {
         return;
       }
       const { way } = judge;
-      const key = bestKey(song.id, track.id, way.speed);
+      const key = bestKey(song, track.id, way.speed);
       const before = bestsRef.current[key] as Best | undefined;
       const whole = finished && way.whole;
       const isBest = whole && isNewBest(before, score.points);
@@ -117,7 +121,7 @@ export function useTimedPlay(deps: TimedPlayDeps) {
       setPrevious(NOTHING);
       setResult(null);
     };
-  }, [on, setBests, song, subscribePasses, track]);
+  }, [active, setBests, song, subscribePasses, track]);
 
   useEffect(() => {
     if (isPlaying) {
@@ -129,23 +133,26 @@ export function useTimedPlay(deps: TimedPlayDeps) {
 
   useEffect(() => {
     const { isPlaying: playing, readCurrentBeat, seek } = depsRef.current;
-    if (on && playing) {
-      // The run playing now started before it was followed: start a new one from here.
+    if (active && playing) {
+      // The run playing now started before it was followed: start a new one from here. Another
+      // track or round trip is followed anew too.
       seek(readCurrentBeat());
     }
-  }, [listening, on]);
+  }, [active, listening, roundTripMs, track]);
 
   const dismiss = useCallback(() => setResult(null), []);
-  const best = useMemo(() => bests[bestKey(song.id, track.id, speed)] as Best | undefined, [bests, song.id, speed, track.id]);
+  const best = useMemo(() => bests[bestKey(song, track.id, speed)] as Best | undefined, [bests, song, speed, track.id]);
+  const latencyKnown = roundTripMs !== null;
 
   return useMemo(
     () => ({
       supported,
       on,
       /** The guitar is heard and judged. */
-      listening: on && listening,
+      listening: active && listening,
       inputOn,
       latencyKnown,
+      takePlaying,
       /** The track has notes or chords to judge. */
       hasNotes: strikeCount > 0,
       isPlaying,
@@ -158,7 +165,7 @@ export function useTimedPlay(deps: TimedPlayDeps) {
       /** The best of this track at this speed. */
       best,
     }),
-    [best, dismiss, inputOn, isPlaying, latencyKnown, listening, live, on, previous, result, strikeCount, supported],
+    [active, best, dismiss, inputOn, isPlaying, latencyKnown, listening, live, on, previous, result, strikeCount, supported, takePlaying],
   );
 }
 

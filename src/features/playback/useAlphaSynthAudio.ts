@@ -101,6 +101,8 @@ interface TrackSynth extends SynthUnit {
 interface AlphaSynthSession extends SynthUnit {
   generatedMidi: GeneratedMidi;
   outputMode: "audio-worklet" | "script-processor";
+  /** What it was made of: the song's score, or the alphaTex written from the song. */
+  source: ScoreSource;
   score: model.Score;
   settings: Settings;
   runtime: InternalSynthRuntime;
@@ -244,6 +246,7 @@ async function createSession(source: ScoreSource) {
       ...unit,
       generatedMidi,
       outputMode,
+      source,
       score,
       settings,
       runtime,
@@ -1177,19 +1180,20 @@ export function useAlphaSynthAudio(
     [],
   );
 
-  /** The next measures the synth plays after a score position; null while there is no synth. */
+  /** The next measures the synth plays after a score position; null while there is no synth for the song. */
   const readMeasuresAhead = useCallback(
     (scoreBeat: number, count: number) => {
       const session = sessionRef.current;
       const order = session?.generatedMidi.order;
-      if (!session || !order) {
+      // Right after another song is opened the synth still has the last one's measures.
+      if (!session || session.source !== score || !order) {
         return null;
       }
       return measuresFrom(order, toPerformanceBeat(session, song, scoreBeat, performanceBeatRef.current))
         .slice(1, 1 + count)
         .map((played) => played.measureNumber);
     },
-    [song],
+    [score, song],
   );
 
   /** The peak (1 = full scale) of each track since the last call, as heard before the master. */

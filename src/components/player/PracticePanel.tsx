@@ -147,7 +147,7 @@ export function PracticePanel({
         <button
           type="button"
           aria-pressed={timedPlay.on}
-          disabled={!timedPlay.supported}
+          disabled={!timedPlay.supported && !timedPlay.on}
           title={timedPlay.supported ? TIMED_PLAY_HINT : "This browser cannot tell when each note sounds"}
           onClick={onToggleTimedPlay}
           className={cn(
@@ -193,9 +193,19 @@ function trainerStatus({ on, range, checked, lastRound }: TempoTrainerControl, s
   return isClean(lastRound.count) ? `${speed}x now. ${score}: clean` : `${score}: ${speed}x once more`;
 }
 
-function timedPlayStatus({ on, listening, inputOn, latencyKnown, hasNotes, isPlaying }: TimedPlayControl, trackName: string) {
+function timedPlayStatus(
+  { supported, on, listening, inputOn, latencyKnown, takePlaying, hasNotes, isPlaying }: TimedPlayControl,
+  trackName: string,
+) {
   if (!on) {
     return TIMED_PLAY_HINT;
+  }
+  if (!supported) {
+    // While a song loads, or where it plays without the synthesizer.
+    return "This song's sound cannot be followed now";
+  }
+  if (takePlaying) {
+    return "Off while a take plays";
   }
   if (!hasNotes) {
     return noNotes(trackName);

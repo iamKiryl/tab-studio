@@ -191,13 +191,14 @@ export class PassJudge {
    * Brings the verdicts up to a moment of the pass, in ms from its start: all that was struck
    * before it has been added. Returns whether any has changed. A note struck right before its
    * beat is judged at once; anything else in its place may be a slip that the note still follows.
+   * In a loop the pass goes no further than its end, `loopEndMs`: the tab there is not played.
    */
-  judge(nowMs: number) {
+  judge(nowMs: number, loopEndMs = Infinity) {
     let changed = false;
     for (let index = this.next; index < this.attacks.length; index += 1) {
       const at = this.msOf(index);
       const from = at - this.reach(index, index - 1);
-      if (from > nowMs) {
+      if (from > nowMs || !isBefore(at, loopEndMs)) {
         break;
       }
       const to = at + this.reach(index, index + 1);
@@ -221,6 +222,25 @@ export class PassJudge {
       }
     }
     return changed;
+  }
+
+  /**
+   * In a loop the next round follows this pass: `nextStartMs`, in ms from the start of this one,
+   * is where it starts. As between any two notes, what is struck from halfway between the last
+   * one here and the first one there is the next round's, early. Hands those strikes over;
+   * returns from when on they are.
+   */
+  handOver(next: PassJudge, nextStartMs: number, loopEndMs: number) {
+    if (next.attacks.length === 0) {
+      return loopEndMs;
+    }
+    const first = nextStartMs + next.msOf(0);
+    const lastIndex = this.attacks.filter((_, index) => isBefore(this.msOf(index), loopEndMs)).length - 1;
+    const halfway = lastIndex >= 0 ? (this.msOf(lastIndex) + first) / 2 : -Infinity;
+    const from = Math.min(loopEndMs, Math.max(first - MAX_CATCH_MS, halfway));
+    this.attempts.filter(({ ms }) => ms >= from).forEach((attempt) => next.add({ ...attempt, ms: attempt.ms - nextStartMs }));
+    this.attempts = this.attempts.filter(({ ms }) => ms < from);
+    return from;
   }
 
   /** Whether the pass has come to the last attack on its way. */
@@ -270,6 +290,11 @@ export class PassJudge {
     const kind = offsetMs < -TIMING_TOLERANCE_MS ? "early" : offsetMs > TIMING_TOLERANCE_MS ? "late" : "hit";
     return { kind, offsetMs, playedMidi: null };
   }
+}
+
+/** Whether a note comes before the end of a loop, both in ms: one right on the end does not. */
+function isBefore(ms: number, loopEndMs: number) {
+  return ms < loopEndMs - 1e-3;
 }
 
 export function emptyCounts(): CheckCounts {

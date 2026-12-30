@@ -1,3 +1,4 @@
+import type { Song } from "../../types/song";
 import type { Validator } from "../settings/settings";
 
 /** The best run of a track at a speed. */
@@ -16,8 +17,9 @@ export type Bests = Record<string, Best>;
 /** How many are kept; the oldest go first. */
 export const MAX_BESTS = 300;
 
-export function bestKey(songId: string, trackId: string, speed: number) {
-  return `${songId}/${trackId}/${speed}`;
+/** With the title and the artist as written: in the id a name without Latin letters is lost. */
+export function bestKey({ id, title, artist }: Pick<Song, "id" | "title" | "artist">, trackId: string, speed: number) {
+  return [id, title, artist, trackId, speed].join("/");
 }
 
 export const isBests: Validator<Bests> = (value) => {

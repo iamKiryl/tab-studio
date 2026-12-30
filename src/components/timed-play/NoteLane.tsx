@@ -62,9 +62,9 @@ export const NoteLane = memo(function NoteLane({
   const tab = useMemo(() => tabAttacks(song, track), [song, track]);
   const { measures } = useMemo(() => straightOrder(song), [song]);
   const wayFrom = useMemo(() => {
-    return (scoreBeat: number, atSpeed: number) => {
+    return (scoreBeat: number, atSpeed: number, measureCount = PREVIEW_MEASURES) => {
       const here = beatToMeasureNumber(song, scoreBeat);
-      const ahead = readMeasuresAhead(scoreBeat, PREVIEW_MEASURES) ?? measures.slice(here).map(({ measureNumber }) => measureNumber);
+      const ahead = readMeasuresAhead(scoreBeat, measureCount) ?? measures.slice(here).map(({ measureNumber }) => measureNumber);
       return new RunWay(song, tab, {
         scoreBeat,
         speed: atSpeed,
@@ -87,7 +87,8 @@ export const NoteLane = memo(function NoteLane({
     if (!loopRange || endSeconds === null) {
       return buildLane(way);
     }
-    const round = wayFrom(loopRange.startBeat, way.speed);
+    // To the loop's end, however far it is.
+    const round = wayFrom(loopRange.startBeat, way.speed, Infinity);
     const last = run?.previous;
     const lastSeconds = last && sampleRate ? (run.startFrame - last.startFrame) / sampleRate : 0;
     const lastEnd = last?.way.secondsToEnd(loopRange.endBeat);

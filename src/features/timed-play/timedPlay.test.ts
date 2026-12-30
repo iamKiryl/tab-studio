@@ -201,16 +201,22 @@ describe("the lane's clock", () => {
 
 describe("the best runs", () => {
   const best = (points: number) => ({ points, hit: 1, total: 2, playedAt: 1 });
+  const named = (title: string, id = "score") => ({ id, title, artist: "" });
 
   it("are kept by song, track and speed, the oldest dropped past the limit", () => {
     let bests: Bests = {};
     for (let index = 0; index <= MAX_BESTS; index += 1) {
-      bests = rememberBest(bests, bestKey(`song ${index}`, "guitar", 1), best(index));
+      bests = rememberBest(bests, bestKey(named(`song ${index}`), "guitar", 1), best(index));
     }
     expect(Object.keys(bests)).toHaveLength(MAX_BESTS);
-    expect(bests[bestKey("song 0", "guitar", 1)]).toBeUndefined();
-    expect(bests[bestKey("song 5", "guitar", 1)].points).toBe(5);
-    expect(bests[bestKey("song 5", "guitar", 0.5)]).toBeUndefined();
+    expect(bests[bestKey(named("song 0"), "guitar", 1)]).toBeUndefined();
+    expect(bests[bestKey(named("song 5"), "guitar", 1)].points).toBe(5);
+    expect(bests[bestKey(named("song 5"), "guitar", 0.5)]).toBeUndefined();
+  });
+
+  it("are told apart by the title as it is written: the id has only its Latin letters", () => {
+    const [first, second] = ["Песня о ветре", "Дождь"].map((title) => bestKey(named(title, "import-score-32-1"), "track-1-score", 1));
+    expect(first).not.toBe(second);
   });
 
   it("are beaten by more points only, and never by none", () => {

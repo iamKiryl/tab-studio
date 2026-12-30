@@ -23,10 +23,13 @@ function setCable(page: Page, seconds: number) {
   return page.evaluate((delay) => (window as unknown as { __cable: { setDelay(seconds: number): void } }).__cable.setDelay(delay), seconds);
 }
 
-/** Connects the cable, measures it and turns the mode on for the track shown. */
-async function turnOn(page: Page) {
+/** Connects the cable, measures it (`seconds` long) and turns the mode on for the track shown. */
+async function turnOn(page: Page, seconds?: number) {
   await page.getByRole("slider", { name: "Room" }).fill("0");
   await press(page, "Connect guitar");
+  if (seconds !== undefined) {
+    await setCable(page, seconds);
+  }
   await press(page, "Measure with a cable");
   await expect(page.getByText(/Measured round trip \d+ ms/)).toBeVisible({ timeout: 5_000 });
   await press(page, "Practice");
@@ -152,6 +155,162 @@ test("in a loop each round starts from nothing, and the last one stays to compar
   await press(page, "Play");
   await expect(lane(page)).toContainText("Last round 430", { timeout: 10_000 });
   await expect.poll(() => points(page), SOON).toBe(205);
+  await expect(result(page)).toHaveCount(0);
+});
+
+test("in a loop a first note struck a little early is the new round's", async ({ page }) => {
+  await openBass(page);
+  // The cable is 35 ms shorter than it was measured: every note comes that much early, in time.
+  await turnOn(page, 0.06);
+  await setCable(page, 0.025);
+  await press(page, "Loop measure 1");
+  await press(page, "Play");
+  // Four notes a round, all of them each time, and none from past the loop's end.
+  const last = lane(page).getByText(/^Last round/);
+  await expect(last).toHaveText("Last round 430", { timeout: 10_000 });
+  const seen = await last.evaluate(async (element) => {
+    const texts = new Set<string>();
+    // Three more rounds.
+    for (const from = performance.now(); performance.now() - from < 6_600; await new Promise(requestAnimationFrame)) {
+      texts.add(element.textContent!);
+    }
+    return { texts: [...texts], shown: element.isConnected };
+  });
+  expect(seen).toEqual({ texts: ["Last round 430"], shown: true });
+  await expect(page.locator('[data-verdict][aria-label*="measure 1,"]')).toHaveCount(4);
+  await expect(page.locator('[data-verdict][aria-label*="measure 2,"]')).toHaveCount(0);
+});
+
+test("a loop longer than the lane is ahead shows its start after its end", async ({ page }) => {
+  await openScore(page, "gp/long.gp", "Long Check");
+  await press(page, "Practice");
+  // A score this long takes the synthesizer a moment.
+  await expect(page.getByRole("button", { name: "Play for points" })).toBeEnabled({ timeout: 20_000 });
+  await press(page, "Play for points");
+  await expect(lane(page)).toBeVisible();
+  await page.keyboard.press("a");
+  for (let measure = 1; measure < 21; measure += 1) {
+    await page.keyboard.press("ArrowRight");
+  }
+  await page.keyboard.press("b");
+  await expect.poll(() => timelineBeat(page)).toBe(0);
+  for (let measure = 1; measure < 20; measure += 1) {
+    await page.keyboard.press("ArrowRight");
+  }
+  const bars = () => lane(page).locator("[data-lane-mover] > div > span").allTextContents();
+  await expect.poll(async () => (await bars()).slice(0, 4)).toEqual(["20", "21", "1", "2"]);
+});
+
+test("another track, and a cable measured again, go on being judged while the song plays", async ({ page }) => {
+  await openBass(page);
+  await press(page, /^Lead Guitar, guitar/);
+  await turnOn(page);
+  await press(page, "Play");
+  await expect.poll(() => timelineBeat(page), { timeout: 10_000 }).toBeGreaterThan(2);
+  await press(page, /^Bass, bass/);
+  await expect.poll(() => lane(page).locator("[data-streak]").textContent(), SOON).toBe("4");
+  await press(page, "Measure with a cable");
+  await expect(page.getByText(/Measured round trip \d+ ms|No click came back/)).toBeVisible({ timeout: 5_000 });
+  const before = await points(page);
+  await expect.poll(() => points(page), SOON).not.toBe(before);
+  await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
+});
+
+test("a shorter song opens with the mode on, and it can be turned off without the synthesizer", async ({ page }) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await openBass(page);
+  await press(page, "Practice");
+  await press(page, "Play for points");
+  await expect(lane(page)).toBeVisible();
+  // 16 measures, then 4: right after opening, the synthesizer still has the 16.
+  await page.locator('input[type="file"]').setInputFiles("test-fixtures/repeat-tempo.musicxml");
+  await expect(page.getByRole("heading", { name: "Repeat Tempo Check" })).toBeVisible();
+  await expect(lane(page).locator("[data-lane-mover]")).toContainText("4");
+  expect(errors).toEqual([]);
+
+  // The next song plays through an output that cannot say when each note sounds.
+  await page.evaluate(() => Object.defineProperty(window, "AudioWorkletNode", { value: undefined, configurable: true }));
+  await page.locator('input[type="file"]').setInputFiles("test-fixtures/basic.musicxml");
+  await expect(page.locator('html[data-audio-output="script-processor"]')).toHaveCount(1, { timeout: 20_000 });
+  await expect(status(page)).toHaveText("This song's sound cannot be followed now");
+  await press(page, "Play for points");
+  await expect(page.getByTestId("fretboard-viewer")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Play for points" })).toBeDisabled();
+});
+
+test("turned off, it leaves no colours in the tab", async ({ page }) => {
+  await openBass(page);
+  await turnOn(page);
+  await press(page, "Play");
+  const judged = page.locator('[data-verdict="hit"]');
+  await expect.poll(() => judged.count(), SOON).toBeGreaterThan(2);
+  await press(page, "Pause");
+  await expect(result(page)).toBeVisible();
+  await expect.poll(() => judged.count()).toBeGreaterThan(2);
+  await press(page, "Play for points");
+  await expect(page.locator("[data-verdict]")).toHaveCount(0);
+});
+
+test("Play again wakes the sound after a call or a locked phone", async ({ page }) => {
+  await openBass(page);
+  await turnOn(page);
+  await press(page, "Play");
+  await expect.poll(() => points(page), SOON).toBeGreaterThan(0);
+  await press(page, "Pause");
+  await expect(result(page)).toBeVisible();
+  // As Safari leaves it: "interrupted", not "suspended", until it is resumed.
+  await page.evaluate(async () => {
+    const contexts = (window as unknown as { __audioContexts: AudioContext[] }).__audioContexts;
+    const context = contexts.filter(({ state, destination }) => state === "running" && !(destination instanceof AudioDestinationNode)).at(-1)!;
+    await context.suspend();
+    let interrupted = true;
+    const resume = context.resume.bind(context);
+    context.resume = () => {
+      interrupted = false;
+      return resume();
+    };
+    const read = Object.getOwnPropertyDescriptor(BaseAudioContext.prototype, "state")!.get!;
+    Object.defineProperty(context, "state", { get: () => (interrupted ? "interrupted" : read.call(context)) });
+  });
+  await press(page, "Play again");
+  await expect.poll(() => timelineBeat(page), { timeout: 5_000 }).toBeGreaterThan(1);
+  await expect.poll(() => points(page), SOON).toBeGreaterThan(0);
+});
+
+test("turned on while a take plays, it lets the take play on", async ({ page }) => {
+  await openBass(page);
+  await turnOn(page);
+  await press(page, "Play for points");
+  await press(page, "Record take");
+  await expect.poll(() => timelineBeat(page), { timeout: 10_000 }).toBeGreaterThan(8);
+  await press(page, "Stop recording");
+  await expect(page.getByRole("button", { name: "Play take" })).toBeEnabled({ timeout: 5_000 });
+  await press(page, "Play take");
+  await expect(page.getByRole("button", { name: "Stop take" })).toBeVisible();
+  await expect.poll(() => timelineBeat(page), { timeout: 10_000 }).toBeGreaterThan(1);
+  await press(page, "Play for points");
+  await expect(status(page)).toHaveText("Off while a take plays");
+  const peak = await page.evaluate(async (useTake) => {
+    const { takeOutputNode } = await import(/* @vite-ignore */ useTake);
+    const node = takeOutputNode() as AudioNode;
+    const analyser = new AnalyserNode(node.context, { fftSize: 2048 });
+    node.connect(analyser);
+    const samples = new Float32Array(analyser.fftSize);
+    let loudest = 0;
+    // Past the moment it was turned on.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    for (const start = performance.now(); performance.now() - start < 1_200; ) {
+      await new Promise(requestAnimationFrame);
+      analyser.getFloatTimeDomainData(samples);
+      loudest = samples.reduce((max, sample) => Math.max(max, Math.abs(sample)), loudest);
+    }
+    return loudest;
+  }, "/src/features/recording/useTake.ts");
+  expect(peak).toBeGreaterThan(0.02);
+  // The song stops with the take, and the mode is ready again.
+  await expect(page.getByRole("button", { name: "Play", exact: true })).toBeVisible({ timeout: 10_000 });
+  await expect(status(page)).toHaveText("Press Play");
   await expect(result(page)).toHaveCount(0);
 });
 

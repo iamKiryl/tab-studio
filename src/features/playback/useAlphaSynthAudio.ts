@@ -49,6 +49,8 @@ interface AlphaSynthOutput extends synth.ISynthOutput {
   readonly context: AudioContext | null;
   /** SyncedOutput only: the next play starts with a count-in. */
   countIn?: boolean;
+  /** SyncedOutput only: the player is about to be moved. */
+  moving?: () => void;
 }
 
 interface InternalSynthRuntime {
@@ -317,8 +319,29 @@ function readyTrackSynths(session: AlphaSynthSession) {
 }
 
 /** Every synthesizer that takes part in playback: the shared one first. */
+function unitsOf(session: AlphaSynthSession): SynthUnit[] {
+  return [session, ...readyTrackSynths(session)];
+}
+
 function playersOf(session: AlphaSynthSession) {
-  return [session.player, ...readyTrackSynths(session).map((trackSynth) => trackSynth.player)];
+  return unitsOf(session).map(({ player }) => player);
+}
+
+// Each of these moves a synthesizer: it drops what it has buffered, and its output is told first.
+
+function setTick({ output, player }: SynthUnit, tick: number) {
+  output.moving?.();
+  player.tickPosition = tick;
+}
+
+function setPlaybackSpeed({ output, player }: SynthUnit, speed: number) {
+  output.moving?.();
+  player.playbackSpeed = speed;
+}
+
+function setPlaybackRange({ output, player }: SynthUnit, range: synth.PlaybackRange) {
+  output.moving?.();
+  player.playbackRange = range;
 }
 
 // The synth plays the performance timeline (repeats unrolled); the app shows score beats.
@@ -426,22 +449,22 @@ function prepareMidi(session: AlphaSynthSession, song: Song, trackMix: TrackMix)
 }
 
 /** Sets the session's loop in its synthesizers, or takes it out; each goes to the loop's start. */
-function applyLoop(session: AlphaSynthSession, players = playersOf(session)) {
+function applyLoop(session: AlphaSynthSession, units = unitsOf(session)) {
   const { loop } = session;
   if (!loop) {
-    players.forEach((player) => {
+    units.forEach(({ player }) => {
       player.playbackRange = null;
       player.isLooping = false;
     });
     return;
   }
 
-  players.forEach((player) => {
-    player.playbackRange = {
+  units.forEach((unit) => {
+    setPlaybackRange(unit, {
       startTick: performanceBeatToMidiTick(session, loop.startBeat),
       endTick: performanceBeatToMidiTick(session, loop.endBeat),
-    };
-    player.isLooping = true;
+    });
+    unit.player.isLooping = true;
   });
 }
 
@@ -463,9 +486,7 @@ function loadSong(session: AlphaSynthSession, player: synth.IAlphaSynth) {
 function restartTogether(session: AlphaSynthSession, performanceBeat: number, resumeTickRef: { current: number | null }) {
   const tick = performanceBeatToMidiTick(session, performanceBeat);
   resumeTickRef.current = tick;
-  playersOf(session).forEach((player) => {
-    player.tickPosition = tick;
-  });
+  unitsOf(session).forEach((unit) => setTick(unit, tick));
 }
 
 export function useAlphaSynthAudio(
@@ -737,9 +758,9 @@ export function useAlphaSynthAudio(
           output.joinGroup();
           const now = latestRef.current;
           const player = placeholder.player;
-          player.playbackSpeed = speedRef.current;
+          setPlaybackSpeed(placeholder, speedRef.current);
           player.metronomeVolume = 0;
-          applyLoop(session, [player]);
+          applyLoop(session, [placeholder]);
           placeholder.ready = true;
           // The track moves from the shared synthesizer to its own: both drop their buffers and
           // start together with the new channels.
@@ -778,10 +799,10 @@ export function useAlphaSynthAudio(
   const reloadSong = useCallback((session: AlphaSynthSession) => {
     const latest = latestRef.current;
     prepareMidi(session, latest.song, latest.trackMix);
-    const players = playersOf(session);
-    players.forEach((player) => {
-      loadSong(session, player);
-      player.playbackSpeed = speedRef.current;
+    const units = unitsOf(session);
+    units.forEach((unit) => {
+      loadSong(session, unit.player);
+      setPlaybackSpeed(unit, speedRef.current);
     });
     applyTrackMix(session, latest.song, latest.trackMix);
     session.player.metronomeVolume = latest.metronomeEnabled ? CLICK_VOLUME : 0;
@@ -789,10 +810,10 @@ export function useAlphaSynthAudio(
     if (latest.isPlaying && !countInRef.current) {
       const tick = performanceBeatToMidiTick(session, performanceBeatRef.current);
       resumeTickRef.current = tick;
-      [session, ...readyTrackSynths(session)].forEach((unit) => setCountIn(unit, 0));
-      players.forEach((player) => {
-        player.tickPosition = tick;
-        player.play();
+      units.forEach((unit) => {
+        setCountIn(unit, 0);
+        setTick(unit, tick);
+        unit.player.play();
       });
     }
   }, []);
@@ -867,9 +888,7 @@ export function useAlphaSynthAudio(
       return;
     }
     session.speed = speed;
-    playersOf(session).forEach((player) => {
-      player.playbackSpeed = speed;
-    });
+    unitsOf(session).forEach((unit) => setPlaybackSpeed(unit, speed));
     // Each synthesizer changes speed at its own sample: put them back in step.
     if (session.trackSynths.size > 0 && latestRef.current.isPlaying && !countInRef.current) {
       restartTogether(session, performanceBeatRef.current, resumeTickRef);
@@ -925,9 +944,7 @@ export function useAlphaSynthAudio(
     const startBeat = toPerformanceBeat(session, song, scoreBeat, performanceBeatRef.current);
     performanceBeatRef.current = startBeat;
     const startTick = performanceBeatToMidiTick(session, startBeat);
-    playersOf(session).forEach((player) => {
-      player.tickPosition = startTick;
-    });
+    unitsOf(session).forEach((unit) => setTick(unit, startTick));
     // The synth plays one measure of clicks first, at the tempo and speed where it starts.
     countInRef.current = countInEnabledRef.current
       ? {
@@ -1021,9 +1038,7 @@ export function useAlphaSynthAudio(
         if (nextSpeed !== speedRef.current) {
           speedRef.current = nextSpeed;
           session.speed = nextSpeed;
-          playersOf(session).forEach((player) => {
-            player.playbackSpeed = nextSpeed;
-          });
+          unitsOf(session).forEach((unit) => setPlaybackSpeed(unit, nextSpeed));
           restartTogether(session, performanceBeat, resumeTickRef);
         }
       }
@@ -1107,9 +1122,7 @@ export function useAlphaSynthAudio(
           outputGroupFor(session.context).forgetHold();
         }
         const tick = performanceBeatToMidiTick(session, performanceBeat);
-        playersOf(session).forEach((player) => {
-          player.tickPosition = tick;
-        });
+        unitsOf(session).forEach((unit) => setTick(unit, tick));
         seekRequestedAt = nowSeconds();
         ended = false;
         report = { performanceBeat, receivedAt: seekRequestedAt, startedFrom: performanceBeat, speed: speedRef.current };

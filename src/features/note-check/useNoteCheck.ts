@@ -99,6 +99,11 @@ export function useNoteCheck(deps: NoteCheckDeps) {
   useEffect(() => {
     shiftRef.current = shift;
   }, [shift]);
+  /** Read at each strike: a pass goes on when the speakers' latency becomes known, or changes. */
+  const roundTripRef = useRef(roundTripMs);
+  useEffect(() => {
+    roundTripRef.current = roundTripMs;
+  }, [roundTripMs]);
   const loopRef = useRef(loopRange);
   useEffect(() => {
     loopRef.current = loopRange;
@@ -113,7 +118,7 @@ export function useNoteCheck(deps: NoteCheckDeps) {
   }, [on]);
 
   useEffect(() => {
-    if (!active || !context || !subscribeRuns || roundTripMs === null) {
+    if (!active || !context || !subscribeRuns) {
       return;
     }
     const source = readCheckSource();
@@ -121,7 +126,7 @@ export function useNoteCheck(deps: NoteCheckDeps) {
       return;
     }
     const rate = context.sampleRate;
-    const roundTrip = Math.round((roundTripMs / 1000) * rate);
+    const readRoundTrip = () => Math.round(((roundTripRef.current ?? 0) / 1000) * rate);
     const earlyFrames = Math.round((EARLY_START_MS / 1000) * rate);
     const passes: Pass[] = [];
     const tuningGap = new TuningGap();
@@ -232,7 +237,7 @@ export function useNoteCheck(deps: NoteCheckDeps) {
       source,
       readShift: () => shiftRef.current,
       onStrike: ({ frame, midi, soundsLike }) => {
-        const heard = frame - roundTrip;
+        const heard = frame - readRoundTrip();
         // The pass playing then; or, struck a moment before the next one's first note, that one (early).
         const pass = [...passes].reverse().find(({ fromFrame, endFrame }) => heard >= fromFrame && (endFrame === null || heard < endFrame));
         if (!pass) {
@@ -245,7 +250,7 @@ export function useNoteCheck(deps: NoteCheckDeps) {
           setDetuned(tuningGap.hear(aimed.midis, { midi, soundsLike }, shiftRef.current));
         }
       },
-      onSettled: (frame) => judge(frame - roundTrip),
+      onSettled: (frame) => judge(frame - readRoundTrip()),
     });
 
     return () => {
@@ -253,7 +258,7 @@ export function useNoteCheck(deps: NoteCheckDeps) {
       stopListening();
       setDetuned(null);
     };
-  }, [active, context, expected, key, readCheckSource, roundTripMs, song, subscribeRuns, tab]);
+  }, [active, context, expected, key, readCheckSource, song, subscribeRuns, tab]);
 
   const toggle = useCallback(() => setOn((current) => !current), []);
 

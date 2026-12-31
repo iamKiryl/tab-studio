@@ -67,6 +67,25 @@ test("the part played right is green, note for note and in time", async ({ page 
   expect(offsets.every((offset) => Math.abs(offset) <= 10)).toBe(true);
 });
 
+// A Bluetooth speaker tells how late it sounds only once it does (3.6): here after the guitar was connected.
+test("the part played right is in time on speakers whose latency becomes known late (4.21)", async ({ page }) => {
+  await page.evaluate(() => {
+    let playedAt = Infinity;
+    document.querySelector('button[aria-label="Play"]')!.addEventListener("click", () => {
+      playedAt = performance.now();
+    });
+    Object.defineProperty(AudioContext.prototype, "outputLatency", { get: () => (performance.now() - playedAt > 200 ? 0.25 : 0) });
+  });
+  const panel = page.getByRole("region", { name: "Guitar input" });
+  await press(panel.getByRole("button", { name: "Connect guitar" }));
+  await press(panel.getByRole("button", { name: "Check my playing" }));
+  await page.evaluate(() => (window as unknown as { __cable: { setDelay(seconds: number): void } }).__cable.setDelay(0.25));
+  const verdicts = await playAndRead(page);
+  expect(verdicts.total).toBeGreaterThanOrEqual(9);
+  // The first note may be over before the latency is known.
+  expect(verdicts.hit).toBeGreaterThanOrEqual(verdicts.total - 1);
+});
+
 const SOON = { timeout: 10_000, intervals: [50] };
 
 test("a place moved to while the song plays is kept time from exactly", async ({ page }) => {

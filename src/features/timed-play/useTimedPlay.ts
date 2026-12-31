@@ -128,10 +128,10 @@ export function useTimedPlay(deps: TimedPlayDeps) {
     const { isPlaying: playing, readCurrentBeat, seek } = depsRef.current;
     if (active && playing) {
       // The run playing now started before it was followed: start a new one from here. Another
-      // track or round trip is followed anew too.
+      // track is followed anew too.
       seek(readCurrentBeat());
     }
-  }, [active, listening, roundTripMs, track]);
+  }, [active, listening, track]);
 
   const dismiss = useCallback(() => setResult(null), []);
   const best = useMemo(() => bests[bestKey(song, track.id, speed)] as Best | undefined, [bests, song, speed, track.id]);

@@ -1,13 +1,12 @@
 import { Hourglass, TrendingUp, Trophy } from "lucide-react";
 import type { ReactNode } from "react";
-import type { WaitForNotesControl } from "../../features/note-check/useWaitForNotes";
+import { waitedNotes, type WaitForNotesControl } from "../../features/note-check/useWaitForNotes";
 import { canMarkLoopEnd, type LoopMarks } from "../../features/practice/loopMarks";
 import { isClean, SPEEDS } from "../../features/practice/tempoTrainer";
 import type { TempoTrainerControl } from "../../features/practice/useTempoTrainer";
 import type { TimedPlayControl } from "../../features/timed-play/useTimedPlay";
 import type { Song } from "../../types/song";
 import { cn } from "../../utils/classNames";
-import { midiToNoteName } from "../../utils/guitar";
 import { beatSpanAt, beatToMeasureNumber, formatBeatInMeasure, measureStartBeat } from "../../utils/musicTime";
 
 interface PracticePanelProps {
@@ -227,7 +226,7 @@ const noNotes = (trackName: string) => `${trackName} has no notes to pick: choos
 
 function waitStatus({ on, active, inputOn, latencyKnown, hasNotes, isPlaying, waiting }: WaitForNotesControl, trackName: string): ReactNode {
   if (!on) {
-    return "The song stops at each note until you play it";
+    return "The song waits where you stop";
   }
   if (!hasNotes) {
     return noNotes(trackName);
@@ -239,14 +238,13 @@ function waitStatus({ on, active, inputOn, latencyKnown, hasNotes, isPlaying, wa
     return latencyKnown ? "Off while a take records or plays" : LATENCY_UNKNOWN;
   }
   if (!waiting) {
-    return isPlaying ? "Listening to your guitar" : "Press Play: the song stops at each note";
+    return isPlaying ? "Listening to your guitar" : "Press Play: the song waits where you stop";
   }
-  const { strike, heardMidi } = waiting;
-  const names = strike.midis.map((midi) => midiToNoteName(midi, true)).join(" ");
+  const { names, heard } = waitedNotes(waiting);
   return (
     <>
       Waiting for <strong className="font-bold text-zinc-100">{names}</strong>
-      {heardMidi !== null && !strike.midis.includes(heardMidi) && `, heard ${midiToNoteName(heardMidi, true)}`}
+      {heard && `, heard ${heard}`}
     </>
   );
 }

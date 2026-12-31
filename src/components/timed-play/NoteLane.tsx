@@ -1,21 +1,27 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { RotateCcw, X } from "lucide-react";
-import { describeCounts, tabAttacks, type VerdictKind } from "../../features/note-check/noteCheck";
+import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { tabAttacks, type VerdictKind } from "../../features/note-check/noteCheck";
 import { RunWay } from "../../features/note-check/runWay";
 import { straightOrder } from "../../features/playback/playbackOrder";
 import { outputLatencySeconds } from "../../features/playback/synthContext";
-import { buildLane, laneSpeed, SmoothClock, type LaneNote } from "../../features/timed-play/lane";
+import {
+  buildLane,
+  LaneSlide,
+  laneSpeed,
+  SmoothClock,
+  type JudgedRun,
+  type LaneNote,
+  type LaneStop,
+} from "../../features/timed-play/lane";
 import type { SongRun } from "../../features/timed-play/useSongRun";
-import type { RunResult, TimedPlayControl } from "../../features/timed-play/useTimedPlay";
 import type { Song, Track } from "../../types/song";
 import { cn } from "../../utils/classNames";
 import { getDisplayStrings } from "../../utils/guitar";
 import { beatToMeasureNumber } from "../../utils/musicTime";
 
-interface NoteLaneProps {
+/** The song on the lane, and where it stands. */
+export interface LaneSongProps {
   song: Song;
   track: Track;
-  game: TimedPlayControl;
   /** The run that plays; null while the song stands. */
   run: SongRun | null;
   /** Where the song stands; null while it plays. */
@@ -25,7 +31,19 @@ interface NoteLaneProps {
   /** The measures played after a beat, repeats included; null: straight through. */
   readMeasuresAhead: (beat: number, count: number) => readonly number[] | null;
   context: AudioContext | null;
-  onPlayAgain: () => void;
+}
+
+interface NoteLaneProps extends LaneSongProps {
+  /** What the notes are played for. */
+  label: string;
+  live: JudgedRun;
+  /** The round before it in a loop. */
+  previous: JudgedRun;
+  /** Where the lane has to stop for the player, if it does. */
+  readStop?: () => LaneStop | null;
+  header: ReactNode;
+  /** Shown over the lane. */
+  children?: ReactNode;
 }
 
 /** Shown ahead while the song stands. */
@@ -39,23 +57,25 @@ const WIDEST = 2600;
 /** The lane is as high as six strings, however many there are: the result has to fit over it. */
 const LANE_ROWS = 6;
 
-const VERDICTS: Record<VerdictKind, string> = { hit: "In time", early: "Early", late: "Late", wrong: "Wrong", missed: "Missed" };
-
 /**
- * Playing for points: the notes of the track come along its strings to the strike line, in
- * time with the sound, and each shows how it was played as soon as it is known.
+ * The notes of the track come along its strings to the strike line, in time with the sound, and
+ * each shows how it was played as soon as it is known.
  */
-export const NoteLane = memo(function NoteLane({
+export function NoteLane({
+  label,
   song,
   track,
-  game,
+  live,
+  previous,
+  readStop,
+  header,
+  children,
   run,
   beat,
   speed,
   loopRange,
   readMeasuresAhead,
   context,
-  onPlayAgain,
 }: NoteLaneProps) {
   const strings = useMemo(() => getDisplayStrings(track), [track]);
   const sampleRate = context?.sampleRate;
@@ -73,15 +93,19 @@ export const NoteLane = memo(function NoteLane({
     };
   }, [measures, readMeasuresAhead, song, tab]);
 
+  // The run is another object each time it stands still and goes on: its way is the same.
+  const runWay = run?.way ?? null;
+  const startFrame = run?.startFrame ?? 0;
+  const last = run?.previous ?? null;
   const way = useMemo(() => {
-    if (run) {
-      return run.way;
+    if (runWay) {
+      return runWay;
     }
     const outside = loopRange && beat !== null && (beat < loopRange.startBeat || beat >= loopRange.endBeat);
     return wayFrom(outside ? loopRange.startBeat : (beat ?? 0), speed);
     // `context`: the order of the measures is known once there is a synthesizer.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [beat, context, loopRange, run, speed, wayFrom]);
+  }, [beat, context, loopRange, runWay, speed, wayFrom]);
   const lane = useMemo(() => {
     const endSeconds = loopRange ? way.secondsToEnd(loopRange.endBeat) : null;
     if (!loopRange || endSeconds === null) {
@@ -89,8 +113,7 @@ export const NoteLane = memo(function NoteLane({
     }
     // To the loop's end, however far it is.
     const round = wayFrom(loopRange.startBeat, way.speed, Infinity);
-    const last = run?.previous;
-    const lastSeconds = last && sampleRate ? (run.startFrame - last.startFrame) / sampleRate : 0;
+    const lastSeconds = last && sampleRate ? (startFrame - last.startFrame - last.stoodFor) / sampleRate : 0;
     const lastEnd = last?.way.secondsToEnd(loopRange.endBeat);
     return buildLane(way, {
       endSeconds,
@@ -99,11 +122,12 @@ export const NoteLane = memo(function NoteLane({
       // Else the song was moved: what came before is somewhere else.
       previous: last && lastEnd && Math.abs(lastEnd - lastSeconds) < SAME_PLACE_SECONDS ? { way: last.way, seconds: lastSeconds } : null,
     });
-  }, [loopRange, run, sampleRate, way, wayFrom]);
+  }, [last, loopRange, sampleRate, startFrame, way, wayFrom]);
   // By the whole track: the same whether the song stands or plays, and from wherever.
   const pixelsPerSecond = useMemo(() => laneSpeed(new RunWay(song, tab, { scoreBeat: 0, speed: way.speed, measures })), [measures, song, tab, way.speed]);
 
   const moverRef = useRef<HTMLDivElement | null>(null);
+  const slideRef = useRef<{ startFrame: number; slide: LaneSlide } | null>(null);
   /** The whole second at the strike line: only the notes around it are in the page. */
   const [second, setSecond] = useState(0);
   // Before the page is painted: the notes of a new run and their place come together.
@@ -113,37 +137,47 @@ export const NoteLane = memo(function NoteLane({
       setSecond(Math.floor(seconds));
     };
     if (!run || !context) {
+      slideRef.current = null;
       place(0);
       return;
     }
+    if (slideRef.current?.startFrame !== run.startFrame) {
+      slideRef.current = { startFrame: run.startFrame, slide: new LaneSlide() };
+    }
+    const { slide } = slideRef.current;
     const clock = new SmoothClock();
+    const from = (run.startFrame + run.stoodFor) / context.sampleRate;
+    const until = run.stopFrame === null ? Infinity : run.stopFrame / context.sampleRate;
     let frame = 0;
     const move = (now: number) => {
       const heard = context.currentTime - outputLatencySeconds(context);
-      const played = run.stopFrame === null ? heard : Math.min(heard, run.stopFrame / context.sampleRate);
-      place(clock.read(played - run.startFrame / context.sampleRate, now / 1000));
+      const sounding = heard < until ? clock.read(heard - from, now / 1000) : until - from;
+      const stop = readStop?.();
+      const isWaited = stop && heard * context.sampleRate >= stop.fromFrame;
+      place(slide.read(isWaited ? Math.min(sounding, stop.seconds) : sounding, now / 1000));
       frame = requestAnimationFrame(move);
     };
     move(performance.now());
     return () => cancelAnimationFrame(frame);
-  }, [context, pixelsPerSecond, run]);
+  }, [context, pixelsPerSecond, readStop, run]);
 
   const isNear = ({ at }: { at: number }) => at > second - BEHIND_SECONDS && at < second + 1 + WIDEST / pixelsPerSecond;
-  const { live, previous } = game;
   const kindOf = ({ index, previous: before }: LaneNote) => {
     const judged = before ? previous : live;
-    const startFrame = before ? run?.previous?.startFrame : run?.startFrame;
-    return index !== null && judged.startFrame === startFrame ? judged.kinds[index] : undefined;
+    const judgedFrame = before ? last?.startFrame : run?.startFrame;
+    return index !== null && judged.startFrame === judgedFrame ? judged.kinds[index] : undefined;
   };
 
   return (
     <section
       data-instrument-monitor
       data-testid="note-lane"
-      aria-label="Play for points"
+      aria-label={label}
       className="w-full min-w-0 max-w-full overflow-hidden border border-zinc-500 bg-paper-sheet shadow-[0_5px_18px_rgba(0,0,0,0.28)]"
     >
-      <LaneHeader game={game} speed={speed} looping={loopRange !== undefined} />
+      <div className="flex h-9 items-center gap-x-4 whitespace-nowrap border-b border-paper-edge bg-paper-panel px-2.5 text-xs text-paper-muted low:h-7 max-sm:gap-x-3">
+        {header}
+      </div>
       <div
         className="relative overflow-hidden [--row:24px] low:[--row:20px]"
         style={{ height: `calc(var(--row) * ${LANE_ROWS} + 18px)`, "--string": `calc(var(--row) * ${LANE_ROWS / strings.length})` } as CSSProperties}
@@ -177,44 +211,10 @@ export const NoteLane = memo(function NoteLane({
             </div>
           </div>
         </div>
-        {!game.isPlaying && game.result && <Result result={game.result} onPlayAgain={onPlayAgain} onClose={game.dismiss} />}
+        {children}
       </div>
     </section>
   );
-});
-
-interface LaneHeaderProps {
-  game: TimedPlayControl;
-  speed: number;
-  looping: boolean;
-}
-
-function LaneHeader({ game, speed, looping }: LaneHeaderProps) {
-  const { live, previous, best, result } = game;
-  const last = lastOf(live.kinds) ?? (looping ? lastOf(previous.kinds) : undefined);
-  return (
-    <div className="flex h-9 items-center gap-x-4 whitespace-nowrap border-b border-paper-edge bg-paper-panel px-2.5 text-xs text-paper-muted low:h-7 max-sm:gap-x-3">
-      <span>
-        <strong data-points className="text-base font-black tabular-nums text-paper-ink low:text-sm">{formatPoints(live.score.points)}</strong> points
-      </span>
-      <span>
-        Streak <strong data-streak className="font-bold tabular-nums text-paper-ink">{live.score.streak}</strong>
-      </span>
-      <span
-        data-last-verdict={last ?? ""}
-        className={cn("min-w-[52px] rounded px-1.5 text-center font-bold text-white", last === "hit" ? "bg-emerald-700" : last && "bg-rose-600")}
-      >
-        {last && VERDICTS[last]}
-      </span>
-      <span className="ml-auto min-w-0 truncate tabular-nums">
-        {looping && result ? `Last round ${formatPoints(result.score.points)}` : best ? `Best at ${speed}x: ${formatPoints(best.points)}` : `No best at ${speed}x yet`}
-      </span>
-    </div>
-  );
-}
-
-function lastOf(kinds: ReadonlyArray<VerdictKind | undefined>) {
-  return [...kinds].reverse().find((kind) => kind !== undefined);
 }
 
 interface NotesAtBeatProps {
@@ -246,55 +246,3 @@ const NotesAtBeat = memo(function NotesAtBeat({ note, left, stringCount, kind }:
     );
   });
 });
-
-interface ResultProps {
-  result: RunResult;
-  onPlayAgain: () => void;
-  onClose: () => void;
-}
-
-function Result({ result: { score, speed, whole, before, isBest }, onPlayAgain, onClose }: ResultProps) {
-  const compared = isBest
-    ? before
-      ? `The best before was ${formatPoints(before.points)}`
-      : `The first one at ${speed}x`
-    : whole
-      ? before && `The best at ${speed}x is ${formatPoints(before.points)}`
-      : "Only a whole song in one go counts as a best";
-  return (
-    <div role="status" data-testid="run-result" className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-1.5 bg-paper-sheet px-3 text-center text-xs text-paper-muted low:gap-1">
-      <p>
-        {isBest && <strong className="mr-2 rounded bg-[#e9a32f] px-1.5 py-0.5 font-bold text-[#1f2328]">New best</strong>}
-        <strong className="text-xl font-black tabular-nums text-paper-ink low:text-base">{formatPoints(score.points)}</strong> points
-      </p>
-      <p>
-        {describeCounts(score.counts)} · longest streak {score.bestStreak}
-      </p>
-      {compared && <p className="max-sm:low:hidden">{compared}</p>}
-      <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={onPlayAgain}
-          className="flex h-8 items-center gap-1.5 rounded bg-[#e59b23] px-3 font-bold text-[#1f2328] transition hover:bg-[#f0ac3e] low:h-7"
-        >
-          <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
-          Play again
-        </button>
-        <button
-          type="button"
-          aria-label="Close the result"
-          title="Close the result"
-          onClick={onClose}
-          className="grid h-8 w-8 place-items-center rounded border border-paper-line text-paper-ink transition hover:bg-paper-hover low:h-7 low:w-7"
-        >
-          <X aria-hidden="true" className="h-4 w-4" />
-        </button>
-      </div>
-    </div>
-  );
-}
-
-/** "12,450" */
-function formatPoints(points: number) {
-  return points.toLocaleString("en-US");
-}

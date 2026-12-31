@@ -1,4 +1,5 @@
 import type { GuitarNote } from "../../types/song";
+import type { VerdictKind } from "../note-check/noteCheck";
 import type { RunWay } from "../note-check/runWay";
 
 /** The notes of one beat on the lane. */
@@ -120,5 +121,49 @@ export class SmoothClock {
 
   reset() {
     this.shown = null;
+  }
+}
+
+/** What became of the attacks on the way of a run; `startFrame` tells the runs apart. */
+export interface JudgedRun {
+  startFrame: number;
+  kinds: ReadonlyArray<VerdictKind | undefined>;
+}
+
+export const NOTHING_JUDGED: JudgedRun = { startFrame: -1, kinds: [] };
+
+/** The lane stops with this place at the strike line, from a frame of the audio context on. */
+export interface LaneStop {
+  /** Seconds from the start of the run. */
+  seconds: number;
+  fromFrame: number;
+}
+
+/** A place this far from where the lane would move by itself is slid to, */
+const LEAP_SECONDS = 0.03;
+/** and what is left of the way shrinks to a third in this long. */
+const SLIDE_SECONDS = 0.06;
+
+/**
+ * Where the lane stands, frame by frame. The song waits for the player a little past the note it
+ * stopped at, and goes on from there: the lane slides from one to the other instead of leaping.
+ */
+export class LaneSlide {
+  private last: { target: number; now: number } | null = null;
+  private left = 0;
+
+  /** `target`: the place to be shown at `now`, both in seconds. */
+  read(target: number, now: number) {
+    if (this.last) {
+      const passed = now - this.last.now;
+      this.left *= Math.exp(-passed / SLIDE_SECONDS);
+      const step = target - this.last.target;
+      // It stands, or it moves with the sound: all else is a leap.
+      if (Math.abs(step) > LEAP_SECONDS && Math.abs(step - passed) > LEAP_SECONDS) {
+        this.left += this.last.target - target;
+      }
+    }
+    this.last = { target, now };
+    return target + this.left;
   }
 }

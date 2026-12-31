@@ -14,7 +14,7 @@ Tab Studio plays Guitar Pro and MusicXML scores with a moving cursor, a live fre
 - **Practise.** Play at 0.5x to 1.25x speed, and loop a measure, a section, or any stretch from A to B. The tempo trainer starts slow and speeds up by 5% after each round; with Note check on, only after a clean one. There is a count-in and a metronome, too.
 - **Mix.** Set the volume and pan of every track, mute or solo it, watch its level, and add effects to it.
 - **Plug in your guitar.** Tune up, build a sound from eight effects or start from a preset, and take over a track of the song. The Drop pedal shifts your guitar up to 12 semitones down or up without retuning.
-- **Learn at your own pace.** With **Wait for me** on, the song stops at each note or chord until you play it, then goes on to the next one.
+- **Learn at your own pace.** With **Wait for me** on, the notes come to you along the strings, and the song stops when you do. It waits at each note of a slow part; in a fast run it lets a slip go by and stops only when you lose the way.
 - **Play for points.** The notes travel along the strings to a line: play each one as it gets there. You see at once whether it was in time, a streak of notes in time earns more, and your best run of each song is kept.
 - **Record a take.** Play over the song, listen back in time with it, and download a WAV file.
 - **Check your playing.** Each note or chord turns green when you play it in time and red when it is early, late, wrong or missed, with a score for every measure.
@@ -43,7 +43,7 @@ Tab Studio plays Guitar Pro and MusicXML scores with a moving cursor, a live fre
 5. **Plug in.** Connect your guitar to an audio interface, put headphones on, and press **Connect guitar**. Allow the microphone when the browser asks: that is how it hears the interface.
 6. **Tune.** Press **Tuner** and play one string at a time.
 7. **Take over.** Press **Play … myself** to silence that track in the song and play it yourself.
-8. **Go note by note.** With a guitar or bass track on screen, press **Practice**, then **Wait for me**, then **Play**. The song stops at each note until you play it; **Skip** moves on without it.
+8. **Go note by note.** With a guitar or bass track on screen, press **Practice**, then **Wait for me**, then **Play**. The song waits at the red line until you play the note there; **Skip** moves on without it.
 9. **Check yourself.** Turn **Wait for me** off. With a guitar or bass track on screen, turn on **Note check** at the end of the guitar panel, press **Play** and follow the tab.
 10. **Play for points.** Press **Practice**, then **Play for points**, then **Play**. For a best, play the whole song in one go.
 
@@ -63,7 +63,7 @@ Steps 1–4 need no guitar.
 
 - **Note check, Wait for me and Play for points cover the notes and chords that you pick.** They skip tied notes, muted notes, and legato such as hammer-ons. They hear a chord as a whole: they will not tell you which string was off, and a string left out or a fret off can go unnoticed, most of all in a big chord. They hear a guitar better than a bass, and separate notes better than ones that ring into each other.
 - **Points.** A note in time is worth 100, and 5 more for each one in time right before it, up to 200. The right note off the beat is worth 50 and ends the streak; a wrong or missed one is worth nothing. A best is kept for each song, track and speed, in this browser. A measure that repeats counts each time you play it, while Note check counts each note of the tab once.
-- **Wait for me needs your guitar connected.** While it is on, Note check is off, because there is no time to keep. It rests while a take records or plays.
+- **Wait for me needs your guitar connected.** While it is on, Note check is off, because there is no time to keep. It rests while a take records or plays. You cannot get stuck: a note that stays unclear, or the same wrong one played four times, is let go by.
 - **Wear headphones** and turn off Direct Monitor on your interface, or you will hear the guitar twice.
 - **For the most exact timing**, connect the interface's output to its input with a cable once and press **Measure with a cable**.
 - **Your library lives in this browser**, on this device only: clearing the site's data removes it, so keep the original files. Safari also clears the data of a site you have not opened for a week, unless you have installed it (**Share**, then **Add to Home Screen** or **Add to Dock**). An app installed from Safari has a library of its own.

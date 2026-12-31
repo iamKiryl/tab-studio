@@ -10,10 +10,12 @@ export interface SongRun {
   way: RunWay;
   /** The frame of the audio context its first beat sounds at: ahead while the count-in plays. */
   startFrame: number;
-  /** Where it stopped, or null while it plays. */
+  /** How many frames it has stood still for since (see SongHold): so much later its notes sound. */
+  stoodFor: number;
+  /** Where it stopped or stands still, or null while it plays. */
   stopFrame: number | null;
   /** The run right before it: in a loop, the last round. */
-  previous: Pick<SongRun, "way" | "startFrame"> | null;
+  previous: Pick<SongRun, "way" | "startFrame" | "stoodFor"> | null;
 }
 
 export interface SongRunDeps {
@@ -40,6 +42,14 @@ export function useSongRun({ on, song, track, context, subscribeRuns, isPlaying 
         setRun((current) => current && current.stopFrame === null ? { ...current, stopFrame: event.frame } : current);
         return;
       }
+      if (event.resumed) {
+        setRun((current) =>
+          current && current.stopFrame !== null
+            ? { ...current, stoodFor: current.stoodFor + event.frame - current.stopFrame, stopFrame: null }
+            : current,
+        );
+        return;
+      }
       const way = new RunWay(song, tab, event);
       const plan = countInPlan(song, event.scoreBeat, event.speed);
       const countIn = event.tick === null ? plan.clicks * plan.secondsPerClick : 0;
@@ -47,8 +57,9 @@ export function useSongRun({ on, song, track, context, subscribeRuns, isPlaying 
       setRun((previous) => ({
         way,
         startFrame,
+        stoodFor: 0,
         stopFrame: null,
-        previous: previous && { way: previous.way, startFrame: previous.startFrame },
+        previous: previous && { way: previous.way, startFrame: previous.startFrame, stoodFor: previous.stoodFor },
       }));
     });
     return () => {

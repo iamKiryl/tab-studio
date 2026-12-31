@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Song, Track } from "../../types/song";
-import type { VerdictKind } from "../note-check/noteCheck";
 import type { NoteCheckControl } from "../note-check/useNoteCheck";
 import { usePersistentState } from "../settings/settings";
 import { bestKey, isBests, isNewBest, rememberBest, type Best } from "./bests";
+import { NOTHING_JUDGED, type JudgedRun } from "./lane";
 import { NO_SCORE, scoreRun, type RunScore } from "./points";
 
 export interface TimedPlayDeps {
@@ -24,12 +24,8 @@ export interface TimedPlayDeps {
 }
 
 /** The run being played, as judged so far. */
-export interface LiveRun {
-  /** Tells the runs apart. */
-  startFrame: number;
+export interface LiveRun extends JudgedRun {
   score: RunScore;
-  /** What each attack on its way got. */
-  kinds: ReadonlyArray<VerdictKind | undefined>;
 }
 
 /** A run that is over. */
@@ -44,10 +40,7 @@ export interface RunResult {
   isBest: boolean;
 }
 
-/** What the notes of a run got. */
-type Judged = Pick<LiveRun, "startFrame" | "kinds">;
-
-const NOTHING: LiveRun = { startFrame: -1, score: NO_SCORE, kinds: [] };
+const NOTHING: LiveRun = { ...NOTHING_JUDGED, score: NO_SCORE };
 
 /**
  * Playing for points: each run of the song is scored as the note check judges it (points.ts).
@@ -59,7 +52,7 @@ export function useTimedPlay(deps: TimedPlayDeps) {
   const active = on && !takePlaying;
   const [live, setLive] = useState<LiveRun>(NOTHING);
   // Its last notes are judged while the next round of a loop plays already.
-  const [previous, setPrevious] = useState<Judged>(NOTHING);
+  const [previous, setPrevious] = useState<JudgedRun>(NOTHING_JUDGED);
   const [result, setResult] = useState<RunResult | null>(null);
   const [bests, setBests] = usePersistentState("timed-bests", isBests, {});
   const bestsRef = useRef(bests);
@@ -118,7 +111,7 @@ export function useTimedPlay(deps: TimedPlayDeps) {
     return () => {
       unsubscribe();
       setLive(NOTHING);
-      setPrevious(NOTHING);
+      setPrevious(NOTHING_JUDGED);
       setResult(null);
     };
   }, [active, setBests, song, subscribePasses, track]);

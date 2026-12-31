@@ -338,6 +338,9 @@ test("it takes the place of the neck and of Wait for me, and needs the guitar", 
   await expect(status(page)).toHaveText("Connect your guitar first");
   await press(page, "Wait for me");
   await expect(page.getByRole("button", { name: "Play for points" })).toHaveAttribute("aria-pressed", "false");
+  // The lane stays, for the other mode; with neither, the neck is back.
+  await expect(page.getByRole("region", { name: "Wait for me" })).toBeVisible();
+  await press(page, "Wait for me");
   await expect(page.getByTestId("fretboard-viewer")).toBeVisible();
   await expect(lane(page)).toHaveCount(0);
 });

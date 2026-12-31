@@ -4,7 +4,7 @@ import { PassJudge, summarize, tabAttacks, type Attempt } from "../note-check/no
 import { RunWay } from "../note-check/runWay";
 import { straightOrder } from "../playback/playbackOrder";
 import { bestKey, isBests, isNewBest, MAX_BESTS, rememberBest, type Bests } from "./bests";
-import { buildLane, LANE_AHEAD_SECONDS, laneSpeed, SmoothClock } from "./lane";
+import { buildLane, LANE_AHEAD_SECONDS, LaneSlide, laneSpeed, SmoothClock } from "./lane";
 import { scoreRun } from "./points";
 
 /** Measures of quarter notes at 120 BPM, so many: every note is the open A string. */
@@ -231,5 +231,43 @@ describe("the best runs", () => {
     expect(isBests(stored)).toEqual({ good: best(10) });
     expect(isBests([1])).toBeUndefined();
     expect(isBests(null)).toBeUndefined();
+  });
+});
+
+describe("the lane that waits", () => {
+  const FRAME = 1 / 60;
+
+  it("goes with the sound, and stands with it, to the pixel", () => {
+    const slide = new LaneSlide();
+    const targets = Array.from({ length: 40 }, (_, frame) => Math.min(frame, 20) * FRAME);
+    targets.forEach((target, frame) => expect(slide.read(target, frame * FRAME)).toBeCloseTo(target, 6));
+  });
+
+  it("slides back to the note waited for, and on to where the song goes on, without a leap", () => {
+    const slide = new LaneSlide();
+    let now = 0;
+    const read = (target: number) => slide.read(target, (now += FRAME));
+    // The song went half a second past the note at 1 s before it stopped.
+    for (let at = 1; at < 1.5; at += FRAME) {
+      read(at);
+    }
+    const back = Array.from({ length: 30 }, () => read(1));
+    const on = Array.from({ length: 30 }, (_, frame) => read(1.5 + frame * FRAME));
+    const steps = (places: number[]) => places.slice(1).map((place, index) => place - places[index]);
+    expect(back[0]).toBeCloseTo(1.5, 1);
+    expect(back.at(-1)).toBeCloseTo(1, 2);
+    expect(on[0]).toBeCloseTo(1, 1);
+    expect(on.at(-1)).toBeCloseTo(1.5 + 29 * FRAME, 2);
+    // A quarter of the way at a time, at most.
+    expect(Math.max(...steps([...back, ...on]).map(Math.abs))).toBeLessThan(0.15);
+    // Never the wrong way.
+    expect(steps(back).every((step) => step <= 0)).toBe(true);
+    expect(steps(on).every((step) => step >= 0)).toBe(true);
+  });
+
+  it("a stalled page is not a leap", () => {
+    const slide = new LaneSlide();
+    slide.read(1, 0);
+    expect(slide.read(1.3, 0.3)).toBeCloseTo(1.3, 6);
   });
 });

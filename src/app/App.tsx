@@ -37,7 +37,8 @@ import { SectionNavigator } from "../components/song/SectionNavigator";
 import { SongImportButton } from "../components/song/SongImportButton";
 import { FretboardViewer } from "../components/fretboard/FretboardViewer";
 import { TabViewer } from "../components/tab/TabViewer";
-import { NoteLane } from "../components/timed-play/NoteLane";
+import { PointsLane } from "../components/timed-play/PointsLane";
+import { WaitLane } from "../components/timed-play/WaitLane";
 import { TrackList } from "../components/tracks/TrackList";
 import { demoSong } from "../data/demoSong";
 import { usePlaybackEngine } from "../features/playback/usePlaybackEngine";
@@ -201,8 +202,9 @@ export function App() {
     shift: guitarDrop.shift,
     needed: timedPlayOn && !takePlaying,
   });
+  const laneOn = timedPlayOn || waitForNotes.on;
   const songRun = useSongRun({
-    on: timedPlayOn,
+    on: laneOn,
     song,
     track: selectedTrack,
     context: songAudio.audioContext,
@@ -333,6 +335,17 @@ export function App() {
 
   const library = useScoreLibrary(showSong);
 
+  const laneSong = {
+    song,
+    track: selectedTrack,
+    run: songRun,
+    beat: playback.isPlaying ? null : playback.currentBeat,
+    speed: playback.speed,
+    loopRange: playback.loopRange,
+    readMeasuresAhead: songAudio.readMeasuresAhead,
+    context: songAudio.audioContext,
+  };
+
   return (
     <AppLayout
       paper={paper}
@@ -438,7 +451,7 @@ export function App() {
           // On a phone on its side the neck makes room for the tab; the lane is what is played from.
           <div
             data-monitor-holder
-            className={cn("sticky top-[var(--header-height)] z-20 min-w-0", !(timedPlayOn && isFrettedTrack(selectedTrack)) && "flat:static")}
+            className={cn("sticky top-[var(--header-height)] z-20 min-w-0", !(laneOn && isFrettedTrack(selectedTrack)) && "flat:static")}
           >
             {selectedTrack.instrument === "drums" ? (
               <DrumMonitor
@@ -448,18 +461,9 @@ export function App() {
                 onSeek={playback.seek}
               />
             ) : timedPlayOn ? (
-              <NoteLane
-                song={song}
-                track={selectedTrack}
-                game={timedPlay}
-                run={songRun}
-                beat={playback.isPlaying ? null : playback.currentBeat}
-                speed={playback.speed}
-                loopRange={playback.loopRange}
-                readMeasuresAhead={songAudio.readMeasuresAhead}
-                context={songAudio.audioContext}
-                onPlayAgain={playAgain}
-              />
+              <PointsLane {...laneSong} game={timedPlay} onPlayAgain={playAgain} />
+            ) : waitOn ? (
+              <WaitLane {...laneSong} wait={waitForNotes} />
             ) : (
               <FretboardViewer
                 song={song}

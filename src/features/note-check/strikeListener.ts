@@ -1,10 +1,14 @@
 import { InputRecorder } from "../recording/inputRecorder";
 import { frequencyToMidi, type Attempt } from "./noteCheck";
 import { OnsetDetector } from "./noteOnsets";
-import { soundsLike } from "./struckSound";
+import { isClearlyNot, soundsLike } from "./struckSound";
 
 /** A strike on the guitar, at a frame of the audio context. */
-export type HeardStrike = Pick<Attempt, "midi" | "soundsLike"> & { frame: number };
+export interface HeardStrike extends Pick<Attempt, "midi" | "soundsLike"> {
+  frame: number;
+  /** Whether it was clearly of other notes than these. */
+  isClearlyNot: (midis: readonly number[]) => boolean;
+}
 
 export interface StrikeListenerOptions {
   context: AudioContext;
@@ -31,6 +35,7 @@ export function listenForStrikes({ context, source, readShift, onStrike, onSettl
         frame,
         midi: sound.frequency === null ? null : frequencyToMidi(sound.frequency) + shift,
         soundsLike: (midis, before) => soundsLike(sound, asHeard(midis), before && asHeard(before)),
+        isClearlyNot: (midis) => isClearlyNot(sound, asHeard(midis)),
       });
     }
     onSettled?.(detector.settledFrame);

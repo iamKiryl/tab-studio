@@ -19,10 +19,10 @@ const FAINT = 0.0005;
 const COMPARE_HOPS = 2;
 /** A strike stands out from the change of the last 20 hops or so (about 0.1 s). */
 const MEMORY_HOPS = 20;
-/** by this much over their mean, */
+/** by this much over their median, which the strike before does not raise: it may be as near, */
 const STANDS_OUT = 1.3;
 /** and this much more: what changes in a ringing string is less. */
-const MIN_GROWTH = 0.04;
+const MIN_GROWTH = 0.06;
 /** The top of a rise is known once this many hops have come after it. */
 const AHEAD_HOPS = 2;
 /** The strings of a chord are struck within this many hops (about 50 ms), one strike. */
@@ -149,7 +149,7 @@ export class OnsetDetector {
       return;
     }
     const earlier = growth.slice(Math.max(0, top - MEMORY_HOPS), top - COMPARE_HOPS);
-    const usual = earlier.reduce((sum, value) => sum + value, 0) / Math.max(1, earlier.length);
+    const usual = earlier.sort((a, b) => a - b)[Math.floor(earlier.length / 2)] ?? 0;
     const threshold = usual * STANDS_OUT + MIN_GROWTH;
     const neighbours = growth.slice(top - AHEAD_HOPS, top + AHEAD_HOPS + 1);
     if (growth[top] <= threshold || growth[top] < Math.max(...neighbours)) {

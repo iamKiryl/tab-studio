@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { tapAudioOutput } from "./audioTap";
 import { fakeCableInput } from "./fakeInput";
-import { openScore } from "./helpers";
+import { openScore, timelineBeat } from "./helpers";
 
 /**
  * The note check (4.9). The input is a cable from the speakers back to the input, measured
@@ -65,6 +65,47 @@ test("the part played right is green, note for note and in time", async ({ page 
     nodes.map((node) => Number(/In time \(([+-]?\d+) ms\)/.exec(node.getAttribute("title") ?? "")?.[1] ?? NaN)),
   );
   expect(offsets.every((offset) => Math.abs(offset) <= 10)).toBe(true);
+});
+
+// A Bluetooth speaker tells how late it sounds only once it does (3.6): here after the guitar was connected.
+test("the part played right is in time on speakers whose latency becomes known late (4.21)", async ({ page }) => {
+  await page.evaluate(() => {
+    let playedAt = Infinity;
+    document.querySelector('button[aria-label="Play"]')!.addEventListener("click", () => {
+      playedAt = performance.now();
+    });
+    Object.defineProperty(AudioContext.prototype, "outputLatency", { get: () => (performance.now() - playedAt > 200 ? 0.25 : 0) });
+  });
+  const panel = page.getByRole("region", { name: "Guitar input" });
+  await press(panel.getByRole("button", { name: "Connect guitar" }));
+  await press(panel.getByRole("button", { name: "Check my playing" }));
+  await page.evaluate(() => (window as unknown as { __cable: { setDelay(seconds: number): void } }).__cable.setDelay(0.25));
+  const verdicts = await playAndRead(page);
+  expect(verdicts.total).toBeGreaterThanOrEqual(9);
+  // The first note may be over before the latency is known.
+  expect(verdicts.hit).toBeGreaterThanOrEqual(verdicts.total - 1);
+});
+
+const SOON = { timeout: 10_000, intervals: [50] };
+
+test("a place moved to while the song plays is kept time from exactly", async ({ page }) => {
+  await startCheck(page);
+  await press(page.getByRole("button", { name: "Play", exact: true }));
+  await expect.poll(() => timelineBeat(page), { timeout: 10_000 }).toBeGreaterThan(1);
+  for (const measure of [3, 2]) {
+    await press(page.getByRole("button", { name: new RegExp(`^Fret .*, measure ${measure}, beat 1`) }).first());
+    const from = (measure - 1) * 4;
+    await expect.poll(() => timelineBeat(page), { ...SOON, message: "moved" }).toBeLessThan(from + 2);
+    await expect.poll(() => timelineBeat(page), { ...SOON, message: "played" }).toBeGreaterThan(from + 4.5);
+    // The output fades out what it held at the move: none of that is counted from the new place.
+    const titles = await page
+      .getByTestId("tab-viewer")
+      .locator(`[data-verdict][aria-label*="measure ${measure},"]`)
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute("title") ?? ""));
+    const offsets = titles.map((title) => Number(/\(([+-]?\d+) ms\)/.exec(title)?.[1] ?? NaN));
+    expect(offsets.length).toBeGreaterThan(2);
+    expect(offsets.filter((offset) => !(Math.abs(offset) <= 10))).toEqual([]);
+  }
 });
 
 test("played late, the notes are red and late", async ({ page }) => {

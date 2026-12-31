@@ -269,6 +269,54 @@ describe("judging a pass", () => {
   });
 });
 
+describe("a loop that goes round", () => {
+  // Measure 1 over and over: past its end the tab has its first note again.
+  const round = () => passOf({ measures: playedMeasures(1, 1, 2) });
+  const LOOP_END = 2000;
+  const all = [played(0, 40), played(1, 43), played(2, 45), played(3, 43, 47)];
+
+  it("does not judge the note past its end", () => {
+    const pass = round();
+    [...all, played(3.93, 40)].forEach((attempt) => pass.add(attempt));
+    pass.judge(LOOP_END, LOOP_END);
+    expect(pass.kinds).toEqual(["hit", "hit", "hit", "hit"]);
+    pass.judge(Infinity, LOOP_END);
+    expect(pass.kinds).toHaveLength(4);
+  });
+
+  it("takes what is struck right before its end for the first note of the next round", () => {
+    const [pass, next] = [round(), round()];
+    // The last note a little late, then the first one 40 ms before the next round starts.
+    [...all.slice(0, 3), played(3.05, 43, 47), played(3.96, 40)].forEach((attempt) => pass.add(attempt));
+    pass.judge(1990, LOOP_END);
+    expect(pass.handOver(next, 2020, LOOP_END)).toBe(1820);
+    pass.judge(LOOP_END, LOOP_END);
+    next.judge(10, LOOP_END);
+    expect(pass.kinds).toEqual(["hit", "hit", "hit", "hit"]);
+    expect(next.kinds).toEqual(["hit"]);
+    expect(next.verdicts.get("a")!.offsetMs).toBeCloseTo(-40);
+  });
+
+  it("leaves a late last note to its own round: up to halfway to the next one", () => {
+    const eighths = attacksOf(...[0, 1, 2, 3, 3.75].map((startBeat) => ({ startBeat, notes: [{ stringNumber: 1, fret: 0 }] })));
+    const [pass, next] = [0, 1].map(() => passOf({ tab: eighths, measures: playedMeasures(1) }));
+    // The last note is 125 ms before the end.
+    pass.add(played(3.85, 40));
+    pass.add(played(3.95, 40));
+    expect(pass.handOver(next, 2000, LOOP_END)).toBe(1937.5);
+    pass.judge(LOOP_END, LOOP_END);
+    next.judge(10, LOOP_END);
+    expect(pass.kinds.at(-1)).toBe("hit");
+    expect(next.kinds).toEqual(["hit"]);
+  });
+
+  it("hands over nothing to a round without notes", () => {
+    const pass = round();
+    pass.add(played(3.96, 40));
+    expect(pass.handOver(passOf({ tab: [] }), 2020, LOOP_END)).toBe(LOOP_END);
+  });
+});
+
 describe("summary", () => {
   it("counts a pass overall and by measure", () => {
     const summary = summarize(expected, judge([played(0, 40), played(1.3, 43), played(4, 50)]));

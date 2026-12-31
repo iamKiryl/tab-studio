@@ -8,8 +8,9 @@ export const OUTPUT_FADE_SECONDS = 0.012;
 export interface FadeableOutput {
   readonly context: BaseAudioContext | null;
   /**
-   * Called when a reset is held back for the fade: an output that waits for others before
-   * it starts (SyncedOutput) must not start on the samples about to be dropped.
+   * Called when alphaSynth asks for a reset, before the fade that may hold it back: an output
+   * that waits for others before it starts (SyncedOutput) must not start on the samples about to
+   * be dropped.
    */
   resetPending?: () => void;
   play(): void;
@@ -145,6 +146,7 @@ export function installOutputFader(output: FadeableOutput, timers: Timers = brow
   };
 
   output.resetSamples = () => {
+    output.resetPending?.();
     if (pendingPause !== null) {
       // Stopping: the buffer goes with the node.
       resetSamples();
@@ -160,7 +162,6 @@ export function installOutputFader(output: FadeableOutput, timers: Timers = brow
       return;
     }
     rampGain(fader.gain, context.currentTime, 0);
-    output.resetPending?.();
     pendingReset = timers.setTimeout(() => {
       finishReset();
       rampGain(fader.gain, context.currentTime, 1);

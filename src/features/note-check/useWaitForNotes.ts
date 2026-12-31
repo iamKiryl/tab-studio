@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Song, Track } from "../../types/song";
+import { midiToNoteName } from "../../utils/guitar";
 import type { SongHold, SubscribeSongRuns } from "../playback/songRuns";
+import { NOTHING_JUDGED, type JudgedRun } from "../timed-play/lane";
 import { expectedStrikes, type ExpectedStrike } from "./noteCheck";
 import { NoteWaiter } from "./noteWaiter";
 import { listenForStrikes } from "./strikeListener";
+import { TuningGap, type Detuned } from "./tuningGap";
 
 export interface WaitForNotesDeps {
   song: Song;
@@ -34,11 +37,23 @@ export interface Waiting {
   heardMidi: number | null;
 }
 
-/** Holds the song at each note or chord of the selected track until it is played (noteWaiter.ts). */
+/** The names of the notes waited for, and of the one heard instead. */
+export function waitedNotes({ strike, heardMidi }: Waiting) {
+  return {
+    names: strike.midis.map((midi) => midiToNoteName(midi, true)).join(" "),
+    heard: heardMidi === null || strike.midis.includes(heardMidi) ? null : midiToNoteName(heardMidi, true),
+  };
+}
+
+/** Holds the song until what the selected track has is played, note by note or by the passage (noteWaiter.ts). */
 export function useWaitForNotes(deps: WaitForNotesDeps) {
   const { song, track, context, inputOn, readCheckSource, roundTripMs, subscribeRuns, songHold, loopRange, busy } = deps;
   const [on, setOn] = useState(false);
   const [waiting, setWaiting] = useState<Waiting | null>(null);
+  const [detuned, setDetuned] = useState<Detuned | null>(null);
+  const [live, setLive] = useState<JudgedRun>(NOTHING_JUDGED);
+  /** The round before it in a loop. */
+  const [previous, setPrevious] = useState<JudgedRun>(NOTHING_JUDGED);
   const hasNotes = useMemo(() => track !== undefined && expectedStrikes(song, track).length > 0, [song, track]);
   const latencyKnown = roundTripMs !== null;
   const active = on && hasNotes && inputOn && !busy && context !== null && subscribeRuns !== null && latencyKnown;
@@ -62,6 +77,8 @@ export function useWaitForNotes(deps: WaitForNotesDeps) {
     }
     const { sampleRate } = context;
     const nowFrame = () => Math.round(context.currentTime * sampleRate);
+    let judged = NOTHING_JUDGED;
+    const tuningGap = new TuningGap();
     const waiter = new NoteWaiter({
       song,
       track,
@@ -70,6 +87,12 @@ export function useWaitForNotes(deps: WaitForNotesDeps) {
       hold: songHold,
       readLoopEnd: () => loopEndRef.current,
       onWaiting: (strike) => setWaiting(strike && { strike, heardMidi: null }),
+      onVerdict: (index, verdict) => {
+        const kinds = [...judged.kinds];
+        kinds[index] = verdict;
+        judged = { ...judged, kinds };
+        setLive(judged);
+      },
     });
     waiterRef.current = { waiter, nowFrame };
     const unsubscribe = subscribeRuns((event) => {
@@ -77,6 +100,9 @@ export function useWaitForNotes(deps: WaitForNotesDeps) {
         waiter.stop(event.held);
       } else if (event.tick !== null && !event.resumed) {
         // The count-in is no run to wait in.
+        setPrevious(judged);
+        judged = { startFrame: event.frame, kinds: [] };
+        setLive(judged);
         waiter.start(event);
       }
     });
@@ -85,6 +111,10 @@ export function useWaitForNotes(deps: WaitForNotesDeps) {
       source,
       readShift: () => depsRef.current.shift,
       onStrike: (strike) => {
+        const aimed = waiter.aimedAt(strike);
+        if (aimed) {
+          setDetuned(tuningGap.hear(aimed.midis, strike, depsRef.current.shift));
+        }
         if (!waiter.hear(strike, nowFrame())) {
           const heardMidi = strike.midi === null ? null : Math.round(strike.midi);
           setWaiting((current) => current && { ...current, heardMidi });
@@ -103,6 +133,9 @@ export function useWaitForNotes(deps: WaitForNotesDeps) {
       // Nobody to wait for any more: the song plays on.
       songHold.release(nowFrame());
       setWaiting(null);
+      setDetuned(null);
+      setLive(NOTHING_JUDGED);
+      setPrevious(NOTHING_JUDGED);
     };
   }, [active, context, readCheckSource, song, songHold, subscribeRuns, track]);
 
@@ -119,21 +152,34 @@ export function useWaitForNotes(deps: WaitForNotesDeps) {
     current?.waiter.skip(current.nowFrame());
   }, []);
 
-  return {
-    /** The song's audio can stand still. */
-    supported: subscribeRuns !== null,
-    on,
-    toggle,
-    /** On and listening to the guitar. */
-    active,
-    inputOn,
-    latencyKnown,
-    /** The track has notes or chords to wait for. */
-    hasNotes,
-    isPlaying,
-    waiting,
-    skip,
-  };
+  /** Where the lane stops for the player (lane.ts). */
+  const readStop = useCallback(() => waiterRef.current?.waiter.stopAt ?? null, []);
+
+  const supported = subscribeRuns !== null;
+  return useMemo(
+    () => ({
+      /** The song's audio can stand still. */
+      supported,
+      on,
+      toggle,
+      /** On and listening to the guitar. */
+      active,
+      inputOn,
+      latencyKnown,
+      /** The track has notes or chords to wait for. */
+      hasNotes,
+      isPlaying,
+      waiting,
+      /** The guitar sounds as if tuned otherwise than the tab. */
+      detuned,
+      /** How the notes of the run were played. */
+      live,
+      previous,
+      readStop,
+      skip,
+    }),
+    [active, detuned, hasNotes, inputOn, isPlaying, latencyKnown, live, on, previous, readStop, skip, supported, toggle, waiting],
+  );
 }
 
 export type WaitForNotesControl = ReturnType<typeof useWaitForNotes>;

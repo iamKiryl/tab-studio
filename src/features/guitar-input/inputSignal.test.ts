@@ -5,8 +5,10 @@ import {
   dbToGain,
   formatDb,
   GUITAR_GAIN_DB,
+  hasLatencyChanged,
   inputConstraints,
   isClipping,
+  isSameOutput,
   meterFill,
   peakOf,
   peakToDb,
@@ -82,6 +84,15 @@ describe("guitar input device", () => {
     expect(pickInputDevice(devices, "gone")).toBe("scarlett");
     expect(pickInputDevice([devices[0]], null)).toBe("mic");
     expect(pickInputDevice([], null)).toBeNull();
+  });
+
+  it("tells a change of the output's latency from its wobble, and another output from the one measured", () => {
+    expect(hasLatencyChanged(0.12, 0.128)).toBe(false);
+    expect(hasLatencyChanged(0, 0.03)).toBe(true);
+    expect(hasLatencyChanged(0.25, 0.012)).toBe(true);
+    expect(isSameOutput(0.006, 0.03)).toBe(true);
+    expect(isSameOutput(0.012, 0.126)).toBe(false);
+    expect(isSameOutput(0.25, 0.012)).toBe(false);
   });
 
   it("adds the reported input and output latency into a round trip", () => {

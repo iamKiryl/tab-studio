@@ -5,7 +5,9 @@ import { createCompressorNode } from "../effects/compressor";
 import {
   dbToGain,
   GUITAR_GAIN_DB,
+  hasLatencyChanged,
   inputConstraints,
+  isSameOutput,
   peakOf,
   peakToDb,
   pickInputDevice,
@@ -18,6 +20,13 @@ export type GuitarInputStatus = "off" | "connecting" | "on" | "error";
 export interface InputDevice {
   deviceId: string;
   label: string;
+}
+
+/** How often the output's latency is read again. */
+const LATENCY_CHECK_MS = 250;
+
+function outputLatencyOf(context: AudioContext) {
+  return (context.baseLatency || 0) + (context.outputLatency || 0);
 }
 
 const PROBE_LEAD_SECONDS = 0.25;
@@ -210,7 +219,8 @@ export function useGuitarInput(
   const [listening, setListening] = useState(false);
   const [monitorGainDb, setMonitorGainDb] = useState<number>(saved.monitorGainDb);
   const [latency, setLatency] = useState<LatencyReport | null>(null);
-  const [measuredMs, setMeasuredMs] = useState<number | null>(null);
+  /** The round trip through a cable (−1: no click came back), and the output's latency then. */
+  const [measured, setMeasured] = useState<{ ms: number; outputLatency: number } | null>(null);
   const [measuring, setMeasuring] = useState(false);
   const streamRef = useRef<MediaStream | null>(null);
   const graphRef = useRef<InputGraph | null>(null);
@@ -281,7 +291,7 @@ export function useGuitarInput(
     setStatus("off");
     setChannelCount(0);
     setLatency(null);
-    setMeasuredMs(null);
+    setMeasured(null);
   }, [stopStream]);
 
   // The graph follows the stream and the context.
@@ -307,7 +317,7 @@ export function useGuitarInput(
       sampleRate: context.sampleRate,
       inputSampleRate: settings?.sampleRate ?? null,
       inputLatency: typeof settings?.latency === "number" ? settings.latency : null,
-      outputLatency: (context.baseLatency || 0) + (context.outputLatency || 0),
+      outputLatency: outputLatencyOf(context),
     });
 
     return () => {
@@ -319,6 +329,19 @@ export function useGuitarInput(
       }
     };
   }, [channelCount, context, status, deviceId, inserts]);
+
+  // A Bluetooth speaker tells its latency only once it sounds, and other speakers may be chosen
+  // while the guitar is connected.
+  useEffect(() => {
+    if (status !== "on" || !context) {
+      return;
+    }
+    const timer = window.setInterval(() => {
+      const outputLatency = outputLatencyOf(context);
+      setLatency((known) => (known && hasLatencyChanged(known.outputLatency, outputLatency) ? { ...known, outputLatency } : known));
+    }, LATENCY_CHECK_MS);
+    return () => window.clearInterval(timer);
+  }, [context, status]);
 
   useEffect(() => {
     settingsRef.current = { channel, listening, monitorGainDb };
@@ -381,8 +404,9 @@ export function useGuitarInput(
       return;
     }
     setMeasuring(true);
-    setMeasuredMs(null);
+    setMeasured(null);
     const { context: audio, monitor, selected } = graph;
+    const finish = (ms: number) => setMeasured({ ms, outputLatency: outputLatencyOf(audio) });
     monitor.gain.setValueAtTime(0, audio.currentTime);
     let detector: AudioWorkletNode | null = null;
     const sink = new GainNode(audio, { gain: 0 });
@@ -415,10 +439,10 @@ export function useGuitarInput(
       detector.port.postMessage({ fromFrame, threshold });
       player.start(clickAt);
       const frame = await heard;
-      setMeasuredMs(frame === null ? -1 : Math.round(((frame - fromFrame) / audio.sampleRate) * 1000));
+      finish(frame === null ? -1 : Math.round(((frame - fromFrame) / audio.sampleRate) * 1000));
     } catch (caught) {
       console.warn("Loopback measurement failed.", caught);
-      setMeasuredMs(-1);
+      finish(-1);
     } finally {
       detector?.disconnect();
       sink.disconnect();
@@ -442,7 +466,8 @@ export function useGuitarInput(
     readRecordSource,
     readCheckSource,
     latency,
-    measuredMs,
+    /** Null too once other speakers are in use: it was measured through those before. */
+    measuredMs: measured && latency && isSameOutput(measured.outputLatency, latency.outputLatency) ? measured.ms : null,
     measuring,
     ready: context !== null,
     connect,

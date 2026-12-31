@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { OutputGroup, syncedOutputProcessor, type GroupMember } from "./syncedOutput";
+import { OutputGroup, SyncedOutput, syncedOutputProcessor, type GroupMember } from "./syncedOutput";
 
 class Member implements GroupMember {
   playing = false;
@@ -262,6 +262,73 @@ describe("OutputGroup", () => {
       members[0].set({ playing: true, hasSamples: true });
       expect(members[0].running).toBe(true);
     });
+  });
+});
+
+describe("what alphaSynth is told was played", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  /** An output on a node that plays what the test says: `play(frames)` under the epoch it was last given. */
+  async function makeOutput() {
+    const port = { epoch: 0, onmessage: null as unknown as (event: object) => void, postMessage: (data: { epoch?: number }) => void (port.epoch = data.epoch ?? port.epoch) };
+    vi.stubGlobal("AudioWorkletNode", class {
+      port = port;
+      connect() {}
+      disconnect() {}
+    });
+    const context = { sampleRate: 48_000, currentTime: 0, destination: {}, audioWorklet: { addModule: async () => {} } };
+    const output = await SyncedOutput.create(context as unknown as AudioContext, 500);
+    const told: number[] = [];
+    output.samplesPlayed.on((frames) => told.push(frames));
+    return { output, told, play: (frames: number, epoch = port.epoch) => port.onmessage({ data: { cmd: "played", frames, epoch } }), epoch: () => port.epoch };
+  }
+  const reset = (output: SyncedOutput) => {
+    output.resetPending();
+    output.resetSamples();
+  };
+
+  it("leaves out what plays from a move until its samples are dropped", async () => {
+    const { output, told, play, epoch } = await makeOutput();
+    output.play();
+    play(1);
+    output.moving();
+    play(2);
+    // The reset waits for the fade.
+    output.resetPending();
+    play(3);
+    const before = epoch();
+    output.resetSamples();
+    play(4, before);
+    play(5);
+    expect(told).toEqual([1, 5]);
+  });
+
+  it("waits for the last of several moves", async () => {
+    const { output, told, play } = await makeOutput();
+    output.play();
+    output.moving();
+    output.moving();
+    reset(output);
+    play(1);
+    reset(output);
+    play(2);
+    // A loop's end moves the music by itself.
+    reset(output);
+    play(3);
+    expect(told).toEqual([2, 3]);
+  });
+
+  it("counts a count-in to its end though the music is moved under it", async () => {
+    const { output, told, play } = await makeOutput();
+    output.countIn = true;
+    output.play();
+    output.moving();
+    play(1);
+    reset(output);
+    play(2);
+    output.moving();
+    play(3);
+    expect(told).toEqual([1, 2]);
   });
 });
 

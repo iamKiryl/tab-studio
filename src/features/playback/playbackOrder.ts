@@ -43,7 +43,6 @@ export function playbackOrderFromTickLookup(
     measureNumber: bar.masterBar.index + 1,
     startBeat: bar.start / division,
     endBeat: bar.end / division,
-    // Not always the score's: back at a repeat start, a tempo changed since then stays.
     tempos: bar.tempoChanges.map(({ tick, tempo }) => ({ beat: (tick - bar.start) / division, bpm: tempo })),
   }));
   return { measures, totalBeats: measures[measures.length - 1].endBeat };

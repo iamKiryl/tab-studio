@@ -89,6 +89,20 @@ export interface LatencyReport {
   outputLatency: number;
 }
 
+/** The output's latency is reported in steps of 8 ms, and wobbles: up to this it has not changed. */
+const LATENCY_WOBBLE_SECONDS = 0.02;
+/** Changed by this much, it is another output's: a Bluetooth speaker's after wired headphones'. */
+const OTHER_OUTPUT_SECONDS = 0.05;
+
+export function hasLatencyChanged(knownSeconds: number, seconds: number) {
+  return Math.abs(seconds - knownSeconds) > LATENCY_WOBBLE_SECONDS;
+}
+
+/** Whether what was measured through an output of this latency still holds. */
+export function isSameOutput(measuredSeconds: number, seconds: number) {
+  return Math.abs(seconds - measuredSeconds) < OTHER_OUTPUT_SECONDS;
+}
+
 /** Round trip from the string to the ear as reported by the browser, in milliseconds. */
 export function reportedRoundTripMs(report: LatencyReport) {
   return Math.round(((report.inputLatency ?? 0) + report.outputLatency) * 1000);

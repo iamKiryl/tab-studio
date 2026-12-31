@@ -212,7 +212,7 @@ export function syncedOutputProcessor() {
           // Never more than alphaSynth has handed over: the rest of it is what the buffer holds.
           const ahead = this.countIn ? Math.min(this.lead, this.count) : 0;
           // @ts-ignore
-          this.port.postMessage({ cmd: "played", frames: taken + ahead - this.ahead });
+          this.port.postMessage({ cmd: "played", frames: taken + ahead - this.ahead, epoch: this.epoch });
           this.ahead = ahead;
           this.report();
         }
@@ -526,7 +526,11 @@ export class SyncedOutput implements GroupMember {
   countIn = false;
   private samplesReady = false;
   private resetHeld = false;
-  /** Bumped by each clear and reset: the node's "ready" reports from before them are stale. */
+  /** A count-in plays: a move of the music leaves its samples alone. */
+  private countingIn = false;
+  /** Moves asked of alphaSynth that it has not answered yet with a reset (see `moving`). */
+  private moves = 0;
+  /** Bumped by each clear and reset: the node's reports from before them are stale. */
   private epoch = 0;
   private connected: AudioNode | null = null;
   private statsRequest: ((stats: OutputStats) => void) | null = null;
@@ -561,7 +565,9 @@ export class SyncedOutput implements GroupMember {
   private message(data: { cmd: string; frame?: number; frames?: number; count?: number; ready?: boolean; epoch?: number; soundsUntil?: number } & Partial<OutputStats>) {
     switch (data.cmd) {
       case "played":
-        this.samplesPlayed.trigger(data.frames!);
+        if (data.epoch === this.epoch && this.moves === 0 && !this.resetHeld) {
+          this.samplesPlayed.trigger(data.frames!);
+        }
         break;
       case "request":
         for (let index = 0; index < data.count!; index += 1) {
@@ -598,9 +604,21 @@ export class SyncedOutput implements GroupMember {
     return this.samplesReady && !this.resetHeld;
   }
 
-  /** A reset is on its way (held back by the output fader): the samples held now will go. */
+  /**
+   * alphaSynth is about to be moved (a seek, a new speed or loop). What the node plays from here
+   * to the reset that follows is from before the move, but alphaSynth would count it from the new
+   * place and be that far ahead of the sound: it is not told.
+   */
+  moving() {
+    if (!this.countingIn) {
+      this.moves += 1;
+    }
+  }
+
+  /** A reset is on its way (the output fader may hold it back): the samples held now will go. */
   resetPending() {
     this.resetHeld = true;
+    this.moves = Math.max(0, this.moves - 1);
   }
 
   // --- the group's side
@@ -654,6 +672,8 @@ export class SyncedOutput implements GroupMember {
 
   play() {
     this.resetHeld = false;
+    this.moves = 0;
+    this.countingIn = this.countIn;
     // Samples from before the pause are stale: alphaSynth sends fresh ones after this.
     this.node.port.postMessage({ cmd: "clear", epoch: ++this.epoch, countIn: this.countIn });
     this.samplesReady = false;
@@ -674,6 +694,7 @@ export class SyncedOutput implements GroupMember {
   pause() {
     this.playing = false;
     this.running = false;
+    this.countingIn = false;
     this.forgetHold();
     this.samplesReady = false;
     this.soundsUntil = 0;
@@ -697,6 +718,7 @@ export class SyncedOutput implements GroupMember {
 
   resetSamples() {
     this.resetHeld = false;
+    this.countingIn = false;
     this.samplesReady = false;
     this.forgetHold();
     this.node.port.postMessage({ cmd: "reset", epoch: ++this.epoch });

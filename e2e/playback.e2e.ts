@@ -22,6 +22,32 @@ test("the cursor follows the synthesizer through a tempo change", async ({ page 
   }
 });
 
+// repeat-tempo.musicxml: played 1 2 3 2 3 4; 100 BPM written for measures 1 and 2, 150 from measure 3 (beat 8).
+test("back at a repeat start the tempo is the one written there, shown and heard (1.16)", async ({ page }) => {
+  await openScore(page, "repeat-tempo.musicxml", "Repeat Tempo Check");
+  await play(page);
+  const samples = await page.evaluate(async () => {
+    const input = document.querySelector<HTMLInputElement>('input[aria-label="Timeline"]');
+    const tempo = Array.from(document.querySelectorAll("span")).find((span) => /^\d+ BPM$/.test(span.textContent ?? ""));
+    const out: Array<{ t: number; beat: number; bpm: number }> = [];
+    const start = performance.now();
+    while (performance.now() - start < 10_500) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      out.push({ t: (performance.now() - start) / 1000, beat: Number(input?.value), bpm: parseInt(tempo?.textContent ?? "") });
+    }
+    return out;
+  });
+
+  const secondRound = samples.slice(samples.findIndex(({ beat }, index) => index > 0 && beat < samples[index - 1].beat - 4));
+  for (const { from, to, bpm } of [{ from: 4, to: 8, bpm: 100 }, { from: 8, to: 12, bpm: 150 }]) {
+    const measure = secondRound.filter(({ beat }) => beat > from + 0.2 && beat < to - 0.2);
+    expect(measure.length).toBeGreaterThan(8);
+    expect(new Set(measure.map((sample) => sample.bpm))).toEqual(new Set([bpm]));
+    expect(beatsPerSecond(measure) * 60).toBeGreaterThan(bpm - 8);
+    expect(beatsPerSecond(measure) * 60).toBeLessThan(bpm + 8);
+  }
+});
+
 // The built-in demo, 116 BPM in 4/4, plays through the synthesizer from alphaTex (1.1).
 test("the demo plays through the synthesizer at its tempo, with notes lit", async ({ page }) => {
   await page.goto("/");

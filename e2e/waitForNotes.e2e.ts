@@ -4,8 +4,9 @@ import { fakeCableInput, fakeGuitarInput } from "./fakeInput";
 import { openScore, timelineBeat } from "./helpers";
 
 /**
- * Wait for me (3.10): the song stops at each note or chord of the selected track until it is
- * played. The guitar is one the test plays (`__strum`), or a cable that plays the part itself.
+ * Wait for me (3.10, 3.13): the song waits until the notes of the selected track are played, and
+ * they come to the player on the lane. The guitar is one the test plays (`__strum`), or a cable
+ * that plays the part itself.
  */
 
 const SILENCE = 0.001;
@@ -47,6 +48,20 @@ async function turnOn(page: Page, track?: RegExp) {
   await expect(status(page)).toHaveText(/^Press Play/);
 }
 
+/** How far from the strike line the lane's note is that is the nearest to it, in pixels, and which. */
+function atTheLine(page: Page) {
+  return page.getByTestId("note-lane").evaluate((lane) => {
+    const middle = (element: Element) => {
+      const { left, width } = element.getBoundingClientRect();
+      return left + width / 2;
+    };
+    const line = middle(lane.querySelector("[data-strike-line]")!);
+    return [...lane.querySelectorAll<HTMLElement>("[data-lane-note]")]
+      .map((note) => ({ off: Math.abs(middle(note) - line), fret: note.textContent, kind: note.dataset.laneNote }))
+      .sort((a, b) => a.off - b.off)[0];
+  });
+}
+
 /** Plays what the song waits for, so many times; returns where it waited. */
 async function playAlong(page: Page, times: number) {
   const places: Array<{ beat: number; measure: number }> = [];
@@ -70,7 +85,7 @@ test("the song waits on a note until it is played; another one, or none, does no
   await turnOn(page, /^Lead Guitar, guitar/);
   await press(page, "Play");
   await expect(status(page)).toHaveText("Waiting for E4");
-  // The note to play is the one lit on the tab and on the neck, and the song is silent.
+  // The note to play is the one lit on the tab, and the song is silent.
   const lit = page.getByTestId("tab-viewer").locator("[data-playing]");
   await expect(lit).toHaveCount(1);
   await expect(lit).toHaveAccessibleName(/^Fret 0, string 1, measure 1, beat 1/);
@@ -99,6 +114,65 @@ test("the song waits on a note until it is played; another one, or none, does no
   await strum(page, "E4", "A4");
   await expect(status(page)).toHaveText("Waiting for D4");
   expect(await timelineBeat(page)).toBe(8);
+});
+
+test("the notes come on the lane: it stops with the one to play at the line, and shows how each was played", async ({ page }) => {
+  await openDemo(page);
+  await turnOn(page, /^Lead Guitar, guitar/);
+  const lane = page.getByRole("region", { name: "Wait for me" });
+  await expect(lane).toBeVisible();
+  await press(page, "Play");
+  await expect(lane).toContainText("Play E4");
+  await expect.poll(async () => (await atTheLine(page)).off).toBeLessThan(2);
+  expect(await atTheLine(page)).toMatchObject({ fret: "0", kind: "ahead" });
+
+  await strum(page, "F4");
+  await expect(lane).toContainText("Play E4 · heard F4");
+  await strum(page, "E4");
+  await expect(lane).toContainText("Play B3");
+  await expect(lane).toContainText("1 right · 0 wrong · 0 missed");
+  await expect.poll(async () => (await atTheLine(page)).off).toBeLessThan(2);
+  expect(await atTheLine(page)).toMatchObject({ kind: "ahead" });
+  await expect(lane.locator('[data-lane-note="hit"]')).toHaveCount(1);
+
+  await press(page, "Skip this note");
+  await expect(lane).toContainText("1 right · 0 wrong · 1 missed");
+  // Without the mode the neck is back.
+  await press(page, "Wait for me");
+  await expect(page.getByTestId("note-lane")).toHaveCount(0);
+});
+
+test("a guitar tuned otherwise than the tab is told by its sound, and the drop pedal sets it right", async ({ page }) => {
+  await openDemo(page);
+  await turnOn(page, /^Lead Guitar, guitar/);
+  const notice = page.getByTestId("note-lane").getByText("You sound 2 semitones too low");
+  await press(page, "Play");
+  // The frets of E4, B3, D4 and A3 on a guitar two semitones lower.
+  for (const [waited, note] of [["E4", "D4"], ["B3", "A3"]]) {
+    await expect(status(page)).toHaveText(new RegExp(`^Waiting for ${waited}`));
+    await expect(notice).toHaveCount(0);
+    // Nobody is stuck at a note: the same one over and over is let go by.
+    await expect(async () => {
+      await strum(page, note);
+      await expect(status(page).or(notice).first()).not.toHaveText(new RegExp(`^Waiting for ${waited}`), { timeout: 500 });
+    }).toPass({ timeout: 8_000, intervals: [50] });
+    if (await notice.isVisible()) {
+      break;
+    }
+  }
+  await expect(notice).toBeVisible();
+  await press(page, "Fix with Drop");
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Drop", exact: true }).getByRole("status")).toHaveText(/^2 semitones up/);
+
+  // Now the same frets are right.
+  const right = page.getByTestId("note-lane").getByText(/^\d+ right/);
+  await expect(right).toHaveText(/^0 right/);
+  await expect(status(page)).toHaveText(/^Waiting for/);
+  const lower: Record<string, string> = { B3: "A3", D4: "C4", A3: "G3" };
+  const waited = /^Waiting for (\S+?),?( |$)/.exec((await status(page).textContent())!)![1];
+  await strum(page, lower[waited]);
+  await expect(right).toHaveText(/^1 right/);
 });
 
 test("a note can be skipped, and the song paused, slowed down and let go while it waits", async ({ page }) => {
@@ -208,7 +282,7 @@ test("a track with effects stops and goes on together with the others", async ({
 test("says what is missing when it cannot wait", async ({ page }) => {
   await openDemo(page);
   await press(page, "Practice");
-  await expect(status(page)).toHaveText("The song stops at each note until you play it");
+  await expect(status(page)).toHaveText("The song waits where you stop");
   await press(page, "Wait for me");
   await expect(status(page)).toHaveText("Connect your guitar first");
   await press(page, /^Drums, drums/);

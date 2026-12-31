@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import repeatTempoFixture from "../../../test-fixtures/repeat-tempo.musicxml?raw";
 import repeatsFixture from "../../../test-fixtures/repeats.musicxml?raw";
 import { measuresFrom, performanceToScoreBeat, playbackOrderFromTickLookup, straightOrder } from "../playback/playbackOrder";
+import { stateWrittenTempos } from "../playback/writtenTempos";
 import { convertAlphaTabScore } from "../song-import/importSongFile";
 import { tabAttacks } from "./noteCheck";
 import { RunWay } from "./runWay";
@@ -11,6 +12,7 @@ import { RunWay } from "./runWay";
 function load(source: string) {
   const { ScoreLoader } = alphaTab.importer;
   const score = source.startsWith("<") ? ScoreLoader.loadScoreFromBytes(new TextEncoder().encode(source)) : ScoreLoader.loadAlphaTex(source);
+  stateWrittenTempos(score, () => new alphaTab.model.Automation());
   const file = new alphaTab.midi.MidiFile();
   const generator = new alphaTab.midi.MidiFileGenerator(score, new alphaTab.Settings(), new alphaTab.midi.AlphaSynthMidiFileHandler(file));
   generator.generate();

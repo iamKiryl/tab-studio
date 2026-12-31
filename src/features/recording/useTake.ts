@@ -111,7 +111,9 @@ export function useTake(deps: TakeDeps) {
     const audio = recording.recorder.context;
     const rate = audio.sampleRate;
     const endFrame = Math.round(audio.currentTime * rate);
-    const roundTripFrames = Math.round(((recording.roundTripMs + recording.effectsLatencyMs) / 1000) * rate);
+    // Known better now: the speakers may tell their latency only once they sound.
+    const roundTripMs = depsRef.current.roundTripMs ?? recording.roundTripMs;
+    const roundTripFrames = Math.round(((roundTripMs + recording.effectsLatencyMs) / 1000) * rate);
     // The last notes come in a round trip after the song's last sample.
     const wanted = endFrame + roundTripFrames + TAIL_SECONDS * rate;
     for (let tries = 0; tries < 40 && audio.currentTime * rate < wanted && audio.state === "running"; tries += 1) {
@@ -128,7 +130,7 @@ export function useTake(deps: TakeDeps) {
       songId: depsRef.current.songId,
       createdAt: Date.now(),
       sampleRate: rate,
-      roundTripMs: recording.roundTripMs,
+      roundTripMs,
       effectsLatencyMs: recording.effectsLatencyMs,
       segments,
     };

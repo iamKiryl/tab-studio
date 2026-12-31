@@ -5,7 +5,7 @@
  * reading drifts away from the writing, so every now and then it jumps back; the jump is where
  * such a shifter clicks or warbles. Here it goes to the place where the wave looks most like the
  * one being left (a whole number of periods away, of a chord too), and cross-fades there.
- * Going down, a new attack is not left waiting in the memory: the reading jumps to it at once.
+ * A new attack is not left waiting in the memory: the reading jumps to it at once.
  */
 export interface PitchShifter {
   /** Frequency ratio: 0.5 is an octave down. 1 reads at the shortest delay. */
@@ -186,9 +186,11 @@ export function createPitchShifter(sampleRate: number, options: PitchShifterOpti
         const delay = written - head;
         if (blockPeak > pastPeak * 1.4 + 0.0005 && sinceAttack > frames(30)) {
           sinceAttack = 0;
-          if (ratio < 1 && delay > nearest + frames(3)) {
-            // The attack began a moment before it was noticed.
-            jumpTo(written - nearest - frames(1), attackFade, 0);
+          // The attack began a moment before it was noticed. Going up, the reading gains on the
+          // writing: it starts so far behind that it does not run out at once.
+          const behind = nearest + frames(1) + Math.max(0, ratio - 1) * frames(8);
+          if (ratio !== 1 && (delay > behind + frames(2) || (ratio > 1 && delay < behind))) {
+            jumpTo(written - behind, attackFade, 0);
           }
         }
         if ((written & (BLOCK - 1)) === 0) {
@@ -212,9 +214,12 @@ export function createPitchShifter(sampleRate: number, options: PitchShifterOpti
               jumpTo(head + jump.distance, fadeFrames, jump.alike);
             }
           } else if (ratio > 1 && delay <= nearest + (ratio - 1) * fadeFrames + 1) {
-            const farthest = Math.floor(longest - delay);
             // Far enough back that the cross-fade does not catch up with the newest sample.
             const closest = Math.max(shortestJump, Math.ceil((ratio - 1) * (fadeFrames + 1)));
+            const kept = Math.floor(longest - delay);
+            // Back to before the attack, it would be heard twice.
+            const sinceIt = Math.floor(sinceAttack - delay);
+            const farthest = sinceIt > closest + 2 * COARSE ? Math.min(kept, sinceIt) : kept;
             const jump = match ? bestJump(closest, farthest, -1) : { distance: farthest, alike: 0, peak: false };
             jumpTo(head - jump.distance, fadeFrames, jump.alike);
           } else if (ratio === 1 && delay > nearest + 1) {

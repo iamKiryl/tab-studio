@@ -159,3 +159,47 @@ describe("chords", () => {
     expect(moved).toEqual([]);
   });
 });
+
+describe("a guitar tuned down to C", () => {
+  const dropC = (events: NoteEvent[], tempo: number): Song => {
+    const song = guitar([events, events.map((event) => ({ ...event, id: `${event.id}b` }))]);
+    return { ...song, tempo, tracks: [{ ...song.tracks[0], tuning: ["C2", "G2", "C3", "F3", "A3", "D4"] }] };
+  };
+  const muted = (events: NoteEvent[]) => events.map((event) => (event.type === "fretted" ? { ...event, technique: "palm-mute" as const } : event));
+  const chordsWith = (fifthOff: number) =>
+    [0, 0, 8, 0, 5, 0, 10, 10].map((fret, index) =>
+      fretted(`p${index}`, index / 2, 0.5, [[1, fret], [2, fret + fifthOff], [3, fret]]),
+    );
+  /** The low string over and over, with notes above it in between. */
+  const pedalRiff = [0, 0, 12, 0, 0, 10, 0, 8, 0, 0, 12, 0, 15, 12, 10, 8].map((fret, index) =>
+    fretted(`r${index}`, index / 4, 0.25, [[1, fret]]),
+  );
+
+  it.each([
+    ["power chords", chordsWith(0), 110],
+    ["muted power chords", muted(chordsWith(0)), 110],
+    ["a riff in sixteenths", pedalRiff, 140],
+    ["a muted riff in sixteenths", muted(pedalRiff), 140],
+  ])("%s: right as they are, wrong for a tab a fret or two off", (_, events, tempo) => {
+    const song = dropC(events, tempo);
+    const strikes = hear(song);
+    const { hit, total } = check(song, strikes);
+    expect(hit / total).toBeGreaterThanOrEqual(0.95);
+    for (const fretsOff of [-2, -1, 1, 2]) {
+      expect(check(song, strikes, fretsOff).hit).toBe(0);
+    }
+  });
+
+  it("a power chord without its lowest string is not the chord", () => {
+    const taken = [2, 6, 8, 10, 12].filter((fret) => {
+      const [{ sound }] = hear(dropC([fretted("upper", 0, 2, [[2, fret], [3, fret]])], 110));
+      return soundsLike(sound, [36 + fret, 43 + fret, 48 + fret]);
+    });
+    expect(taken).toEqual([]);
+  });
+
+  it("a power chord with its fifth a fret off is another chord", () => {
+    const { hit, total } = check(dropC(chordsWith(0), 110), hear(dropC(chordsWith(1), 110)));
+    expect(hit / total).toBeLessThanOrEqual(0.15);
+  });
+});

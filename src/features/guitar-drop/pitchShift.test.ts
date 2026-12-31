@@ -81,6 +81,28 @@ describe("pitch shifter", () => {
     }
   });
 
+  it.each([1, 2, 5])("going up, the new attack is there within 5 ms, and once, shifted by %i", (semitones) => {
+    for (let trial = 0; trial < 12; trial += 1) {
+      // A soft note, then a click with a loud one at different points of the shifter's cycle.
+      const input = tones([110], 1);
+      const at = Math.round(RATE * (0.5 + trial * 0.0137));
+      for (let index = at; index < input.length; index += 1) {
+        const time = (index - at) / RATE;
+        input[index] = 0.2 * input[index] + 0.3 * Math.sin(2 * Math.PI * 110 * time) + 0.6 * Math.exp(-time * 2000);
+      }
+      const output = shift(input, semitones);
+      const clicks: number[] = [];
+      for (let index = at - RATE / 100; index < at + RATE / 10; index += 1) {
+        const isEdge = Math.abs(output[index] - output[index - 1]) > 0.15;
+        if (isEdge && index - (clicks.at(-1) ?? -RATE) > RATE / 500) {
+          clicks.push(index);
+        }
+      }
+      expect(clicks).toHaveLength(1);
+      expect((clicks[0] - at) / RATE).toBeLessThan(0.005);
+    }
+  });
+
   it("plays nothing from long ago when shifted far up", () => {
     // A low tone, then a high one: 100 ms after the change nothing of the low one may be left.
     const input = tones([440, 881], 1);

@@ -157,7 +157,7 @@ describe("installOutputFader", () => {
     expect(added.at(-1)).toBe(fromSecondJump);
   });
 
-  it("tells the output a reset is held back, so it does not start on samples about to go", () => {
+  it("tells the output of each reset asked for, so it does not start on samples about to go", () => {
     const { output } = setup();
     const pending = vi.fn();
     (output as FadeableOutput).resetPending = pending;
@@ -165,6 +165,9 @@ describe("installOutputFader", () => {
     output.addSamples(loud());
     output.resetSamples();
     expect(pending).toHaveBeenCalledTimes(1);
+    // A second jump during the fade is one more, though the samples go only once.
+    output.resetSamples();
+    expect(pending).toHaveBeenCalledTimes(2);
   });
 
   it("shares one fader between the outputs of a context (a synthesizer per track)", () => {

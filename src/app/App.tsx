@@ -6,6 +6,8 @@ import { useTake } from "../features/recording/useTake";
 import { useSoundBank } from "../features/sound-bank/useSoundBank";
 import { useNoteCheck } from "../features/note-check/useNoteCheck";
 import { useWaitForNotes } from "../features/note-check/useWaitForNotes";
+import { useSongRun } from "../features/timed-play/useSongRun";
+import { useTimedPlay } from "../features/timed-play/useTimedPlay";
 import { rackLatencyMs } from "../features/recording/rackLatency";
 import { TRACK_TUNING, TUNING_PRESETS } from "../features/guitar-input/tunerTarget";
 import { useGuitarDrop } from "../features/guitar-drop/useGuitarDrop";
@@ -35,6 +37,8 @@ import { SectionNavigator } from "../components/song/SectionNavigator";
 import { SongImportButton } from "../components/song/SongImportButton";
 import { FretboardViewer } from "../components/fretboard/FretboardViewer";
 import { TabViewer } from "../components/tab/TabViewer";
+import { PointsLane } from "../components/timed-play/PointsLane";
+import { WaitLane } from "../components/timed-play/WaitLane";
 import { TrackList } from "../components/tracks/TrackList";
 import { demoSong } from "../data/demoSong";
 import { usePlaybackEngine } from "../features/playback/usePlaybackEngine";
@@ -44,6 +48,7 @@ import { useReaderShortcuts } from "../features/playback/useReaderShortcuts";
 import { useSongAudio } from "../features/playback/useSongAudio";
 import { createInitialTrackMix, getTrackById, withPlayAlong } from "../features/song-reader/songSelectors";
 import type { FretboardNoteDisplay, FretboardOrientation, FretboardSize, PaperTheme, Song, Track, TrackMix } from "../types/song";
+import { cn } from "../utils/classNames";
 import { isFrettedTrack } from "../utils/guitar";
 import { getSectionAtBeat } from "../utils/musicTime";
 
@@ -182,6 +187,8 @@ export function App() {
     readCurrentBeat: playback.readCurrentBeat,
     seek: playback.seek,
   });
+  const [timedPlayOn, setTimedPlayOn] = useState(false);
+  const takePlaying = take.status === "playing";
   const noteCheck = useNoteCheck({
     song,
     track: selectedTrack,
@@ -190,9 +197,59 @@ export function App() {
     readCheckSource: guitarInput.readCheckSource,
     roundTripMs: roundTrip?.ms ?? null,
     subscribeRuns: songAudio.subscribeRuns,
+    loopRange: playback.loopRange,
     suspended: waitForNotes.active,
     shift: guitarDrop.shift,
+    needed: timedPlayOn && !takePlaying,
   });
+  const laneOn = timedPlayOn || waitForNotes.on;
+  const songRun = useSongRun({
+    on: laneOn,
+    song,
+    track: selectedTrack,
+    context: songAudio.audioContext,
+    subscribeRuns: songAudio.subscribeRuns,
+    isPlaying: playback.isPlaying,
+  });
+  const timedPlay = useTimedPlay({
+    on: timedPlayOn,
+    song,
+    track: selectedTrack,
+    speed: playback.speed,
+    inputOn: guitarOn,
+    roundTripMs: roundTrip?.ms ?? null,
+    takePlaying,
+    noteCheck,
+    isPlaying: playback.isPlaying,
+    readCurrentBeat: playback.readCurrentBeat,
+    seek: playback.seek,
+  });
+  const { change: changeDrop } = guitarDrop;
+  const shiftGuitar = useCallback(
+    (semitones: number) => changeDrop(semitones === 0 ? { on: false } : { semitones, on: true }),
+    [changeDrop],
+  );
+  // The song keeps the time, or waits for the player: not both.
+  const { on: waitOn, toggle: toggleWait } = waitForNotes;
+  const toggleTimedPlay = useCallback(() => {
+    if (!timedPlayOn && waitOn) {
+      toggleWait();
+    }
+    setTimedPlayOn(!timedPlayOn);
+  }, [timedPlayOn, toggleWait, waitOn]);
+  const toggleWaitForNotes = useCallback(() => {
+    if (!waitOn) {
+      setTimedPlayOn(false);
+    }
+    toggleWait();
+  }, [toggleWait, waitOn]);
+  const { loopRange, seek, togglePlay } = playback;
+  const { prepareAudio } = songAudio;
+  const playAgain = useCallback(async () => {
+    await prepareAudio();
+    seek(loopRange?.startBeat ?? 0);
+    togglePlay();
+  }, [loopRange, prepareAudio, seek, togglePlay]);
   const trainer = useTempoTrainer({
     loopRange: playback.loopRange,
     setSpeed: playback.setSpeed,
@@ -283,6 +340,19 @@ export function App() {
 
   const library = useScoreLibrary(showSong);
 
+  const laneSong = {
+    song,
+    track: selectedTrack,
+    run: songRun,
+    beat: playback.isPlaying ? null : playback.currentBeat,
+    speed: playback.speed,
+    loopRange: playback.loopRange,
+    readMeasuresAhead: songAudio.readMeasuresAhead,
+    context: songAudio.audioContext,
+    shift: guitarDrop.shift,
+    onShift: shiftGuitar,
+  };
+
   return (
     <AppLayout
       paper={paper}
@@ -319,6 +389,9 @@ export function App() {
               looping={playback.loopRange !== undefined}
               trainer={trainer}
               wait={waitForNotes}
+              onToggleWait={toggleWaitForNotes}
+              timedPlay={timedPlay}
+              onToggleTimedPlay={toggleTimedPlay}
               trackName={selectedTrack.name}
               onMarkStart={playback.setLoopStart}
               onMarkEnd={playback.setLoopEnd}
@@ -382,7 +455,11 @@ export function App() {
     >
       <div className="min-w-0 space-y-3">
         {(isFrettedTrack(selectedTrack) || selectedTrack.instrument === "drums") && (
-          <div data-monitor-holder className="sticky top-[var(--header-height)] z-20 min-w-0 flat:static">
+          // On a phone on its side the neck makes room for the tab; the lane is what is played from.
+          <div
+            data-monitor-holder
+            className={cn("sticky top-[var(--header-height)] z-20 min-w-0", !(laneOn && isFrettedTrack(selectedTrack)) && "flat:static")}
+          >
             {selectedTrack.instrument === "drums" ? (
               <DrumMonitor
                 song={song}
@@ -390,6 +467,10 @@ export function App() {
                 currentBeat={playback.currentBeat}
                 onSeek={playback.seek}
               />
+            ) : timedPlayOn ? (
+              <PointsLane {...laneSong} game={timedPlay} onPlayAgain={playAgain} />
+            ) : waitOn ? (
+              <WaitLane {...laneSong} wait={waitForNotes} />
             ) : (
               <FretboardViewer
                 song={song}

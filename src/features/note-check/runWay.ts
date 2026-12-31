@@ -34,6 +34,8 @@ export class RunWay {
   readonly attacks: PlayedAttack[] = [];
   /** To the end of the song, in seconds from the start of the run. */
   readonly seconds: number;
+  /** It leaves out no note of the tab: it starts before the first one, the first time round. */
+  readonly whole: boolean;
   private readonly stretches: Array<{ measure: PlayedMeasure; from: number; at: number }> = [];
 
   constructor(
@@ -67,6 +69,21 @@ export class RunWay {
       at = this.secondsAt(stretch, measure.endBeat - measure.startBeat);
     });
     this.seconds = at;
+    const [first] = run.measures;
+    this.whole =
+      tab.length > 0 &&
+      run.scoreBeat <= tab[0].beat + START_SLACK_BEATS &&
+      first !== undefined &&
+      Math.abs(first.startBeat - measureStartBeat(song, first.measureNumber)) < BEAT_EPSILON;
+  }
+
+  get speed() {
+    return this.run.speed;
+  }
+
+  /** The measures it goes through and where each begins, in seconds; the first may be behind it. */
+  get measures() {
+    return this.stretches.map((stretch) => ({ measureNumber: stretch.measure.measureNumber, at: this.secondsAt(stretch, 0) }));
   }
 
   /** Seconds to where the run first gets to the end of a stretch of the score; null: it does not. */

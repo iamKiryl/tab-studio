@@ -4,6 +4,7 @@ import type { SubscribeSongRuns } from "../playback/songRuns";
 import { expectedStrikes, isSameVerdict, PassJudge, summarize, tabAttacks, type CheckSummary, type NoteVerdict } from "./noteCheck";
 import { RunWay } from "./runWay";
 import { listenForStrikes } from "./strikeListener";
+import { TuningGap, type Detuned } from "./tuningGap";
 
 export interface NoteCheckDeps {
   song: Song;
@@ -16,14 +17,20 @@ export interface NoteCheckDeps {
   /** Output plus input latency, in ms; null if unknown. */
   roundTripMs: number | null;
   subscribeRuns: SubscribeSongRuns | null;
+  /** The loop that goes round: the tab past its end is not played. */
+  loopRange: { startBeat: number; endBeat: number } | undefined;
   /** The song waits for the player: there is no time to keep. */
   suspended: boolean;
   /** Semitones the drop pedal shifts the guitar by: what is heard is what is checked. */
   shift: number;
+  /** Playing for points needs it (see useTimedPlay.ts), turned on or not. */
+  needed: boolean;
 }
 
 interface Pass {
   startFrame: number;
+  /** What is struck from here on is this pass's: a little before it starts, the first note early. */
+  fromFrame: number;
   /** Where the pass ended (a stop or the next start), or null while it plays. */
   endFrame: number | null;
   judge: PassJudge;
@@ -32,8 +39,14 @@ interface Pass {
 /** A pass as judged so far. */
 export interface JudgedPass {
   number: number;
+  /** The frame of the audio context its run starts at. */
+  startFrame: number;
   /** Heard to its end: the verdicts are final. */
   ended: boolean;
+  /** It came to the last note of the song. */
+  finished: boolean;
+  /** What each note on its way got. */
+  judge: Pick<PassJudge, "way" | "kinds" | "settled">;
   /** Its notes up to the end of a loop, and how many of them were hit (see PassJudge). */
   countHits: PassJudge["countHits"];
 }
@@ -53,6 +66,8 @@ const OPEN_PASSES = 3;
 
 /** What is struck this much before a pass begins is taken as that pass's, early. */
 const EARLY_START_MS = 200;
+/** A pass that stopped this close to the loop's end came to it: the next one goes round. */
+const SAME_PLACE_MS = 50;
 
 const EMPTY: ReadonlyMap<string, NoteVerdict> = new Map();
 
@@ -63,10 +78,11 @@ const EMPTY: ReadonlyMap<string, NoteVerdict> = new Map();
  * trip earlier, at a frame of the pass, and so at a place on its way through the tab.
  */
 export function useNoteCheck(deps: NoteCheckDeps) {
-  const { song, track, context, inputOn, readCheckSource, roundTripMs, subscribeRuns, suspended, shift } = deps;
-  const [on, setOn] = useState(false);
+  const { song, track, context, inputOn, readCheckSource, roundTripMs, subscribeRuns, loopRange, suspended, shift, needed } = deps;
+  const [turnedOn, setOn] = useState(false);
   const key = `${song.id}/${track?.id ?? ""}`;
   const [result, setResult] = useState<CheckResult>({ key, verdicts: EMPTY, pass: null });
+  const [detuned, setDetuned] = useState<Detuned | null>(null);
   const tab = useMemo(() => (track ? tabAttacks(song, track) : []), [song, track]);
   const expected = useMemo(() => tab.flatMap(({ strikes }) => strikes), [tab]);
   // The tracks to pick instead, when the selected one has nothing to check.
@@ -75,6 +91,7 @@ export function useNoteCheck(deps: NoteCheckDeps) {
     [expected, song],
   );
   const supported = subscribeRuns !== null;
+  const on = turnedOn || needed;
   const active = on && !suspended && supported && expected.length > 0 && inputOn && context !== null && roundTripMs !== null;
   const passCount = useRef(0);
   const passListeners = useRef(new Set<JudgedPassListener>());
@@ -82,9 +99,26 @@ export function useNoteCheck(deps: NoteCheckDeps) {
   useEffect(() => {
     shiftRef.current = shift;
   }, [shift]);
+  /** Read at each strike: a pass goes on when the speakers' latency becomes known, or changes. */
+  const roundTripRef = useRef(roundTripMs);
+  useEffect(() => {
+    roundTripRef.current = roundTripMs;
+  }, [roundTripMs]);
+  const loopRef = useRef(loopRange);
+  useEffect(() => {
+    loopRef.current = loopRange;
+  }, [loopRange]);
+  useEffect(() => {
+    if (!on) {
+      // A new check starts clean, and the tab does not keep the colours of the last one.
+      passCount.current = 0;
+      // eslint-disable-next-line react-hooks/set-state-in-effect
+      setResult((current) => (current.verdicts === EMPTY && current.pass === null ? current : { ...current, verdicts: EMPTY, pass: null }));
+    }
+  }, [on]);
 
   useEffect(() => {
-    if (!active || !context || !subscribeRuns || roundTripMs === null) {
+    if (!active || !context || !subscribeRuns) {
       return;
     }
     const source = readCheckSource();
@@ -92,9 +126,10 @@ export function useNoteCheck(deps: NoteCheckDeps) {
       return;
     }
     const rate = context.sampleRate;
-    const roundTrip = Math.round((roundTripMs / 1000) * rate);
+    const readRoundTrip = () => Math.round(((roundTripRef.current ?? 0) / 1000) * rate);
     const earlyFrames = Math.round((EARLY_START_MS / 1000) * rate);
     const passes: Pass[] = [];
+    const tuningGap = new TuningGap();
     let settled = new Map<string, NoteVerdict>();
     let published: CheckResult = { key, verdicts: EMPTY, pass: null };
 
@@ -122,10 +157,33 @@ export function useNoteCheck(deps: NoteCheckDeps) {
     };
 
     const msInto = (pass: Pass, frame: number) => ((frame - pass.startFrame) / rate) * 1000;
+    const loopEndMs = ({ judge: { way } }: Pass) => {
+      const seconds = loopRef.current ? way.secondsToEnd(loopRef.current.endBeat) : null;
+      return seconds === null ? Infinity : seconds * 1000;
+    };
+
+    /** From where on strikes are the next pass's; in a loop it takes over those there are. */
+    const handOver = (last: Pass & { endFrame: number }, next: Pass) => {
+      const loopEnd = loopEndMs(last);
+      const goesRound = Math.abs(msInto(last, last.endFrame) - loopEnd) < SAME_PLACE_MS && next.startFrame - last.endFrame < earlyFrames;
+      if (!goesRound) {
+        return Math.max(next.fromFrame, last.endFrame);
+      }
+      const fromMs = last.judge.handOver(next.judge, msInto(last, next.startFrame), loopEnd);
+      return Math.min(last.startFrame + Math.round((fromMs / 1000) * rate), last.endFrame);
+    };
 
     const tell = (pass: Pass, ended: boolean) => {
-      const number = passCount.current - (passes.length - 1 - passes.indexOf(pass));
-      passListeners.current.forEach((listener) => listener({ number, ended, countHits: (untilBeat) => pass.judge.countHits(untilBeat) }));
+      const { judge, startFrame, endFrame } = pass;
+      const told: JudgedPass = {
+        number: passCount.current - (passes.length - 1 - passes.indexOf(pass)),
+        startFrame,
+        ended,
+        finished: ended && endFrame !== null && judge.isOver(msInto(pass, endFrame)),
+        judge,
+        countHits: (untilBeat) => judge.countHits(untilBeat),
+      };
+      passListeners.current.forEach((listener) => listener(told));
     };
 
     /** Judges the open passes as heard up to `heardFrame`. */
@@ -136,8 +194,10 @@ export function useNoteCheck(deps: NoteCheckDeps) {
         if (end <= pass.startFrame) {
           continue;
         }
-        changed = pass.judge.judge(msInto(pass, end)) || changed;
-        tell(pass, pass.endFrame !== null && heardFrame >= pass.endFrame);
+        const ended = pass.endFrame !== null && heardFrame >= pass.endFrame;
+        // The song is over: a last note not played by now is missed.
+        changed = pass.judge.judge(ended && pass.judge.isOver(msInto(pass, end)) ? Infinity : msInto(pass, end), loopEndMs(pass)) || changed;
+        tell(pass, ended);
       }
       if (changed) {
         publish();
@@ -152,12 +212,18 @@ export function useNoteCheck(deps: NoteCheckDeps) {
       // The count-in is no pass: nothing to play yet.
       if (event.kind === "start" && event.tick !== null) {
         passCount.current += 1;
-        passes.push({
+        const pass: Pass = {
           startFrame: event.frame,
+          fromFrame: event.frame - earlyFrames,
           endFrame: null,
           judge: new PassJudge(new RunWay(song, tab, event)),
-        });
-        tell(passes[passes.length - 1], false);
+        };
+        const last = passes.at(-1);
+        if (last && last.endFrame !== null) {
+          pass.fromFrame = handOver({ ...last, endFrame: last.endFrame }, pass);
+        }
+        passes.push(pass);
+        tell(pass, false);
         while (passes.length > OPEN_PASSES) {
           const old = passes.shift()!;
           settled = new Map(settled);
@@ -171,28 +237,30 @@ export function useNoteCheck(deps: NoteCheckDeps) {
       source,
       readShift: () => shiftRef.current,
       onStrike: ({ frame, midi, soundsLike }) => {
-        const heard = frame - roundTrip;
-        // The pass playing then; or, struck a moment before a pass begins, that pass (early).
-        const pass =
-          passes.find((candidate) => heard >= candidate.startFrame && (candidate.endFrame === null || heard < candidate.endFrame)) ??
-          passes.find((candidate) => heard < candidate.startFrame && heard >= candidate.startFrame - earlyFrames);
-        pass?.judge.add({ ms: msInto(pass, heard), midi, soundsLike });
+        const heard = frame - readRoundTrip();
+        // The pass playing then; or, struck a moment before the next one's first note, that one (early).
+        const pass = [...passes].reverse().find(({ fromFrame, endFrame }) => heard >= fromFrame && (endFrame === null || heard < endFrame));
+        if (!pass) {
+          return;
+        }
+        const ms = msInto(pass, heard);
+        pass.judge.add({ ms, midi, soundsLike });
+        const aimed = pass.judge.aimedAt(ms);
+        if (aimed) {
+          setDetuned(tuningGap.hear(aimed.midis, { midi, soundsLike }, shiftRef.current));
+        }
       },
-      onSettled: (frame) => judge(frame - roundTrip),
+      onSettled: (frame) => judge(frame - readRoundTrip()),
     });
 
     return () => {
       unsubscribe();
       stopListening();
+      setDetuned(null);
     };
-  }, [active, context, expected, key, readCheckSource, roundTripMs, song, subscribeRuns, tab]);
+  }, [active, context, expected, key, readCheckSource, song, subscribeRuns, tab]);
 
-  const toggle = useCallback(() => {
-    setOn((current) => !current);
-    // A new check starts clean.
-    passCount.current = 0;
-    setResult({ key, verdicts: EMPTY, pass: null });
-  }, [key]);
+  const toggle = useCallback(() => setOn((current) => !current), []);
 
   /** Hears each pass as it is judged, note by note; returns the unsubscribe. */
   const subscribePasses = useCallback((listener: JudgedPassListener) => {
@@ -207,12 +275,15 @@ export function useNoteCheck(deps: NoteCheckDeps) {
     /** The song's audio can tell when it runs; whether the track has notes to check is `strikeCount`. */
     supported,
     on,
+    needed,
     suspended,
     /** On and listening: the input is connected and its latency known. */
     listening: active,
     toggle,
     verdicts: shown?.verdicts ?? EMPTY,
     pass: shown?.pass ?? null,
+    /** The guitar sounds as if tuned otherwise than the tab. */
+    detuned,
     subscribePasses,
     /** The track's strikes that are checked: notes and chords. */
     expected,

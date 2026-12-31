@@ -124,6 +124,8 @@ export function fakeCableInput() {
  * so this runs in Chrome too.
  */
 export function fakeGuitarInput() {
+  // The speakers in use now, maybe slow Bluetooth ones, have no part in it.
+  Object.defineProperty(AudioContext.prototype, "outputLatency", { get: () => 0.01 });
   const HARMONICS = [1, 0.7, 0.5, 0.35, 0.2, 0.12];
   let guitar: { context: AudioContext; output: MediaStreamAudioDestinationNode } | null = null;
   let ringing: GainNode | null = null;

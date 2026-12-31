@@ -17,7 +17,7 @@ export interface TimedPlayDeps {
   roundTripMs: number | null;
   /** A take plays back: it needs the song as it is, and nobody plays along. */
   takePlaying: boolean;
-  noteCheck: Pick<NoteCheckControl, "listening" | "strikeCount" | "subscribePasses" | "supported">;
+  noteCheck: Pick<NoteCheckControl, "detuned" | "listening" | "strikeCount" | "subscribePasses" | "supported">;
   isPlaying: boolean;
   readCurrentBeat: () => number;
   seek: (beat: number) => void;
@@ -48,7 +48,7 @@ const NOTHING: LiveRun = { ...NOTHING_JUDGED, score: NO_SCORE };
  */
 export function useTimedPlay(deps: TimedPlayDeps) {
   const { on, song, track, speed, inputOn, roundTripMs, takePlaying, noteCheck, isPlaying } = deps;
-  const { listening, strikeCount, subscribePasses, supported } = noteCheck;
+  const { detuned, listening, strikeCount, subscribePasses, supported } = noteCheck;
   const active = on && !takePlaying;
   const [live, setLive] = useState<LiveRun>(NOTHING);
   // Its last notes are judged while the next round of a loop plays already.
@@ -149,6 +149,8 @@ export function useTimedPlay(deps: TimedPlayDeps) {
       /** The track has notes or chords to judge. */
       hasNotes: strikeCount > 0,
       isPlaying,
+      /** The guitar sounds as if tuned otherwise than the tab. */
+      detuned,
       live,
       /** The round before it in a loop. */
       previous,
@@ -158,7 +160,7 @@ export function useTimedPlay(deps: TimedPlayDeps) {
       /** The best of this track at this speed. */
       best,
     }),
-    [active, best, dismiss, inputOn, isPlaying, latencyKnown, listening, live, on, previous, result, strikeCount, supported, takePlaying],
+    [active, best, detuned, dismiss, inputOn, isPlaying, latencyKnown, listening, live, on, previous, result, strikeCount, supported, takePlaying],
   );
 }
 

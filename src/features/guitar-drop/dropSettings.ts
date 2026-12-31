@@ -28,6 +28,15 @@ export const isDropSettings: Validator<DropSettings> = (value) => {
     : undefined;
 };
 
+export function describeShift(semitones: number) {
+  if (semitones === 0) {
+    return "No shift";
+  }
+  const size = Math.abs(semitones);
+  const amount = size === 12 ? "1 octave" : `${size} semitone${size === 1 ? "" : "s"}`;
+  return `${amount} ${semitones < 0 ? "down" : "up"}`;
+}
+
 /** The tuning heard: each string's note, shifted. */
 export function shiftedTuning(notes: string[], semitones: number) {
   return notes.map((note) => midiToNoteName(noteToMidi(note) + semitones));

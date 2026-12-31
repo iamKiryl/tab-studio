@@ -1,18 +1,9 @@
 import { Minus, Plus, Power } from "lucide-react";
-import { DROP_RANGE, clampSemitones, matchTrackTuning, shiftedTuning } from "../../features/guitar-drop/dropSettings";
+import { DROP_RANGE, clampSemitones, describeShift, matchTrackTuning, shiftedTuning } from "../../features/guitar-drop/dropSettings";
 import type { GuitarDrop } from "../../features/guitar-drop/useGuitarDrop";
 import { TUNING_PRESETS } from "../../features/guitar-input/tunerTarget";
 import type { Track } from "../../types/song";
 import { cn } from "../../utils/classNames";
-
-function describeShift(semitones: number) {
-  if (semitones === 0) {
-    return "No shift";
-  }
-  const size = Math.abs(semitones);
-  const amount = size === 12 ? "1 octave" : `${size} semitone${size === 1 ? "" : "s"}`;
-  return `${amount} ${semitones < 0 ? "down" : "up"}`;
-}
 
 /** A drop-tune pedal: the guitar stays in its tuning and sounds lower (or higher). */
 export function GuitarDropPanel({ drop, track }: { drop: GuitarDrop; track: Track | undefined }) {

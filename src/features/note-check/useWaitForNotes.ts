@@ -6,6 +6,7 @@ import { NOTHING_JUDGED, type JudgedRun } from "../timed-play/lane";
 import { expectedStrikes, type ExpectedStrike } from "./noteCheck";
 import { NoteWaiter } from "./noteWaiter";
 import { listenForStrikes } from "./strikeListener";
+import { TuningGap, type Detuned } from "./tuningGap";
 
 export interface WaitForNotesDeps {
   song: Song;
@@ -49,6 +50,7 @@ export function useWaitForNotes(deps: WaitForNotesDeps) {
   const { song, track, context, inputOn, readCheckSource, roundTripMs, subscribeRuns, songHold, loopRange, busy } = deps;
   const [on, setOn] = useState(false);
   const [waiting, setWaiting] = useState<Waiting | null>(null);
+  const [detuned, setDetuned] = useState<Detuned | null>(null);
   const [live, setLive] = useState<JudgedRun>(NOTHING_JUDGED);
   /** The round before it in a loop. */
   const [previous, setPrevious] = useState<JudgedRun>(NOTHING_JUDGED);
@@ -76,6 +78,7 @@ export function useWaitForNotes(deps: WaitForNotesDeps) {
     const { sampleRate } = context;
     const nowFrame = () => Math.round(context.currentTime * sampleRate);
     let judged = NOTHING_JUDGED;
+    const tuningGap = new TuningGap();
     const waiter = new NoteWaiter({
       song,
       track,
@@ -108,6 +111,10 @@ export function useWaitForNotes(deps: WaitForNotesDeps) {
       source,
       readShift: () => depsRef.current.shift,
       onStrike: (strike) => {
+        const aimed = waiter.aimedAt(strike);
+        if (aimed) {
+          setDetuned(tuningGap.hear(aimed.midis, strike, depsRef.current.shift));
+        }
         if (!waiter.hear(strike, nowFrame())) {
           const heardMidi = strike.midi === null ? null : Math.round(strike.midi);
           setWaiting((current) => current && { ...current, heardMidi });
@@ -126,6 +133,7 @@ export function useWaitForNotes(deps: WaitForNotesDeps) {
       // Nobody to wait for any more: the song plays on.
       songHold.release(nowFrame());
       setWaiting(null);
+      setDetuned(null);
       setLive(NOTHING_JUDGED);
       setPrevious(NOTHING_JUDGED);
     };
@@ -162,13 +170,15 @@ export function useWaitForNotes(deps: WaitForNotesDeps) {
       hasNotes,
       isPlaying,
       waiting,
+      /** The guitar sounds as if tuned otherwise than the tab. */
+      detuned,
       /** How the notes of the run were played. */
       live,
       previous,
       readStop,
       skip,
     }),
-    [active, hasNotes, inputOn, isPlaying, latencyKnown, live, on, previous, readStop, skip, supported, toggle, waiting],
+    [active, detuned, hasNotes, inputOn, isPlaying, latencyKnown, live, on, previous, readStop, skip, supported, toggle, waiting],
   );
 }
 

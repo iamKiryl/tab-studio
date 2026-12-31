@@ -13,6 +13,8 @@ import {
   type LaneStop,
 } from "../../features/timed-play/lane";
 import type { SongRun } from "../../features/timed-play/useSongRun";
+import { describeShift, DROP_RANGE } from "../../features/guitar-drop/dropSettings";
+import type { Detuned } from "../../features/note-check/tuningGap";
 import type { Song, Track } from "../../types/song";
 import { cn } from "../../utils/classNames";
 import { getDisplayStrings } from "../../utils/guitar";
@@ -31,12 +33,16 @@ export interface LaneSongProps {
   /** The measures played after a beat, repeats included; null: straight through. */
   readMeasuresAhead: (beat: number, count: number) => readonly number[] | null;
   context: AudioContext | null;
+  /** Semitones the drop pedal shifts the guitar by, and how to change it. */
+  shift: number;
+  onShift: (semitones: number) => void;
 }
 
 interface NoteLaneProps extends LaneSongProps {
   /** What the notes are played for. */
   label: string;
   live: JudgedRun;
+  detuned: Detuned | null;
   /** The round before it in a loop. */
   previous: JudgedRun;
   /** Where the lane has to stop for the player, if it does. */
@@ -66,6 +72,7 @@ export function NoteLane({
   song,
   track,
   live,
+  detuned,
   previous,
   readStop,
   header,
@@ -76,6 +83,8 @@ export function NoteLane({
   loopRange,
   readMeasuresAhead,
   context,
+  shift,
+  onShift,
 }: NoteLaneProps) {
   const strings = useMemo(() => getDisplayStrings(track), [track]);
   const sampleRate = context?.sampleRate;
@@ -176,7 +185,7 @@ export function NoteLane({
       className="w-full min-w-0 max-w-full overflow-hidden border border-zinc-500 bg-paper-sheet shadow-[0_5px_18px_rgba(0,0,0,0.28)]"
     >
       <div className="flex h-9 items-center gap-x-4 whitespace-nowrap border-b border-paper-edge bg-paper-panel px-2.5 text-xs text-paper-muted low:h-7 max-sm:gap-x-3">
-        {header}
+        {detuned?.shift === shift ? <TuningNotice detuned={detuned} onShift={onShift} /> : header}
       </div>
       <div
         className="relative overflow-hidden [--row:24px] low:[--row:20px]"
@@ -214,6 +223,30 @@ export function NoteLane({
         {children}
       </div>
     </section>
+  );
+}
+
+/** Every note would count as wrong: it takes the place of the score. */
+function TuningNotice({ detuned: { semitones, lowOnly, shift }, onShift }: { detuned: Detuned; onShift: (semitones: number) => void }) {
+  const size = Math.abs(semitones);
+  const off = `${size} semitone${size === 1 ? "" : "s"} too ${semitones < 0 ? "low" : "high"}`;
+  const wanted = shift - semitones;
+  return (
+    <>
+      <span role="status" data-tuning-notice className="min-w-0 truncate font-bold text-paper-ink">
+        {lowOnly ? `Your low string is ${off}: tune it` : `You sound ${off}`}
+      </span>
+      {!lowOnly && Math.abs(wanted) <= DROP_RANGE && (
+        <button
+          type="button"
+          title={`Drop: ${describeShift(wanted).toLowerCase()}`}
+          onClick={() => onShift(wanted)}
+          className="ml-auto h-6 shrink-0 rounded bg-[#e59b23] px-2 font-bold text-[#1f2328] transition hover:bg-[#f0ac3e] low:h-5"
+        >
+          Fix with Drop
+        </button>
+      )}
+    </>
   );
 }
 

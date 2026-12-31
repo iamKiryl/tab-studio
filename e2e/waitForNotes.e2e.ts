@@ -142,6 +142,39 @@ test("the notes come on the lane: it stops with the one to play at the line, and
   await expect(page.getByTestId("note-lane")).toHaveCount(0);
 });
 
+test("a guitar tuned otherwise than the tab is told by its sound, and the drop pedal sets it right", async ({ page }) => {
+  await openDemo(page);
+  await turnOn(page, /^Lead Guitar, guitar/);
+  const notice = page.getByTestId("note-lane").getByText("You sound 2 semitones too low");
+  await press(page, "Play");
+  // The frets of E4, B3, D4 and A3 on a guitar two semitones lower.
+  for (const [waited, note] of [["E4", "D4"], ["B3", "A3"]]) {
+    await expect(status(page)).toHaveText(new RegExp(`^Waiting for ${waited}`));
+    await expect(notice).toHaveCount(0);
+    // Nobody is stuck at a note: the same one over and over is let go by.
+    await expect(async () => {
+      await strum(page, note);
+      await expect(status(page).or(notice).first()).not.toHaveText(new RegExp(`^Waiting for ${waited}`), { timeout: 500 });
+    }).toPass({ timeout: 8_000, intervals: [50] });
+    if (await notice.isVisible()) {
+      break;
+    }
+  }
+  await expect(notice).toBeVisible();
+  await press(page, "Fix with Drop");
+  await expect(notice).toHaveCount(0);
+  await expect(page.getByRole("group", { name: "Drop", exact: true }).getByRole("status")).toHaveText(/^2 semitones up/);
+
+  // Now the same frets are right.
+  const right = page.getByTestId("note-lane").getByText(/^\d+ right/);
+  await expect(right).toHaveText(/^0 right/);
+  await expect(status(page)).toHaveText(/^Waiting for/);
+  const lower: Record<string, string> = { B3: "A3", D4: "C4", A3: "G3" };
+  const waited = /^Waiting for (\S+?),?( |$)/.exec((await status(page).textContent())!)![1];
+  await strum(page, lower[waited]);
+  await expect(right).toHaveText(/^1 right/);
+});
+
 test("a note can be skipped, and the song paused, slowed down and let go while it waits", async ({ page }) => {
   await openDemo(page);
   await turnOn(page, /^Lead Guitar, guitar/);

@@ -136,6 +136,12 @@ export class NoteWaiter {
     }
   }
 
+  /** The note or chord of the tab a strike was meant for. */
+  aimedAt(strike: HeardStrike): ExpectedStrike | null {
+    const pick = this.standing ? this.next : this.nearest(strike.frame - this.options.readRoundTrip() - this.delay - this.behind);
+    return pick === null ? null : (this.picks[pick]?.strike ?? null);
+  }
+
   /** Takes a strike of the player's. Returns whether it moved the song on, or let it go on. */
   hear(strike: HeardStrike, nowFrame: number) {
     if (!this.picks[this.next]) {

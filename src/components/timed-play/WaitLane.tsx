@@ -9,7 +9,7 @@ interface WaitLaneProps extends LaneSongProps {
 
 /** The song waits for the player: the lane stops with the note to play at the strike line. */
 export const WaitLane = memo(function WaitLane({ wait, ...lane }: WaitLaneProps) {
-  const { live, previous, readStop, waiting, active, isPlaying } = wait;
+  const { live, detuned, previous, readStop, waiting, active, isPlaying } = wait;
   const count = (kind: VerdictKind) => live.kinds.filter((each) => each === kind).length;
   const waited = waiting && waitedNotes(waiting);
   return (
@@ -17,6 +17,7 @@ export const WaitLane = memo(function WaitLane({ wait, ...lane }: WaitLaneProps)
       {...lane}
       label="Wait for me"
       live={live}
+      detuned={detuned}
       previous={previous}
       readStop={readStop}
       header={

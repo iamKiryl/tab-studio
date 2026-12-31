@@ -4,6 +4,7 @@ import type { SubscribeSongRuns } from "../playback/songRuns";
 import { expectedStrikes, isSameVerdict, PassJudge, summarize, tabAttacks, type CheckSummary, type NoteVerdict } from "./noteCheck";
 import { RunWay } from "./runWay";
 import { listenForStrikes } from "./strikeListener";
+import { TuningGap, type Detuned } from "./tuningGap";
 
 export interface NoteCheckDeps {
   song: Song;
@@ -81,6 +82,7 @@ export function useNoteCheck(deps: NoteCheckDeps) {
   const [turnedOn, setOn] = useState(false);
   const key = `${song.id}/${track?.id ?? ""}`;
   const [result, setResult] = useState<CheckResult>({ key, verdicts: EMPTY, pass: null });
+  const [detuned, setDetuned] = useState<Detuned | null>(null);
   const tab = useMemo(() => (track ? tabAttacks(song, track) : []), [song, track]);
   const expected = useMemo(() => tab.flatMap(({ strikes }) => strikes), [tab]);
   // The tracks to pick instead, when the selected one has nothing to check.
@@ -122,6 +124,7 @@ export function useNoteCheck(deps: NoteCheckDeps) {
     const roundTrip = Math.round((roundTripMs / 1000) * rate);
     const earlyFrames = Math.round((EARLY_START_MS / 1000) * rate);
     const passes: Pass[] = [];
+    const tuningGap = new TuningGap();
     let settled = new Map<string, NoteVerdict>();
     let published: CheckResult = { key, verdicts: EMPTY, pass: null };
 
@@ -232,7 +235,15 @@ export function useNoteCheck(deps: NoteCheckDeps) {
         const heard = frame - roundTrip;
         // The pass playing then; or, struck a moment before the next one's first note, that one (early).
         const pass = [...passes].reverse().find(({ fromFrame, endFrame }) => heard >= fromFrame && (endFrame === null || heard < endFrame));
-        pass?.judge.add({ ms: msInto(pass, heard), midi, soundsLike });
+        if (!pass) {
+          return;
+        }
+        const ms = msInto(pass, heard);
+        pass.judge.add({ ms, midi, soundsLike });
+        const aimed = pass.judge.aimedAt(ms);
+        if (aimed) {
+          setDetuned(tuningGap.hear(aimed.midis, { midi, soundsLike }, shiftRef.current));
+        }
       },
       onSettled: (frame) => judge(frame - roundTrip),
     });
@@ -240,6 +251,7 @@ export function useNoteCheck(deps: NoteCheckDeps) {
     return () => {
       unsubscribe();
       stopListening();
+      setDetuned(null);
     };
   }, [active, context, expected, key, readCheckSource, roundTripMs, song, subscribeRuns, tab]);
 
@@ -265,6 +277,8 @@ export function useNoteCheck(deps: NoteCheckDeps) {
     toggle,
     verdicts: shown?.verdicts ?? EMPTY,
     pass: shown?.pass ?? null,
+    /** The guitar sounds as if tuned otherwise than the tab. */
+    detuned,
     subscribePasses,
     /** The track's strikes that are checked: notes and chords. */
     expected,

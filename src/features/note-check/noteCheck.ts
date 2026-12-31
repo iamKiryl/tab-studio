@@ -182,6 +182,20 @@ export class PassJudge {
     return this.next;
   }
 
+  /** The strike of the tab nearest to a moment of the pass, if any is near. */
+  aimedAt(ms: number): ExpectedStrike | null {
+    let aimed: ExpectedStrike | null = null;
+    let nearest = MAX_CATCH_MS;
+    for (let index = this.next; index < this.attacks.length && this.msOf(index) < ms + nearest; index += 1) {
+      const [strike] = this.attacks[index].strikes;
+      const away = Math.abs(this.msOf(index) - ms);
+      if (strike && away < nearest) {
+        [aimed, nearest] = [strike, away];
+      }
+    }
+    return aimed;
+  }
+
   /** Takes a strike of the player's; they come in time order. */
   add(attempt: Attempt) {
     this.attempts.push(attempt);

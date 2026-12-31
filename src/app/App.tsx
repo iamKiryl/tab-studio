@@ -224,6 +224,11 @@ export function App() {
     readCurrentBeat: playback.readCurrentBeat,
     seek: playback.seek,
   });
+  const { change: changeDrop } = guitarDrop;
+  const shiftGuitar = useCallback(
+    (semitones: number) => changeDrop(semitones === 0 ? { on: false } : { semitones, on: true }),
+    [changeDrop],
+  );
   // The song keeps the time, or waits for the player: not both.
   const { on: waitOn, toggle: toggleWait } = waitForNotes;
   const toggleTimedPlay = useCallback(() => {
@@ -344,6 +349,8 @@ export function App() {
     loopRange: playback.loopRange,
     readMeasuresAhead: songAudio.readMeasuresAhead,
     context: songAudio.audioContext,
+    shift: guitarDrop.shift,
+    onShift: shiftGuitar,
   };
 
   return (

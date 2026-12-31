@@ -19,6 +19,7 @@ export const PointsLane = memo(function PointsLane({ game, onPlayAgain, ...lane 
       {...lane}
       label="Play for points"
       live={game.live}
+      detuned={game.detuned}
       previous={game.previous}
       header={<PointsHeader game={game} speed={lane.speed} looping={lane.loopRange !== undefined} />}
     >

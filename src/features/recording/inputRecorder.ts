@@ -5,6 +5,8 @@ import type { InputChunk } from "./take";
 const CHUNK_FRAMES = 4096;
 /** and about 11 ms when each chunk is answered as it comes. */
 const LIVE_CHUNK_FRAMES = 512;
+/** How long the recorder may take to send the end of a recording. */
+const LONGEST_FLUSH_MS = 1_000;
 
 /**
  * Collects the first channel of its input while armed and sends it in chunks, each with the
@@ -160,9 +162,12 @@ export class InputRecorder {
     });
   }
 
-  /** Stops recording and returns what was recorded. */
+  /**
+   * Stops recording and returns what was recorded. A context that was closed meanwhile (another
+   * song was opened) never answers: then it is what has come by now.
+   */
   async finish() {
-    await this.flush();
+    await Promise.race([this.flush(), new Promise((resolve) => setTimeout(resolve, LONGEST_FLUSH_MS))]);
     this.dispose();
     return this.chunks;
   }

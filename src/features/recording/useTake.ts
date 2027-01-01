@@ -46,6 +46,8 @@ export function takeOutputNode() {
 }
 
 interface Recording {
+  /** The song it was made over: another may be open by the time it is saved. */
+  songId: string;
   recorder: InputRecorder;
   runs: RecordedRun[];
   roundTripMs: number;
@@ -132,14 +134,16 @@ export function useTake(deps: TakeDeps) {
       return;
     }
     const recorded: Take = {
-      songId: depsRef.current.songId,
+      songId: recording.songId,
       createdAt: Date.now(),
       sampleRate: rate,
       roundTripMs,
       effectsLatencyMs: recording.effectsLatencyMs,
       segments,
     };
-    setTake(recorded);
+    if (recorded.songId === depsRef.current.songId) {
+      setTake(recorded);
+    }
     setStatus("idle");
     try {
       await saveTake(recorded);
@@ -211,6 +215,7 @@ export function useTake(deps: TakeDeps) {
       }
     });
     recordingRef.current = {
+      songId: latest.songId,
       recorder,
       runs,
       roundTripMs,
@@ -400,6 +405,7 @@ export function useTake(deps: TakeDeps) {
         window.clearTimeout(recording.timer);
         recording.unsubscribe();
         recording.recorder.dispose();
+        setStatus("idle");
       }
       endPlayback();
     },

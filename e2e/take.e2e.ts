@@ -354,6 +354,37 @@ async function recordFor(page: Page, takePanel: Locator, ms: number) {
   return (await takePanel.getByText(/recorded/).textContent())!.split(" recorded")[0];
 }
 
+test("another song opened while recording leaves the panel ready for its own take", async ({ page }) => {
+  const panel = await connectAndMeasure(page);
+  const takePanel = panel.getByRole("region", { name: "Take" });
+  const record = takePanel.getByRole("button", { name: "Record take" });
+  const empty = takePanel.getByText(/^Records from the cursor/);
+  await press(record);
+  await expect(takePanel.getByText("Recording…", { exact: false })).toBeVisible();
+  await page.waitForTimeout(1_000);
+  await openTitled(page, "Second");
+  await expect(empty).toBeVisible();
+  await expect(record).toBeEnabled();
+  const second = await recordFor(page, takePanel, 1_200);
+
+  // Opened while the last notes of a take are still on their way: the take is the song's it was played to.
+  await press(record);
+  await expect(takePanel.getByText("Recording…", { exact: false })).toBeVisible();
+  await page.waitForTimeout(3_000);
+  await page.evaluate(() => {
+    const later = window.setTimeout.bind(window);
+    // The wait for them, a little longer each time.
+    window.setTimeout = ((work: () => void, ms?: number) => later(work, ms === 50 ? 500 : ms)) as typeof window.setTimeout;
+  });
+  await press(takePanel.getByRole("button", { name: "Stop recording" }));
+  await expect(takePanel.getByText("Saving the take…")).toBeVisible();
+  await openTitled(page, "Third");
+  await expect(empty).toBeVisible();
+  await openTitled(page, "Second");
+  await expect(takePanel.getByText(/recorded/)).toBeVisible();
+  expect(await takePanel.getByText(/recorded/).textContent()).not.toContain(`${second} recorded`);
+});
+
 test("songs of one size with titles in another alphabet keep their own takes", async ({ page }) => {
   const panel = await connectAndMeasure(page);
   const takePanel = panel.getByRole("region", { name: "Take" });

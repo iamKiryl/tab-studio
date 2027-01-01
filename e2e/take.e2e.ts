@@ -414,9 +414,15 @@ test("songs of one size with titles in another alphabet keep their own takes", a
   await openTitled(page, "Ветер");
   await shows(second);
   // Deleted here, and only here.
-  await press(takePanel.getByRole("button", { name: "Delete take" }));
+  const remove = () => press(takePanel.getByRole("button", { name: "Delete take" }));
+  await remove();
   await openTitled(page, "Дождь");
   await shows(first);
+  // And the one from before can be deleted too.
+  await remove();
+  await openTitled(page, "Third");
+  await openTitled(page, "Дождь");
+  await expect(takePanel.getByText(/^Records from the cursor/)).toBeVisible();
 });
 
 test("a take is kept after a reload and downloads as a WAV file", async ({ page }) => {

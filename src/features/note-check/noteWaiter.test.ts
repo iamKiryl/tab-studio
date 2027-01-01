@@ -210,6 +210,22 @@ describe("NoteWaiter", () => {
     expect(state.waitingFor).toBe("c");
   });
 
+  it("does not wait for a note the loop ends at: the song goes back before it", () => {
+    const { state, strike, waiter } = play({ scoreBeat: 1 });
+    state.loopEnd = 3;
+    strike(0, 3);
+    strike(500, 5);
+    expect(state.holdFrame).toBeNull();
+    // Nor for one that it cuts off as it begins.
+    state.loopEnd = 3.05;
+    waiter.replan(700);
+    expect(state.holdFrame).toBeNull();
+    // With the loop cleared the song does get there.
+    state.loopEnd = null;
+    waiter.replan(700);
+    expect(state).toMatchObject({ beat: 3, holdFrame: 1000 + 210 });
+  });
+
   it("when a loop is cleared, the song does not stop for its end", () => {
     const { state, waiter } = play({ scoreBeat: 3 });
     state.loopEnd = 3.25;

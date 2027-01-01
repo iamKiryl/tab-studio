@@ -485,6 +485,18 @@ describe("the synced-output node", () => {
     expect(node.heard.slice(256).every((level) => level === 0.5)).toBe(true);
   });
 
+  it("says that it stopped when the music jumps just as it stood still", () => {
+    const node = makeNode();
+    node.send({ cmd: "clear", epoch: 1 });
+    node.add(1000, 0.25);
+    node.send({ cmd: "start", frame: 0 });
+    node.send({ cmd: "hold", frame: 300 });
+    node.run(3);
+    // Sent before the page has read "held", which it then takes for an old one.
+    node.send({ cmd: "reset", epoch: 2 });
+    expect(node.messages.map(({ cmd }) => cmd).slice(-2)).toEqual(["held", "halted"]);
+  });
+
   it("falls silent at once when paused at the end of the count-in", () => {
     const node = makeNode();
     node.send({ cmd: "clear", epoch: 1, countIn: true });

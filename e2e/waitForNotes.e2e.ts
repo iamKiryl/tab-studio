@@ -235,7 +235,18 @@ test("whoever plays along with the song does not stop it", async ({ page }) => {
   expect(Math.abs(seen.tempo - 116)).toBeLessThan(2);
 });
 
-test("in a loop from A to B, each round is waited through", async ({ page }) => {
+/** As on a slow device: what the synthesizer's worker says is heard of 100 ms later. */
+function slowSynth() {
+  const listen = Worker.prototype.addEventListener;
+  Worker.prototype.addEventListener = function (this: Worker, type: string, handler: unknown, ...rest: never[]) {
+    const late = (event: Event) => setTimeout(() => (handler as EventListener).call(this, event), 100);
+    listen.call(this, type, late, ...rest);
+  };
+}
+
+test("in a loop from A to B, each round is waited through, and nothing past its end", async ({ page }) => {
+  // The loop goes back late: by then the song could have stopped for the note after it.
+  await page.addInitScript(slowSynth);
   await openDemo(page);
   await turnOn(page, /^Lead Guitar, guitar/);
   const timeline = page.getByRole("slider", { name: "Timeline" });

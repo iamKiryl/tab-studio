@@ -304,7 +304,8 @@ export class NoteWaiter {
   /** Asks for the stop at the next note; the song is at `fromFrame` now, or starts there. */
   private plan(fromFrame: number) {
     const target = this.picks[this.next];
-    if (!target) {
+    // A loop goes back to its start before the song could stop for a note it ends at.
+    if (!target || target.frame + this.frames(SHORTEST_MS) > this.endFrame()) {
       this.holdFrame = Infinity;
       return;
     }

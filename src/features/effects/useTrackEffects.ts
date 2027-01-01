@@ -2,8 +2,7 @@ import { useCallback, useMemo } from "react";
 import type { Song, Track } from "../../types/song";
 import { usePersistentState } from "../settings/settings";
 import type { EffectKind } from "./effects";
-import { findPreset, isModified, moveEffect, updateEffect, type Board, type Preset } from "./presets";
-import { chooseTone } from "./chooseTone";
+import { chooseTone, findPreset, isModified, moveEffect, updateEffect, type Board, type Preset } from "./presets";
 import {
   TRACK_PRESETS,
   initialTrackEffects,

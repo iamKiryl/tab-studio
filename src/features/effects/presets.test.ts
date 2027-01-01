@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { effectParams } from "./effects";
 import {
   ampInUse,
-  chooseFile,
+  chooseTone,
   DEFAULT_ORDER,
   FACTORY_PRESETS,
   isModified,
@@ -108,27 +108,46 @@ describe("changing the board", () => {
     const on = (current: typeof clean.board) => current.filter((effect) => effect.enabled).map((effect) => effect.kind);
     const crunch = FACTORY_PRESETS[1].board;
     const amp = { id: "a1", name: "Amp" };
-    const withAmp = chooseFile(crunch, "amp", amp);
+    const withAmp = chooseTone(crunch, "amp", amp);
     expect(on(withAmp)).toEqual(["gate", "amp", "eq", "cabinet", "reverb"]);
     expect(ampInUse(withAmp)).toBe("a1");
     // The drive switched on again is a boost: another amp leaves it on.
     const boosted = updateEffect(withAmp, "drive", { enabled: true });
-    expect(on(chooseFile(boosted, "amp", { id: "a2", name: "Other" }))).toContain("drive");
-    // An amp captured with its speaker needs no other; the next one does again.
-    const rig = chooseFile(withAmp, "amp", { id: "a3", name: "Rig" }, { now: true, before: false });
-    expect(on(rig)).not.toContain("cabinet");
-    expect(on(chooseFile(rig, "amp", amp, { now: false, before: true }))).toContain("cabinet");
+    expect(on(chooseTone(boosted, "amp", { id: "a2", name: "Other" }))).toContain("drive");
     // No amp: it goes off, and the board is as if none had ever been chosen.
-    const none = chooseFile(withAmp, "amp", null);
+    const none = chooseTone(withAmp, "amp", null);
     expect(on(none)).toEqual(["gate", "eq", "cabinet", "reverb"]);
     expect(none.find((effect) => effect.kind === "amp")).toEqual(crunch.find((effect) => effect.kind === "amp"));
   });
 
+  it("switches Cabinet off for an amp captured with its speaker, and back on without it", () => {
+    const crunch = FACTORY_PRESETS[1].board;
+    const isOn = (current: typeof crunch) => current.find((effect) => effect.kind === "cabinet")!.enabled;
+    const amp = { id: "a1", name: "Amp" };
+    const rigFile = { id: "a2", name: "Rig", withCabinet: true };
+    // As kept between visits: the next one knows it, also when the rig's file is gone by then.
+    const kept = (current: typeof crunch) => parseBoard(JSON.parse(JSON.stringify(current)))!;
+    const rig = kept(chooseTone(crunch, "amp", rigFile));
+    expect(isOn(rig)).toBe(false);
+    expect(isOn(chooseTone(rig, "amp", amp))).toBe(true);
+    const another = chooseTone(rig, "amp", { ...rigFile, id: "a3" });
+    expect(isOn(another)).toBe(false);
+    for (const last of [rig, another, updateEffect(rig, "amp", { enabled: false })]) {
+      const none = chooseTone(last, "amp", null);
+      expect(none).toEqual(updateEffect(crunch, "drive", { enabled: false }));
+    }
+    // Where it was off before, or was switched on by hand meanwhile, it stays so.
+    const without = updateEffect(crunch, "cabinet", { enabled: false });
+    expect(isOn(chooseTone(chooseTone(without, "amp", rigFile), "amp", null))).toBe(false);
+    const byHand = updateEffect(chooseTone(without, "amp", rigFile), "cabinet", { enabled: true });
+    expect(isOn(chooseTone(byHand, "amp", null))).toBe(true);
+  });
+
   it("puts a real speaker in the cabinet and takes it out again", () => {
-    const real = chooseFile(clean.board, "cabinet", { id: "c1", name: "4x12" });
+    const real = chooseTone(clean.board, "cabinet", { id: "c1", name: "4x12" });
     expect(real.find((effect) => effect.kind === "cabinet")).toMatchObject({ enabled: true, file: { id: "c1", name: "4x12" } });
     expect(isModified(real, clean)).toBe(true);
-    expect(isModified(chooseFile(real, "cabinet", null), clean)).toBe(false);
+    expect(isModified(chooseTone(real, "cabinet", null), clean)).toBe(false);
   });
 
   it("makes preset ids that do not clash", () => {

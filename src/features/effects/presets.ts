@@ -13,6 +13,11 @@ export interface BoardEffect {
   params: EffectParams;
   /** The player's own file an amp or a cabinet plays through; absent, none is chosen. */
   file?: ToneRef;
+  /**
+   * For an amp captured together with its speaker, which Cabinet is switched off for: whether it
+   * was on before. Without that amp it is so again.
+   */
+  cabinetWas?: boolean;
 }
 
 export type Board = BoardEffect[];
@@ -133,6 +138,7 @@ export function parseBoard(value: unknown): Board | undefined {
       enabled: item.enabled === true,
       params: effectParams(kind, isRecord(item.params) ? item.params : {}),
       ...(file ? { file } : {}),
+      ...(kind === "amp" && file && typeof item.cabinetWas === "boolean" ? { cabinetWas: item.cabinetWas } : {}),
     });
   }
   for (const kind of DEFAULT_ORDER) {
@@ -199,32 +205,34 @@ export function updateEffect(current: Board, kind: EffectKind, change: Partial<O
  * Plays an amp or a cabinet through a file of the player's own. `null`: no amp, or the built-in
  * speaker. An amp that was not in use takes the place of the built-in drive, which would distort
  * it once more (it can be switched on again, as a boost), and plays through a speaker, unless it
- * was captured with one. `cabinetInside`: whether the amp chosen, and the one before, were.
+ * was captured with one.
  */
-export function chooseFile(
-  current: Board,
-  kind: EffectKind,
-  file: ToneRef | null,
-  cabinetInside: { now: boolean; before: boolean } = { now: false, before: false },
-): Board {
+export function chooseTone(current: Board, kind: EffectKind, tone: (ToneRef & { withCabinet?: boolean }) | null): Board {
   const old = current.find((effect) => effect.kind === kind);
+  const cabinetOn = current.some((effect) => effect.kind === "cabinet" && effect.enabled);
+  const cabinetWas = old?.cabinetWas || cabinetOn;
+  const hadCabinet = old?.cabinetWas !== undefined;
+  const hasCabinet = kind === "amp" && Boolean(tone?.withCabinet);
   const next = current.map((effect): BoardEffect => {
     if (effect.kind !== kind) {
       return effect;
     }
     const { kind: same, enabled, params } = effect;
-    return file
-      ? { kind: same, enabled: true, params, file: { id: file.id, name: file.name } }
+    return tone
+      ? { kind: same, enabled: true, params, file: { id: tone.id, name: tone.name }, ...(hasCabinet ? { cabinetWas } : {}) }
       : { kind: same, enabled: kind === "amp" ? false : enabled, params };
   });
-  if (kind !== "amp" || !file) {
+  if (kind !== "amp") {
     return next;
+  }
+  if (!tone) {
+    return hadCabinet ? updateEffect(next, "cabinet", { enabled: cabinetWas }) : next;
   }
   const wasInUse = Boolean(old?.enabled && old.file);
   const withoutDrive = wasInUse ? next : updateEffect(next, "drive", { enabled: false });
-  return wasInUse && cabinetInside.now === cabinetInside.before
+  return wasInUse && hasCabinet === hadCabinet
     ? withoutDrive
-    : updateEffect(withoutDrive, "cabinet", { enabled: !cabinetInside.now });
+    : updateEffect(withoutDrive, "cabinet", { enabled: !hasCabinet });
 }
 
 /** A new preset id that does not clash with existing ones. */

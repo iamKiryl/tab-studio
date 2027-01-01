@@ -1,6 +1,8 @@
 import { fadeParam } from "../playback/paramFade";
+import { TONE_RATE } from "../tones/toneFiles";
 import { readTone } from "../tones/toneStore";
 import { dbToGain } from "./dsp";
+import { playersFile } from "./playersFile";
 import { BYPASS_FADE_SECONDS, glide, type Wet } from "./wet";
 
 /**
@@ -56,11 +58,7 @@ export function cabinetWet(context: BaseAudioContext): Wet {
   input.connect(builtIn.input);
   builtIn.output.connect(builtInLevel).connect(level);
 
-  let wanted: string | null = null;
   let speaker: Speaker | null = null;
-  /** Bumped by each change of file, so one read too late is dropped. */
-  let turn = 0;
-  let settled = Promise.resolve();
 
   const remove = ({ convolver, fade }: Speaker) => {
     input.disconnect(convolver);
@@ -82,28 +80,26 @@ export function cabinetWet(context: BaseAudioContext): Wet {
     }
   };
 
-  const load = async (file: string, mine: number) => {
-    try {
-      const tone = await readTone(file);
+  const file = playersFile({
+    async play(id, isWanted) {
+      const tone = await readTone(id);
       if (!tone || tone.entry.kind !== "cabinet") {
         throw new Error("The cabinet is not in this browser.");
       }
       const impulse = await decodeImpulse(context, tone.bytes);
-      if (mine !== turn) {
+      if (!isWanted()) {
         return;
       }
       const convolver = new ConvolverNode(context, { disableNormalization: true });
       convolver.buffer = impulse;
       const fade = new GainNode(context, { gain: 0 });
       input.connect(convolver).connect(fade).connect(level);
-      change({ convolver, fade }, dbToGain(tone.entry.trimDb));
-    } catch (error) {
-      console.warn("The cabinet could not be loaded; the built-in one is used.", error);
-      if (mine === turn) {
-        change(null);
-      }
-    }
-  };
+      // At another rate the same sound has more samples or fewer, and all of them add up.
+      change({ convolver, fade }, dbToGain(tone.entry.trimDb) * (TONE_RATE / impulse.sampleRate));
+    },
+    playWithout: () => change(null),
+    warning: "The cabinet could not be loaded; the built-in one is used.",
+  });
 
   return {
     input,
@@ -112,22 +108,15 @@ export function cabinetWet(context: BaseAudioContext): Wet {
       builtIn.shape(params.size, params.brightness);
       glide(level.gain, dbToGain(params.level), context);
     },
-    setFile(file) {
-      if (file === wanted) {
-        return;
-      }
-      wanted = file;
-      turn += 1;
-      if (file) {
-        settled = load(file, turn);
-      } else {
-        settled = Promise.resolve();
-        change(null);
+    setFile: file.set,
+    setActive(active) {
+      if (active) {
+        file.retry();
       }
     },
-    loaded: () => settled,
+    loaded: file.loaded,
     dispose() {
-      turn += 1;
+      file.dispose();
       if (speaker) {
         remove(speaker);
         speaker = null;

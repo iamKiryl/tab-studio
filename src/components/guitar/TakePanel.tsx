@@ -1,4 +1,4 @@
-import { Circle, Download, Play, Square, Trash2 } from "lucide-react";
+import { Circle, Download, LoaderCircle, Play, Square, Trash2 } from "lucide-react";
 import type { TakeControl } from "../../features/recording/useTake";
 import { cn } from "../../utils/classNames";
 
@@ -20,6 +20,7 @@ function formatSeconds(seconds: number) {
 
 /** Record the guitar over the song, listen to it with the song, download it. */
 export function TakePanel({ take, roundTrip }: TakePanelProps) {
+  const starting = take.status === "starting";
   const recording = take.status === "recording";
   const playing = take.status === "playing";
   const busy = take.status !== "idle";
@@ -32,16 +33,20 @@ export function TakePanel({ take, roundTrip }: TakePanelProps) {
         <button
           type="button"
           aria-label={recording ? "Stop recording" : "Record take"}
+          aria-busy={starting}
           onClick={() => (recording ? take.stopRecording() : void take.record())}
-          disabled={!recording && (busy || !take.canRecord)}
+          // Not while it starts: a disabled button would lose the keyboard, which is to stop it next.
+          disabled={!recording && !starting && (busy || !take.canRecord)}
           className={cn(button, recording ? "border-rose-500 bg-rose-500 text-white" : plain)}
         >
           {recording ? (
             <Square aria-hidden="true" className="h-3 w-3 fill-current" />
+          ) : starting ? (
+            <LoaderCircle aria-hidden="true" className="h-3 w-3 animate-spin" />
           ) : (
             <Circle aria-hidden="true" className="h-3 w-3 fill-rose-500 text-rose-500" />
           )}
-          {recording ? "Stop" : "Record"}
+          {recording ? "Stop" : starting ? "Starting…" : "Record"}
         </button>
         <button
           type="button"
@@ -62,15 +67,17 @@ export function TakePanel({ take, roundTrip }: TakePanelProps) {
       <p role="status" className="text-[10px] leading-snug text-zinc-400">
         {recording
           ? "Recording… The take ends when the song stops."
-          : take.status === "saving"
-            ? "Saving the take…"
-            : take.take
-              ? `${formatSeconds(take.takeSeconds)} recorded${speeds.some((speed) => speed !== 1) ? ` at ${speeds.map((speed) => `${speed}x`).join(", ")}` : ""}; plays with the song from where it was recorded.`
-              : take.canRecord
-                ? "Records from the cursor (after the count-in) until the song stops."
-                : !take.supported
-                  ? "Recording needs the synthesizer's AudioWorklet output."
-                  : "Connect the guitar to record a take."}
+          : starting
+            ? "Measuring the delay of your effects…"
+            : take.status === "saving"
+              ? "Saving the take…"
+              : take.take
+                ? `${formatSeconds(take.takeSeconds)} recorded${speeds.some((speed) => speed !== 1) ? ` at ${speeds.map((speed) => `${speed}x`).join(", ")}` : ""}; plays with the song from where it was recorded.`
+                : take.canRecord
+                  ? "Records from the cursor (after the count-in) until the song stops."
+                  : !take.supported
+                    ? "Recording needs the synthesizer's AudioWorklet output."
+                    : "Connect the guitar to record a take."}
       </p>
       {!recording && (take.take || roundTrip) && (
         <p className="text-[10px] leading-snug text-zinc-500">

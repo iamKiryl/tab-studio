@@ -1,6 +1,7 @@
 import { fadeParam, setParamNow } from "../playback/paramFade";
 import { returnAmp, takeAmp, type Amp } from "../tones/amps";
 import { dbToGain, placeOnPanner, unpannedGain } from "./dsp";
+import { playersFile } from "./playersFile";
 import { BYPASS_FADE_SECONDS, glide, type Wet } from "./wet";
 
 /**
@@ -37,13 +38,9 @@ export function ampWet(context: BaseAudioContext): Wet {
   input.connect(centred).connect(drive);
   level.connect(output);
 
-  let wanted: string | null = null;
   let active = true;
   let voice: Voice | null = null;
   let resting: ReturnType<typeof setTimeout> | undefined;
-  /** Bumped by each change of file, so an amp loaded too late is put back. */
-  let turn = 0;
-  let settled = Promise.resolve();
 
   /** When a change is heard: once the next amp is warm; at once in a context that has not started. */
   const changeAt = () => (context.currentTime === 0 ? 0 : context.currentTime + AMP_WARM_UP_SECONDS);
@@ -87,23 +84,20 @@ export function ampWet(context: BaseAudioContext): Wet {
     }
   };
 
-  const load = async (file: string, mine: number) => {
-    try {
-      const amp = await takeAmp(context, file);
-      if (mine !== turn) {
+  const file = playersFile({
+    async play(id, isWanted) {
+      const amp = await takeAmp(context, id);
+      if (!isWanted()) {
         returnAmp(context, amp);
         return;
       }
       const fade = new GainNode(context, { gain: 0 });
       amp.node.connect(fade).connect(level);
       change({ amp, fade, running: false });
-    } catch (error) {
-      console.warn("The amp could not be loaded; the sound passes without it.", error);
-      if (mine === turn) {
-        change(null);
-      }
-    }
-  };
+    },
+    playWithout: () => change(null),
+    warning: "The amp could not be loaded; the sound passes without it.",
+  });
 
   return {
     input,
@@ -112,19 +106,7 @@ export function ampWet(context: BaseAudioContext): Wet {
       glide(drive.gain, dbToGain(params.gain), context);
       glide(level.gain, dbToGain(params.level), context);
     },
-    setFile(file) {
-      if (file === wanted) {
-        return;
-      }
-      wanted = file;
-      turn += 1;
-      if (file) {
-        settled = load(file, turn);
-      } else {
-        settled = Promise.resolve();
-        change(null);
-      }
-    },
+    setFile: file.set,
     setActive(next) {
       if (next === active) {
         return;
@@ -140,8 +122,11 @@ export function ampWet(context: BaseAudioContext): Wet {
             setParamNow(through.gain, 1, context.currentTime);
           }
         }, BYPASS_FADE_SECONDS * 1000 + 50);
-      } else if (voice && !voice.running) {
-        wake(voice, changeAt());
+      } else {
+        if (voice && !voice.running) {
+          wake(voice, changeAt());
+        }
+        file.retry();
       }
     },
     setPan(pan) {
@@ -155,10 +140,10 @@ export function ampWet(context: BaseAudioContext): Wet {
       }
       panner?.pan.setTargetAtTime(placeOnPanner(pan), context.currentTime, BYPASS_FADE_SECONDS);
     },
-    loaded: () => settled,
+    loaded: file.loaded,
     warmUpSeconds: () => (voice && active ? AMP_WARM_UP_SECONDS + BYPASS_FADE_SECONDS : 0),
     dispose() {
-      turn += 1;
+      file.dispose();
       clearTimeout(resting);
       if (voice) {
         remove(voice);

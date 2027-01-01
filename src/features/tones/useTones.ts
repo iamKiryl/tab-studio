@@ -26,11 +26,6 @@ function subscribe(listener: () => void) {
   };
 }
 
-/** A tone in this browser, or undefined. */
-export function findTone(id: string | undefined) {
-  return tones?.find((tone) => tone.id === id);
-}
-
 export interface OpenedTones {
   opened: ToneEntry[];
   /** What to tell the player about the files that did not work. */

@@ -30,6 +30,9 @@ export interface ToneEntry extends ToneRef {
 /** What to choose in the file dialog. */
 export const TONE_ACCEPT: Record<ToneKind, string> = { amp: ".nam", cabinet: ".wav,audio/wav" };
 
+/** Amps are made for this rate, in Hz, and every file's level is measured at it. */
+export const TONE_RATE = 48_000;
+
 const LONGEST_NAME = 60;
 
 /** The file's name without its extension: what the player knows it by. */

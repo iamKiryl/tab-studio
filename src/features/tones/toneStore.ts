@@ -83,6 +83,26 @@ export async function updateTone(id: string, change: Partial<Omit<ToneEntry, "id
   });
 }
 
+/** Who waits for a file, by its id. */
+const waiting = new Map<string, Set<() => void>>();
+
+/** Calls back each time the player opens this file, whether it was here or not. Returns how to stop. */
+export function whenToneOpened(id: string, callback: () => void) {
+  const callbacks = waiting.get(id) ?? new Set();
+  waiting.set(id, callbacks.add(callback));
+  return () => {
+    callbacks.delete(callback);
+    if (callbacks.size === 0 && waiting.get(id) === callbacks) {
+      waiting.delete(id);
+    }
+  };
+}
+
+/** Tells who waits for a file that the player has opened it, and it is in the browser. */
+export function toneOpened(id: string) {
+  [...(waiting.get(id) ?? [])].forEach((callback) => callback());
+}
+
 export async function removeTone(id: string) {
   await transact("readwrite", ({ entries, files }) => {
     entries.delete(id);

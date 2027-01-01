@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { isBoolean, isStringOrNull, usePersistentState } from "../settings/settings";
 import type { ToneEntry } from "../tones/toneFiles";
-import { chooseTone } from "./chooseTone";
 import type { EffectKind } from "./effects";
 import {
   DEFAULT_PRESET_ID,
   FACTORY_PRESETS,
+  chooseTone,
   findPreset,
   isModified,
   moveEffect,

@@ -157,3 +157,13 @@ export function openAudioContextOrigins() {
     })
     .join("\n---\n");
 }
+
+/** The page's sound device runs at this rate: contexts get it unless they ask for another. */
+export function deviceAt(rate: number) {
+  const Native = window.AudioContext;
+  window.AudioContext = class extends Native {
+    constructor(options?: AudioContextOptions) {
+      super({ sampleRate: rate, ...options });
+    }
+  };
+}

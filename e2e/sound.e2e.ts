@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { tapAudioOutput, unclosedAudioContexts } from "./audioTap";
+import { deviceAt, tapAudioOutput, unclosedAudioContexts } from "./audioTap";
 import { openScore, timelineBeat } from "./helpers";
 
 /** Peak output level every 250 ms over three seconds of playback. */
@@ -244,19 +244,10 @@ test("the sound source label says when the basic synth plays instead of the Soun
   await expect(page.locator('html[data-audio-backend="oscillator"]')).toHaveCount(1);
 });
 
-/** The page's sound device runs at this rate: contexts get it unless they ask for another. */
-function lowRateDevice(rate: number) {
-  const Native = window.AudioContext;
-  window.AudioContext = class extends Native {
-    constructor(options?: AudioContextOptions) {
-      super({ sampleRate: rate, ...options });
-    }
-  };
-}
-
-for (const rate of [16_000, 24_000, 32_000]) {
-  test(`the song plays through a ${rate / 1000} kHz device, as a headset in a call is`, async ({ page }) => {
-    await page.addInitScript(lowRateDevice, rate);
+// A headset in a call, and an audio interface set high.
+for (const rate of [16_000, 24_000, 32_000, 96_000]) {
+  test(`the song plays through a ${rate / 1000} kHz device`, async ({ page }) => {
+    await page.addInitScript(deviceAt, rate);
     await openScore(page, "gp/band.gp", "Band Check");
     const peaks = await playAndListen(page);
     // A broken filter gives samples that are not numbers, or silence once the output drops them.

@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { outputChannelRms, tapAudioOutput } from "./audioTap";
+import { deviceAt, outputChannelRms, tapAudioOutput } from "./audioTap";
 import { fakeStringInput } from "./fakeInput";
 import { addedHarmonics, openBoard, press } from "./pedalboard";
 import { ampFile, brokenAmpFile, darkSpeaker, heavyAmpModel, textFile, wavFile } from "./toneFiles";
@@ -179,6 +179,66 @@ test.describe("on the guitar", () => {
     ]);
   });
 
+  test("an amp and a speaker that were gone are heard again once their files are opened", async ({ page }) => {
+    const { panel, board } = await openBoard(page);
+    await press(panel.getByRole("button", { name: "Listen" }));
+    const heard = async () => {
+      await page.waitForTimeout(400);
+      return addedHarmonics(page);
+    };
+    const revert = () => press(board.getByRole("button", { name: "Revert to the saved preset" }));
+
+    await openFiles(board, "Amp", ampFile("Loud.nam", 40));
+    await savePreset(board, "Loud one");
+    const loud = await heard();
+    await press(board.getByRole("button", { name: "Delete Loud from this browser" }));
+    await revert();
+    await expect(row(board, "Amp")).toHaveText("Amp · missing");
+    expect(await heard()).toBeLessThan(loud / 5);
+    await openFiles(board, "Amp", ampFile("Loud.nam", 40));
+    await expect(row(board, "Amp")).toHaveText("Amp · Loud");
+    expect(await heard()).toBeGreaterThan(loud / 2);
+
+    await openFiles(board, "Cabinet", darkSpeaker("Dark.wav", 60));
+    await press(board.getByRole("button", { name: "Save Loud one" }));
+    expect(await heard()).toBeLessThan(loud / 2);
+    await press(board.getByRole("button", { name: "Delete Dark from this browser" }));
+    await revert();
+    await expect(row(board, "Cabinet")).toHaveText("Cabinet · missing");
+    expect(await heard()).toBeGreaterThan(loud / 2);
+    await openFiles(board, "Cabinet", darkSpeaker("Dark.wav", 60));
+    expect(await heard()).toBeLessThan(loud / 2);
+  });
+
+  test("an amp whose engine did not download is heard once it is switched off and on", async ({ page }) => {
+    let { panel, board } = await openBoard(page);
+    await openFiles(board, "Amp", ampFile("Loud.nam", 40));
+    await page.route(/neural-amp-modeler-wasm/, (route) => route.abort());
+    await page.reload();
+    ({ panel, board } = await openBoard(page));
+    await press(panel.getByRole("button", { name: "Listen" }));
+    await page.waitForTimeout(400);
+    await isOn(board, "Amp", true);
+    const without = await addedHarmonics(page);
+    await page.unroute(/neural-amp-modeler-wasm/);
+    await press(board.getByRole("button", { name: "Amp on", exact: true }));
+    await press(board.getByRole("button", { name: "Amp on", exact: true }));
+    await isOn(board, "Amp", true);
+    await expect.poll(() => addedHarmonics(page), { timeout: 10_000 }).toBeGreaterThan(without * 5 + 0.02);
+  });
+
+  test("with an interface at 96 kHz an amp still plays at the rate it is made for", async ({ page }) => {
+    await page.addInitScript(deviceAt, 96_000);
+    const { panel, board } = await openBoard(page);
+    await expect(panel.getByTestId("guitar-latency")).toContainText("48 kHz");
+    await press(panel.getByRole("button", { name: "Listen" }));
+    await page.waitForTimeout(400);
+    const clean = await addedHarmonics(page);
+    await openFiles(board, "Amp", ampFile("Loud.nam", 40));
+    await page.waitForTimeout(400);
+    expect(await addedHarmonics(page)).toBeGreaterThan(clean * 5 + 0.02);
+  });
+
   test("the preset changes with the track, and the one I had is not lost", async ({ page }) => {
     let { board } = await openBoard(page);
     const preset = () => board.getByRole("combobox", { name: "Preset" }).locator("option:checked");
@@ -303,6 +363,34 @@ test.describe("measured", () => {
     );
     const mean = (levels.presets[0] + levels.presets[1]) / 2;
     levels.amps.forEach((level) => expect(Math.abs(level - mean)).toBeLessThan(1));
+  });
+
+  test("a speaker file is as loud at any rate of the sound device", async ({ page }) => {
+    // It answers a moment late: resampled, one that starts on the first sample loses a part of its start.
+    const samples = Float32Array.from({ length: 4800 }, (_, index) => (index < 100 ? 0 : 0.2 * Math.exp((100 - index) / 5)));
+    const bytes = Array.from(new Uint8Array(wavFile("Speaker.wav", samples).buffer as ArrayBuffer));
+    const levels = await page.evaluate(
+      async ({ bytes, effectsPath }) => {
+        const [openTonePath, dspPath] = ["/src/features/tones/openTone.ts", "/src/features/effects/dsp.ts"];
+        const { openTone } = await import(/* @vite-ignore */ openTonePath);
+        const { levelDb } = await import(/* @vite-ignore */ dspPath);
+        const fx = await import(/* @vite-ignore */ effectsPath);
+        const tone = await openTone("cabinet", new File([new Uint8Array(bytes)], "Speaker.wav"));
+        const levels: number[] = [];
+        for (const rate of [48_000, 44_100, 96_000, 192_000]) {
+          const context = new OfflineAudioContext(1, rate, rate);
+          const cabinet = await fx.createEffect(context, "cabinet", {}, { file: tone.id });
+          await cabinet.loaded();
+          const source = new OscillatorNode(context, { frequency: 330 });
+          fx.connectChain(source, [cabinet], context.destination);
+          source.start();
+          levels.push(levelDb((await context.startRendering()).getChannelData(0), rate / 2));
+        }
+        return levels;
+      },
+      { bytes, effectsPath: EFFECTS },
+    );
+    levels.forEach((level) => expect(Math.abs(level - levels[0])).toBeLessThan(0.3));
   });
 
   test("another amp, or the amp off and on, comes in without a click", async ({ page }) => {

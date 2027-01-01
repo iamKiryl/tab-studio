@@ -3,8 +3,8 @@ import { decodeImpulse } from "../effects/cabinet";
 import { inBandGainDb, levelDb } from "../effects/dsp";
 import { createEffect } from "../effects/effects";
 import { createAmpNode } from "./amps";
-import { describeAmp, isArchive, toneId, toneName, type ToneEntry, type ToneKind } from "./toneFiles";
-import { keepTone, readTone } from "./toneStore";
+import { TONE_RATE, describeAmp, isArchive, toneId, toneName, type ToneEntry, type ToneKind } from "./toneFiles";
+import { keepTone, readTone, toneOpened } from "./toneStore";
 
 /**
  * Opening a file of the player's own: it is tried out away from the sound being played, its
@@ -12,7 +12,7 @@ import { keepTone, readTone } from "./toneStore";
  * in words for the player, and never reaches the pedalboard.
  */
 
-const RATE = 48_000;
+const RATE = TONE_RATE;
 const LISTEN_SECONDS = 1.5;
 /** What an amp does in its first moment does not count. */
 const LISTEN_FROM = RATE / 10;
@@ -155,6 +155,7 @@ export async function openTone(kind: ToneKind, file: File): Promise<ToneEntry> {
   const id = await toneId(bytes);
   const known = await readTone(id).catch(() => null);
   if (known?.entry.kind === kind) {
+    toneOpened(id);
     return known.entry;
   }
   const found = await (kind === "amp" ? examineAmp(file.name, bytes) : examineCabinet(file.name, bytes));
@@ -166,5 +167,6 @@ export async function openTone(kind: ToneKind, file: File): Promise<ToneEntry> {
     throw new Error(`${file.name} could not be kept: the browser's storage is full or blocked.`);
   }
   askToPersist();
+  toneOpened(id);
   return entry;
 }

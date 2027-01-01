@@ -807,6 +807,12 @@ export function useAlphaSynthAudio(
       loadSong(session, unit.player);
       setPlaybackSpeed(unit, speedRef.current);
     });
+    // One still being made has been given the MIDI as it was, if any: it joins in with this one.
+    session.trackSynths.forEach(({ ready, player }) => {
+      if (!ready && player) {
+        loadSong(session, player);
+      }
+    });
     applyTrackMix(session, latest.song, latest.trackMix);
     session.player.metronomeVolume = latest.metronomeEnabled ? CLICK_VOLUME : 0;
     applyLoop(session);

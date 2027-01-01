@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { tapAudioOutput } from "./audioTap";
+import { outputChannelRms, tapAudioOutput } from "./audioTap";
 import { beatsPerSecond, sampleTimeline } from "./helpers";
 
 /**
@@ -50,23 +50,25 @@ function runs(page: Page) {
 /** One measure of count-in at the demo's 116 BPM. */
 const COUNT_IN_SECONDS = (4 * 60) / 116;
 
-/** Plays the first two seconds from the start and returns the mean output level. */
-async function levelFromStart(page: Page) {
+/** Plays the first two seconds from the start and returns the mean output level, left and right. */
+async function channelsFromStart(page: Page) {
   await press(page.getByRole("button", { name: "Stop", exact: true }));
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.locator("body").press("Space");
   await expect(page.getByRole("button", { name: "Pause", exact: true })).toBeVisible();
   await page.waitForTimeout(400);
-  let sum = 0;
+  const mean = [0, 0];
   for (let index = 0; index < 16; index += 1) {
     await page.waitForTimeout(100);
-    const [left, right] = await page.evaluate(() =>
-      (window as unknown as { __outputChannelRms: () => [number, number] }).__outputChannelRms(),
-    );
-    sum += left + right;
+    (await page.evaluate(outputChannelRms)).forEach((level, side) => (mean[side] += level / 16));
   }
   await press(page.getByRole("button", { name: "Pause", exact: true }));
-  return sum / 16;
+  return mean;
+}
+
+async function levelFromStart(page: Page) {
+  const [left, right] = await channelsFromStart(page);
+  return left + right;
 }
 
 async function turnEffectsOn(page: Page, track: string) {
@@ -98,6 +100,29 @@ test("an effect on a track changes that track and no other", async ({ page }) =>
   const rhythmDry = await levelFromStart(page);
   expect(rhythmDry).toBeGreaterThan(0.005);
   expect(rhythmWithEffects).toBeGreaterThan(rhythmDry * 2);
+});
+
+test("a pan set while a track is still getting its effects is heard", async ({ page }) => {
+  // The sound bank takes its time to get into the track's own synthesizer, as on a slow phone.
+  await page.evaluate(() => {
+    const post = Worker.prototype.postMessage as (...args: unknown[]) => void;
+    Worker.prototype.postMessage = function (this: Worker, ...args: unknown[]) {
+      const isBank = (args[0] as { cmd?: string } | null)?.cmd === "alphaSynth.loadSoundFontBytes";
+      if (isBank) {
+        window.setTimeout(() => post.apply(this, args), 1_000);
+      } else {
+        post.apply(this, args);
+      }
+    };
+  });
+  await press(page.getByRole("button", { name: "Solo Bass" }));
+  await turnEffectsOn(page, "Bass");
+  await page.getByRole("slider", { name: "Bass pan" }).fill("-60");
+  await page.waitForTimeout(2_000);
+  const [left, right] = await channelsFromStart(page);
+  expect((await runs(page)).at(-1)!.members).toBe(2);
+  // The synthesizer pans with square roots: 60 to the left is twice as much on the left.
+  expect(left / right).toBeCloseTo(2, 1);
 });
 
 test("a track with effects plays in step with the rest, and the cursor follows", async ({ page }) => {

@@ -3,11 +3,13 @@ import type { Song, Track } from "../../types/song";
 import { usePersistentState } from "../settings/settings";
 import type { EffectKind } from "./effects";
 import { findPreset, isModified, moveEffect, updateEffect, type Board, type Preset } from "./presets";
+import { chooseTone } from "./chooseTone";
 import {
   TRACK_PRESETS,
   initialTrackEffects,
   parseSongTrackEffects,
   rememberTrackEffects,
+  trackPresetFor,
   type SongTrackEffects,
   type TrackEffects,
   type TrackEffectsMap,
@@ -30,7 +32,7 @@ export function useTrackEffects(song: Song, library: Pick<GuitarEffects, "preset
     (track: Track, change: (current: TrackEffects) => TrackEffects) =>
       setSaved((all) => {
         const songEffects = all[song.id] ?? {};
-        const current = songEffects[track.id] ?? { ...initialTrackEffects(track.instrument), enabled: false };
+        const current = songEffects[track.id] ?? { ...initialTrackEffects(track), enabled: false };
         return rememberTrackEffects(all, song.id, { ...songEffects, [track.id]: change(current) });
       }),
     [setSaved, song.id],
@@ -55,7 +57,7 @@ export function useTrackEffects(song: Song, library: Pick<GuitarEffects, "preset
   /** The panel's view of one track's effects. */
   const panelFor = useCallback(
     (track: Track): EffectsPanelModel => {
-      const current = effects[track.id] ?? { ...initialTrackEffects(track.instrument), enabled: false };
+      const current = effects[track.id] ?? { ...initialTrackEffects(track), enabled: false };
       const preset = findPreset(presets, current.presetId);
       const applyPreset = (chosen: Preset) => setBoard(track, () => chosen.board, chosen.id);
       return {
@@ -74,6 +76,7 @@ export function useTrackEffects(song: Song, library: Pick<GuitarEffects, "preset
         toggleEffect: (kind: EffectKind) =>
           setBoard(track, (board) => updateEffect(board, kind, { enabled: !board.find((item) => item.kind === kind)?.enabled })),
         setParam: (kind, id, value) => setBoard(track, (board) => updateEffect(board, kind, { params: { [id]: value } })),
+        chooseFile: (kind, tone) => setBoard(track, (board) => chooseTone(board, kind, tone)),
         move: (index, direction) => setBoard(track, (board) => moveEffect(board, index, direction)),
         saveAs: (name) => {
           const id = library.addPreset(name, current.board);
@@ -89,7 +92,7 @@ export function useTrackEffects(song: Song, library: Pick<GuitarEffects, "preset
         deletePreset: () => {
           if (preset && !preset.factory) {
             library.removePreset(preset.id);
-            applyPreset(initialTrackEffectsPreset(track));
+            applyPreset(trackPresetFor(track));
           }
         },
         revert: () => {
@@ -103,11 +106,6 @@ export function useTrackEffects(song: Song, library: Pick<GuitarEffects, "preset
   );
 
   return { effects, toggle, panelFor } as const;
-}
-
-function initialTrackEffectsPreset(track: Track): Preset {
-  const initial = initialTrackEffects(track.instrument);
-  return TRACK_PRESETS.find((preset) => preset.id === initial.presetId) ?? TRACK_PRESETS[0];
 }
 
 export type TrackEffectsControl = ReturnType<typeof useTrackEffects>;

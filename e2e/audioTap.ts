@@ -1,5 +1,6 @@
 // Taps everything connected to the speakers, so a test can tell sound from silence and
-// when each sound starts. Also counts the click generator's oscillators.
+// when each sound starts. What the app renders offline, to measure it, is not heard and not
+// tapped. Also counts the click generator's oscillators.
 export function tapAudioOutput() {
   const analysers: AnalyserNode[] = [];
   // Left and right of each tapped output, for pan.
@@ -37,7 +38,7 @@ export function tapAudioOutput() {
   };
   const connect = AudioNode.prototype.connect as (...args: unknown[]) => unknown;
   AudioNode.prototype.connect = function (this: AudioNode, ...args: unknown[]) {
-    if (args[0] instanceof AudioDestinationNode) {
+    if (args[0] instanceof AudioDestinationNode && !(this.context instanceof OfflineAudioContext)) {
       const analyser = this.context.createAnalyser();
       connect.call(this, analyser);
       analysers.push(analyser);

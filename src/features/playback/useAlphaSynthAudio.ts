@@ -26,7 +26,7 @@ import { songToAlphaTex } from "./songToAlphaTex";
 import { stateWrittenTempos } from "./writtenTempos";
 import { songTotalBeats } from "../../utils/musicTime";
 import { installOutputFader } from "./outputFader";
-import { getTrackMixState, isTrackAudible } from "../song-reader/songSelectors";
+import { getTrackMixState, getTrackPan, isTrackAudible } from "../song-reader/songSelectors";
 import { applyPanOverrides, panOverrides, panOverridesKey } from "./midiPan";
 import { SyncedOutput, outputGroupFor } from "./syncedOutput";
 import { channelPlan, type ChannelSetting } from "./trackSynths";
@@ -723,6 +723,7 @@ export function useAlphaSynthAudio(
       const track = latest.song.tracks[trackIndex];
       rack.setBoard(latest.trackEffects[track.id]?.board ?? [], true);
       rack.setTempo(latest.bpm);
+      rack.setPan(getTrackPan(track, latest.trackMix));
       const placeholder: TrackSynth = {
         trackIndex,
         rack,
@@ -794,8 +795,11 @@ export function useAlphaSynthAudio(
         trackSynth.rack.setBoard(effects.board, true);
       }
       trackSynth.rack.setTempo(bpm);
+      if (track) {
+        trackSynth.rack.setPan(getTrackPan(track, trackMix));
+      }
     });
-  }, [bpm, effectTracksKey, ready, song, trackEffects]);
+  }, [bpm, effectTracksKey, ready, song, trackEffects, trackMix]);
 
   // Loads the MIDI again, then sets the synths up as they were and, if the song is playing,
   // carries on from the same place.

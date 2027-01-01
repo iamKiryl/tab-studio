@@ -5,6 +5,9 @@ import { DropPedal, isShifting } from "../guitar-drop/dropPedal";
 const CLICK_AT_SECONDS = 0.1;
 const RENDER_SECONDS = 0.4;
 
+/** The last result: a recording of the same sound starts without measuring again. */
+let latest: { key: string; ms: number } | null = null;
+
 /**
  * How late the guitar's effects (and the drop pedal before them) make it, in ms: an oversampled
  * shaper filters, a pitch shifter reads from a memory. Measured, not added up: the same chain is
@@ -16,6 +19,10 @@ export async function rackLatencyMs(rack: EffectRack, sampleRate: number, drop?:
   const shifting = drop !== undefined && isShifting(drop.snapshot());
   if (!shifting && (!enabled || board.every((effect) => !effect.enabled))) {
     return 0;
+  }
+  const key = JSON.stringify([board, enabled, bpm, sampleRate, shifting && drop.snapshot()]);
+  if (latest?.key === key) {
+    return latest.ms;
   }
   const offline = new OfflineAudioContext(1, Math.round(sampleRate * RENDER_SECONDS), sampleRate);
   const copy = new EffectRack();
@@ -43,7 +50,8 @@ export async function rackLatencyMs(rack: EffectRack, sampleRate: number, drop?:
   const rendered = (await offline.startRendering()).getChannelData(0);
   copy.detach();
   pedal.detach();
-  return firstOnset(rendered, at) * (1000 / sampleRate);
+  latest = { key, ms: firstOnset(rendered, at) * (1000 / sampleRate) };
+  return latest.ms;
 }
 
 /** Frames from `from` to the first sample at a third of the loudest one after it. */

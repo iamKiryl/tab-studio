@@ -12,8 +12,11 @@ import { rackLatencyMs } from "../features/recording/rackLatency";
 import { TRACK_TUNING, TUNING_PRESETS } from "../features/guitar-input/tunerTarget";
 import { useGuitarDrop } from "../features/guitar-drop/useGuitarDrop";
 import { useGuitarInput, type GuitarInputSettings } from "../features/guitar-input/useGuitarInput";
+import { ampInUse } from "../features/effects/presets";
+import { trackSound } from "../features/effects/trackSound";
 import { useGuitarEffects } from "../features/effects/useGuitarEffects";
 import { useTrackEffects } from "../features/effects/useTrackEffects";
+import { useAmpsReady } from "../features/tones/useTones";
 import { setMasterRoom, setMasterVolume, setSongLevel } from "../features/playback/songLevel";
 import { MASTER_DB, MASTER_ROOM } from "../features/playback/mixLevels";
 import { BUILT_IN_SOURCE, useScoreLibrary } from "../features/library/useScoreLibrary";
@@ -116,7 +119,7 @@ export function App() {
   const playAlongTrack = playAlongTrackId ? song.tracks.find((track) => track.id === playAlongTrackId) : undefined;
   // What is heard: the mix with the track the player plays themself silenced.
   const heardMix = useMemo(() => withPlayAlong(trackMix, playAlongTrack?.id ?? null), [playAlongTrack, trackMix]);
-  const guitarEffects = useGuitarEffects(song.tempo);
+  const guitarEffects = useGuitarEffects(song.tempo, trackSound(selectedTrack));
   const trackEffects = useTrackEffects(song, guitarEffects);
   const soundBank = useSoundBank();
   const songAudio = useSongAudio(
@@ -143,6 +146,12 @@ export function App() {
   const guitarInserts = useMemo(() => [guitarDrop.pedal, guitarEffects.rack], [guitarDrop.pedal, guitarEffects.rack]);
   const guitarInput = useGuitarInput(songAudio.audioContext, initialGuitarInput, guitarInserts);
   const guitarOn = guitarInput.status === "on";
+  const ampsInUse = [
+    guitarEffects.enabled ? guitarEffects.board : [],
+    ...Object.values(trackEffects.effects).map((effects) => (effects.enabled ? effects.board : [])),
+  ].flatMap((board) => ampInUse(board) ?? []);
+  const heard = playback.isPlaying ? "song" : guitarOn ? "guitar" : "nothing";
+  useAmpsReady(songAudio.audioContext, heard, [...new Set(ampsInUse)].join(","));
   // A take is moved back by the round trip: measured with a cable if it was, else as reported.
   const roundTrip = useMemo(() => {
     if (guitarInput.measuredMs !== null && guitarInput.measuredMs >= 0) {

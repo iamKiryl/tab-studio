@@ -10,10 +10,11 @@ Tab Studio plays Guitar Pro and MusicXML scores with a moving cursor, a live fre
 
 - **Read and play.** Open Guitar Pro 3–8, MusicXML and CapXML files. Follow the notes in the tab and on the fretboard, with rhythm, ties and techniques shown. The fretboard also marks the next five notes, the nearest one in white. Use dark or light paper.
 - **Keep a library.** Every score you open stays in the list under **Open score**, the last one first, with a search. The next visit starts where you left off.
-- **Play without a network.** After the first visit the built app opens offline, with your library and its sounds, and you can install it like any other app.
+- **Play without a network.** After the first visit the built app opens offline, with your library, your amps and the sounds, and you can install it like any other app.
 - **Practise.** Play at 0.5x to 1.25x speed, and loop a measure, a section, or any stretch from A to B. The tempo trainer starts slow and speeds up by 5% after each round; with Note check on, only after a clean one. There is a count-in and a metronome, too.
 - **Mix.** Set the volume and pan of every track, mute or solo it, watch its level, and add effects to it.
-- **Plug in your guitar.** Tune up, build a sound from eight effects or start from a preset, and take over a track of the song. The Drop pedal shifts your guitar up to 12 semitones down or up without retuning.
+- **Plug in your guitar.** Tune up, build a sound from nine effects or start from a preset, and take over a track of the song. The Drop pedal shifts your guitar up to 12 semitones down or up without retuning.
+- **Play through real amps.** Open your own [Neural Amp Modeler](https://www.neuralampmodeler.com) files (`.nam`) and speaker impulse responses (`.wav`), for your guitar or for a track of the song. Presets remember them. With **Change with the track** on, your guitar has a sound for each kind of track: clean, overdriven, distorted and bass.
 - **Learn at your own pace.** With **Wait for me** on, the notes come to you along the strings, and the song stops when you do. It waits at each note of a slow part; in a fast run it lets a slip go by and stops only when you lose the way.
 - **Play for points.** The notes travel along the strings to a line: play each one as it gets there. You see at once whether it was in time, a streak of notes in time earns more, and your best run of each song is kept.
 - **Record a take.** Play over the song, listen back in time with it, and download a WAV file.
@@ -67,7 +68,8 @@ Steps 1–4 need no guitar.
 - **Your guitar is in another tuning?** When everything you play is as far off the tab, Wait for me and Play for points say so, and **Fix with Drop** shifts your guitar to match. If only the low string is off, tune it by hand.
 - **Wear headphones** and turn off Direct Monitor on your interface, or you will hear the guitar twice. Choose wired ones: over Bluetooth, the sound comes up to a quarter of a second late. Checking your playing allows for that, but your own guitar would lag behind your hands.
 - **For the most exact timing**, connect the interface's output to its input with a cable once and press **Measure with a cable**.
-- **Your library lives in this browser**, on this device only: clearing the site's data removes it, so keep the original files. Safari also clears the data of a site you have not opened for a week, unless you have installed it (**Share**, then **Add to Home Screen** or **Add to Dock**). An app installed from Safari has a library of its own.
+- **Amps and speakers are files of your own:** the app comes without any. You can find them on [tone3000.com](https://www.tone3000.com). Where there is a choice, take an A2 model: an older A1 one takes about five times the processor. Changing amps does not stop the song; only a new one that you open while it plays can make it skip once.
+- **Your library and your amps live in this browser**, on this device only: clearing the site's data removes them, so keep the original files. Safari also clears the data of a site you have not opened for a week, unless you have installed it (**Share**, then **Add to Home Screen** or **Add to Dock**). An app installed from Safari has a library of its own.
 - **Old `.gtp` files** have to be converted to a newer Guitar Pro format first.
 - **On a phone**, the mixer and the guitar input open with the **Tracks** button at the bottom. Turned on its side, it shows the tab; the neck is above it, at the top of the page.
 
@@ -101,7 +103,7 @@ Everything runs in the browser; there is no server.
 
 1. [alphaTab](https://alphatab.net) reads the score file, and the app turns it into its own model of the song.
 2. alphaTab's synthesizer plays the song from a sound bank. A track with effects gets a synthesizer of its own, kept in step with the others.
-3. The effects, the mixer and the guitar input are built on Web Audio. The time-critical parts run on the audio thread.
+3. The effects, the mixer and the guitar input are built on Web Audio. The time-critical parts run on the audio thread. So does an amp: it is a small neural network, run by a [WebAssembly engine](https://github.com/tone-3000/neural-amp-modeler-wasm).
 4. The cursor follows the audio clock, not a timer, so what you see stays with what you hear.
 5. Note check finds the start of each note or chord you play, takes off the delay of your audio interface, and checks whether the sound that began there has the overtones of what the tab asks for.
 6. Wait for me stops the sound where it leaves the synthesizer, on an exact sample, and goes on from the next one. Nothing is lost, and if you play in time you will not hear it stop.
@@ -123,4 +125,4 @@ GitHub Actions runs lint, unit tests and the build on every pull request; browse
 
 ## Third-party licences
 
-alphaTab is under [MPL-2.0](public/alphatab/ALPHATAB-LICENSE.txt). The standard sound bank is under [Apache 2.0](public/alphatab/SOUNDFONT-LICENSE.txt), and the optional one, MuseScore General, is under [MIT](public/soundbanks/MuseScore_General-LICENSE.md).
+alphaTab is under [MPL-2.0](public/alphatab/ALPHATAB-LICENSE.txt). The standard sound bank is under [Apache 2.0](public/alphatab/SOUNDFONT-LICENSE.txt), and the optional one, MuseScore General, is under [MIT](public/soundbanks/MuseScore_General-LICENSE.md). The amp engine is under [MIT](public/licenses/AMP-ENGINE-LICENSE.txt).

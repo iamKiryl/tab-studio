@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { delaySeconds, driveCurve, DRIVE_CURVES, gateSettings, reverbImpulse, stepGate } from "./dsp";
+import {
+  delaySeconds,
+  driveCurve,
+  DRIVE_CURVES,
+  gateSettings,
+  inBandGainDb,
+  levelDb,
+  placeOnPanner,
+  reverbImpulse,
+  stepGate,
+  unpannedGain,
+} from "./dsp";
 import { clampParam, effectParams, EFFECT_KINDS, EFFECTS } from "./effects";
 
 describe("drive curves", () => {
@@ -91,6 +102,43 @@ describe("noise gate step", () => {
     // Just above, then a little below (above the close level): stays open.
     const gains = run([...Array(2000).fill(level * 1.1), ...Array(20_000).fill(level * 0.8)], settings);
     expect(gains.at(-1)).toBeGreaterThan(0.95);
+  });
+});
+
+describe("levels", () => {
+  it("measures a sound from a given moment on", () => {
+    const sine = Float32Array.from({ length: 48_000 }, (_, index) => (index < 4800 ? 1 : Math.sin(index / 10)));
+    expect(levelDb(sine, 4800)).toBeCloseTo(-3, 1);
+    expect(levelDb(new Float32Array(100))).toBeLessThan(-200);
+  });
+
+  it("measures how loud a speaker makes a guitar, not what it does out of its range", () => {
+    const impulse = (samples: number[]) => inBandGainDb(Float32Array.from(samples), 48_000);
+    expect(impulse([1])).toBeCloseTo(0);
+    expect(impulse([0, 0, 0.5])).toBeCloseTo(-6, 1);
+    // The sum of neighbours doubles the lows and takes out only what is far above 5 kHz.
+    expect(impulse([1, 1])).toBeCloseTo(6, 0);
+    expect(impulse([])).toBeLessThan(-100);
+  });
+});
+
+describe("a panned track through a mono amp", () => {
+  const places = [-1, -0.6, 0, 0.25, 1];
+  /** What the synthesizer does to the left and the right. */
+  const synth = (pan: number) => [Math.sqrt((1 - pan) / 2), Math.sqrt((1 + pan) / 2)];
+
+  it("goes in as loud as from the centre", () => {
+    const mixed = places.map((pan) => ((synth(pan)[0] + synth(pan)[1]) / 2) * unpannedGain(pan));
+    mixed.forEach((level) => expect(level).toBeCloseTo(Math.SQRT1_2));
+    expect(unpannedGain(0)).toBeCloseTo(1);
+  });
+
+  it("is put back where the synthesizer had it", () => {
+    for (const pan of places) {
+      const angle = ((placeOnPanner(pan) + 1) / 2) * (Math.PI / 2);
+      expect(Math.cos(angle)).toBeCloseTo(synth(pan)[0]);
+      expect(Math.sin(angle)).toBeCloseTo(synth(pan)[1]);
+    }
   });
 });
 

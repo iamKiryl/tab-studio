@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { effectParams } from "./effects";
 import {
+  ampInUse,
+  chooseFile,
   DEFAULT_ORDER,
   FACTORY_PRESETS,
   isModified,
@@ -35,11 +37,38 @@ describe("reading a stored board", () => {
       { kind: "drive", enabled: "yes", params: "loud" },
       "junk",
     ])!;
-    expect(parsed.map((effect) => effect.kind)).toEqual(["delay", "drive", "gate", "compressor", "eq", "cabinet", "chorus", "reverb"]);
-    expect(parsed[0]).toEqual({ kind: "delay", enabled: true, params: { ...effectParams("delay"), time: 500, mix: 100 } });
-    expect(parsed[1]).toEqual({ kind: "drive", enabled: false, params: effectParams("drive") });
-    expect(parsed.slice(2).every((effect) => !effect.enabled)).toBe(true);
+    const kinds = parsed.map((effect) => effect.kind);
+    expect([...kinds].sort()).toEqual([...DEFAULT_ORDER].sort());
+    // The two it had stay in their order, the delay before the drive.
+    expect(kinds.filter((kind) => kind === "delay" || kind === "drive")).toEqual(["delay", "drive"]);
+    const [delay, drive] = ["delay", "drive"].map((kind) => parsed.find((effect) => effect.kind === kind));
+    expect(delay).toEqual({ kind: "delay", enabled: true, params: { ...effectParams("delay"), time: 500, mix: 100 } });
+    expect(drive).toEqual({ kind: "drive", enabled: false, params: effectParams("drive") });
+    expect(parsed.filter((effect) => effect.enabled)).toEqual([delay]);
     expect(parseBoard("nope")).toBeUndefined();
+  });
+
+  it("gives a board stored before there was an amp one in its place, and it still is its preset", () => {
+    const crunch = FACTORY_PRESETS[1];
+    const old = JSON.parse(JSON.stringify(crunch.board.filter((effect) => effect.kind !== "amp")));
+    expect(isModified(parseBoard(old)!, crunch)).toBe(false);
+    // In an order of the player's own: still right behind the drive.
+    const moved = parseBoard(moveEffect(old, 1, 1))!.map((effect) => effect.kind);
+    expect(moved.indexOf("amp")).toBe(moved.indexOf("drive") + 1);
+  });
+
+  it("keeps the files of an amp and a cabinet, and of nothing else", () => {
+    const file = { id: "0123456789abcdef", name: "JCM" };
+    const parsed = parseBoard([
+      { kind: "amp", enabled: true, params: {}, file: { ...file, extra: 1 } },
+      { kind: "cabinet", enabled: true, params: {}, file: { id: 5, name: "no" } },
+      { kind: "drive", enabled: true, params: {}, file },
+    ])!;
+    const fileOf = (kind: string) => parsed.find((effect) => effect.kind === kind)!.file;
+    expect(fileOf("amp")).toEqual(file);
+    expect(fileOf("cabinet")).toBeUndefined();
+    expect(fileOf("drive")).toBeUndefined();
+    expect(isModified(parsed, { id: "x", name: "x", board: parseBoard(JSON.parse(JSON.stringify(parsed)))! })).toBe(false);
   });
 
   it("keeps the player's presets that make sense", () => {
@@ -52,7 +81,7 @@ describe("reading a stored board", () => {
     ])!;
     expect(presets).toHaveLength(1);
     expect(presets[0].name).toBe("My tone");
-    expect(presets[0].board[0]).toMatchObject({ kind: "reverb", enabled: true });
+    expect(presets[0].board.find((effect) => effect.enabled)).toMatchObject({ kind: "reverb" });
     expect(parsePresets({})).toBeUndefined();
   });
 });
@@ -73,6 +102,33 @@ describe("changing the board", () => {
     expect(louder.find((effect) => effect.kind === "reverb")!.params).toMatchObject({ mix: 40, size: 1.6 });
     expect(isModified(louder, clean)).toBe(true);
     expect(isModified(clean.board, undefined)).toBe(true);
+  });
+
+  it("lets an amp of the player's take over from the built-in drive, through a speaker", () => {
+    const on = (current: typeof clean.board) => current.filter((effect) => effect.enabled).map((effect) => effect.kind);
+    const crunch = FACTORY_PRESETS[1].board;
+    const amp = { id: "a1", name: "Amp" };
+    const withAmp = chooseFile(crunch, "amp", amp);
+    expect(on(withAmp)).toEqual(["gate", "amp", "eq", "cabinet", "reverb"]);
+    expect(ampInUse(withAmp)).toBe("a1");
+    // The drive switched on again is a boost: another amp leaves it on.
+    const boosted = updateEffect(withAmp, "drive", { enabled: true });
+    expect(on(chooseFile(boosted, "amp", { id: "a2", name: "Other" }))).toContain("drive");
+    // An amp captured with its speaker needs no other; the next one does again.
+    const rig = chooseFile(withAmp, "amp", { id: "a3", name: "Rig" }, { now: true, before: false });
+    expect(on(rig)).not.toContain("cabinet");
+    expect(on(chooseFile(rig, "amp", amp, { now: false, before: true }))).toContain("cabinet");
+    // No amp: it goes off, and the board is as if none had ever been chosen.
+    const none = chooseFile(withAmp, "amp", null);
+    expect(on(none)).toEqual(["gate", "eq", "cabinet", "reverb"]);
+    expect(none.find((effect) => effect.kind === "amp")).toEqual(crunch.find((effect) => effect.kind === "amp"));
+  });
+
+  it("puts a real speaker in the cabinet and takes it out again", () => {
+    const real = chooseFile(clean.board, "cabinet", { id: "c1", name: "4x12" });
+    expect(real.find((effect) => effect.kind === "cabinet")).toMatchObject({ enabled: true, file: { id: "c1", name: "4x12" } });
+    expect(isModified(real, clean)).toBe(true);
+    expect(isModified(chooseFile(real, "cabinet", null), clean)).toBe(false);
   });
 
   it("makes preset ids that do not clash", () => {

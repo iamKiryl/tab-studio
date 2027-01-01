@@ -3,6 +3,7 @@ import type {
   DrumHit,
   DrumPiece,
   FrettedNoteEvent,
+  GuitarSound,
   InstrumentType,
   KeyboardNoteEvent,
   Measure,
@@ -99,6 +100,7 @@ function convertTrack(alphaTrack: model.Track, trackIndex: number): Track {
     id: trackId,
     name: alphaTrack.name.trim() || `Track ${trackIndex + 1}`,
     instrument,
+    ...(instrument === "guitar" ? { guitarSound: guitarSound(alphaTrack.playbackInfo.program) } : {}),
     tuning,
     color: `rgb(${alphaTrack.color.r}, ${alphaTrack.color.g}, ${alphaTrack.color.b})`,
     volume: Math.max(0, Math.min(1, alphaTrack.playbackInfo.volume / 16)),
@@ -298,6 +300,15 @@ function getInstrument(alphaTrack: model.Track, staff?: model.Staff): Instrument
 
   const program = alphaTrack.playbackInfo.program;
   return program >= 0 && program <= 7 ? "piano" : "synth";
+}
+
+/** What a General MIDI guitar sounds like: 24–28 are acoustic, clean and muted ones. */
+function guitarSound(program: number): GuitarSound {
+  if (program === 29) {
+    return "overdrive";
+  }
+  // Distortion guitar, and guitar harmonics, which sound distorted too.
+  return program === 30 || program === 31 ? "distortion" : "clean";
 }
 
 function convertSections(score: model.Score): Section[] {

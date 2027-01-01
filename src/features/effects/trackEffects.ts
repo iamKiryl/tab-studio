@@ -1,5 +1,6 @@
-import type { InstrumentType } from "../../types/song";
+import type { InstrumentType, Track } from "../../types/song";
 import { board, parseBoard, type Board, type Preset } from "./presets";
+import { trackSound } from "./trackSound";
 
 /**
  * Effects on the song's tracks (4.7): each track can have a chain of the same effects as the
@@ -17,7 +18,7 @@ export interface TrackEffects {
 /** Effects of a song's tracks, by track id. */
 export type TrackEffectsMap = Record<string, TrackEffects>;
 
-/** Built-in presets for song tracks, one per kind of instrument. */
+/** Built-in presets for song tracks, one per kind of instrument, and one for a clean guitar. */
 export const TRACK_PRESETS: Preset[] = [
   {
     id: "track-guitar",
@@ -27,6 +28,16 @@ export const TRACK_PRESETS: Preset[] = [
       drive: { enabled: true, params: { curve: 0, drive: 16, tone: 4500, level: -16 } },
       eq: { enabled: true, params: { bass: 1, mid: 2 } },
       cabinet: { enabled: true },
+    }),
+  },
+  {
+    id: "track-guitar-clean",
+    name: "Clean guitar: cabinet + reverb",
+    factory: true,
+    board: board({
+      eq: { enabled: true, params: { bass: 1, treble: 1 } },
+      cabinet: { enabled: true, params: { brightness: 6000 } },
+      reverb: { enabled: true, params: { size: 1.6, mix: 15 } },
     }),
   },
   {
@@ -67,13 +78,18 @@ const PRESET_BY_INSTRUMENT: Record<InstrumentType, string> = {
   synth: "track-keys",
 };
 
-export function trackPresetFor(instrument: InstrumentType): Preset {
-  return TRACK_PRESETS.find((preset) => preset.id === PRESET_BY_INSTRUMENT[instrument]) ?? TRACK_PRESETS[0];
+type PlayedTrack = Pick<Track, "instrument" | "guitarSound">;
+
+export function trackPresetFor(track: PlayedTrack): Preset {
+  // A guitar whose score says nothing of its sound gets the drive, as it always did.
+  const clean = track.guitarSound !== undefined && trackSound(track) === "clean";
+  const id = clean ? "track-guitar-clean" : PRESET_BY_INSTRUMENT[track.instrument];
+  return TRACK_PRESETS.find((preset) => preset.id === id) ?? TRACK_PRESETS[0];
 }
 
-/** Effects switched on for the first time on a track: its instrument's preset. */
-export function initialTrackEffects(instrument: InstrumentType): TrackEffects {
-  const preset = trackPresetFor(instrument);
+/** Effects switched on for the first time on a track: the preset for its instrument. */
+export function initialTrackEffects(track: PlayedTrack): TrackEffects {
+  const preset = trackPresetFor(track);
   return { enabled: true, presetId: preset.id, board: preset.board };
 }
 

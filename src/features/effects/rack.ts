@@ -1,6 +1,7 @@
 import { fadeParam } from "../playback/paramFade";
-import { BYPASS_FADE_SECONDS, connectChain, createEffect, type Effect } from "./effects";
+import { connectChain, createEffect, type Effect } from "./effects";
 import type { Board } from "./presets";
+import { BYPASS_FADE_SECONDS } from "./wet";
 
 interface Chain {
   effects: Effect[];
@@ -11,17 +12,20 @@ interface Chain {
 
 /**
  * The pedalboard's sound: a chain of effects between an input and an output that follows the
- * board. Settings and on/off change the running effects; a new order (or a new audio context)
- * builds a new chain and cross-fades to it, so nothing clicks.
+ * board. Settings, on/off and another amp change the running effects; a new order (or a new
+ * audio context) builds a new chain and cross-fades to it, so nothing clicks.
  */
 export class EffectRack {
   private context: BaseAudioContext | null = null;
   private input: AudioNode | null = null;
   private output: AudioNode | null = null;
   private chain: Chain | null = null;
+  /** The chain that takes over as soon as it sounds right. */
+  private next: Chain | null = null;
   private board: Board = [];
   private enabled = true;
   private bpm = 120;
+  private pan = 0;
   /** Bumped by each rebuild, so a slower earlier build is thrown away. */
   private generation = 0;
   /** The latest rebuild: done once the chain it makes is connected. */
@@ -36,9 +40,10 @@ export class EffectRack {
     this.building = this.rebuild();
   }
 
-  /** Resolves once the chain for the current board is connected. */
-  ready() {
-    return this.building;
+  /** Resolves once the chain for the current board is connected and its files are in use. */
+  async ready() {
+    await this.building;
+    await allLoaded(this.chain);
   }
 
   /** What the rack plays: to make another with the same sound. */
@@ -48,10 +53,9 @@ export class EffectRack {
 
   detach() {
     this.generation += 1;
-    if (this.chain) {
-      this.dispose(this.chain);
-    }
+    [this.chain, this.next].forEach((chain) => chain && this.dispose(chain));
     this.chain = null;
+    this.next = null;
     this.context = null;
     this.input = null;
     this.output = null;
@@ -64,8 +68,9 @@ export class EffectRack {
     if (!this.context) {
       return;
     }
-    if (this.chain && this.chain.layout === layoutOf(board)) {
-      this.apply(this.chain);
+    const latest = this.next ?? this.chain;
+    if (latest && latest.layout === layoutOf(board)) {
+      this.apply(latest);
     } else {
       this.building = this.rebuild();
     }
@@ -73,7 +78,17 @@ export class EffectRack {
 
   setTempo(bpm: number) {
     this.bpm = bpm;
-    this.chain?.effects.forEach((effect) => effect.setTempo(bpm));
+    this.effects().forEach((effect) => effect.setTempo(bpm));
+  }
+
+  /** Where the track sits in the mix: an amp, which is mono, puts the sound back there. */
+  setPan(pan: number) {
+    this.pan = pan;
+    this.effects().forEach((effect) => effect.setPan(pan));
+  }
+
+  private effects() {
+    return [...(this.chain?.effects ?? []), ...(this.next?.effects ?? [])];
   }
 
   private apply(chain: Chain) {
@@ -84,12 +99,17 @@ export class EffectRack {
           effect.set(id, value);
         }
       }
+      effect.setFile(settings.file?.id ?? null);
       effect.setBypassed(!this.enabled || !settings.enabled);
     });
   }
 
   private async rebuild() {
     const generation = ++this.generation;
+    if (this.next) {
+      this.dispose(this.next);
+      this.next = null;
+    }
     const { context, input, output } = this;
     if (!context || !input || !output) {
       return;
@@ -100,6 +120,8 @@ export class EffectRack {
         createEffect(context, settings.kind, settings.params, {
           bypassed: !this.enabled || !settings.enabled,
           bpm: this.bpm,
+          pan: this.pan,
+          file: settings.file?.id,
         }),
       ),
     );
@@ -113,12 +135,23 @@ export class EffectRack {
     const chain: Chain = { effects, level, layout: layoutOf(board) };
     // The board may have changed while the effects were being made.
     this.apply(chain);
-    fadeParam(level.gain, 1, context.currentTime, BYPASS_FADE_SECONDS);
     const previous = this.chain;
+    let at = context.currentTime;
+    if (previous) {
+      // The old chain plays on until the new one's amp is loaded and sounds right.
+      this.next = chain;
+      await allLoaded(chain);
+      if (this.next !== chain) {
+        return;
+      }
+      this.next = null;
+      at = context.currentTime + Math.max(0, ...effects.map((effect) => effect.warmUpSeconds()));
+    }
+    fadeParam(level.gain, 1, at, BYPASS_FADE_SECONDS);
     this.chain = chain;
     if (previous) {
-      fadeParam(previous.level.gain, 0, context.currentTime, BYPASS_FADE_SECONDS);
-      setTimeout(() => this.dispose(previous, input), BYPASS_FADE_SECONDS * 1000 + 50);
+      fadeParam(previous.level.gain, 0, at, BYPASS_FADE_SECONDS);
+      setTimeout(() => this.dispose(previous, input), (at - context.currentTime + BYPASS_FADE_SECONDS) * 1000 + 50);
     }
   }
 
@@ -133,6 +166,10 @@ export class EffectRack {
     chain.effects.forEach((effect) => effect.dispose());
     chain.level.disconnect();
   }
+}
+
+async function allLoaded(chain: Chain | null) {
+  await Promise.all(chain?.effects.map((effect) => effect.loaded()) ?? []);
 }
 
 function layoutOf(board: Board) {

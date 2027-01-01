@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { tapAudioOutput } from "./audioTap";
 import { fakeCableInput } from "./fakeInput";
+import { openTitled } from "./helpers";
 
 /**
  * A take over the song (4.8). The input is a cable from the speakers back to the input, so the
@@ -11,6 +12,7 @@ import { fakeCableInput } from "./fakeInput";
 
 const SYNCED_OUTPUT = "/src/features/playback/syncedOutput.ts";
 const USE_TAKE = "/src/features/recording/useTake.ts";
+const TAKE_STORE = "/src/features/recording/takeStore.ts";
 const TOLERANCE_MS = 10;
 const FS_MODULE = "node:fs";
 
@@ -340,6 +342,50 @@ test("what is pressed while a recording starts neither stops the song nor starts
   await expect(record).toBeDisabled();
   await expect(record).toHaveText("Record");
   await song("Play");
+});
+
+/** Records a take for a moment; returns how long it is, as the panel tells: "3.5 s". */
+async function recordFor(page: Page, takePanel: Locator, ms: number) {
+  await press(takePanel.getByRole("button", { name: "Record take" }));
+  await expect(takePanel.getByText("Recording…", { exact: false })).toBeVisible();
+  await page.waitForTimeout(ms);
+  await press(takePanel.getByRole("button", { name: "Stop recording" }));
+  await expect(takePanel.getByText(/recorded/)).toBeVisible({ timeout: 5_000 });
+  return (await takePanel.getByText(/recorded/).textContent())!.split(" recorded")[0];
+}
+
+test("songs of one size with titles in another alphabet keep their own takes", async ({ page }) => {
+  const panel = await connectAndMeasure(page);
+  const takePanel = panel.getByRole("region", { name: "Take" });
+  const shows = (length: string) => expect(takePanel.getByText(new RegExp(`^${length} recorded`))).toBeVisible();
+  await openTitled(page, "Дождь");
+  const first = await recordFor(page, takePanel, 3_500);
+  // The same take, as it was kept before such songs were told apart: under an id without the title.
+  await page.evaluate(async (path) => {
+    const store = await import(/* @vite-ignore */ path);
+    // It is stored just after it is shown.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const request = indexedDB.open("tab-studio-takes");
+    const db = await new Promise<IDBDatabase>((resolve) => (request.onsuccess = () => resolve(request.result)));
+    const all = db.transaction("takes").objectStore("takes").getAll();
+    const [take] = await new Promise<Array<{ songId: string }>>((resolve) => (all.onsuccess = () => resolve(all.result)));
+    db.close();
+    await store.deleteTake(take.songId);
+    await store.saveTake({ ...take, songId: take.songId.split("/")[0] });
+  }, TAKE_STORE);
+
+  await openTitled(page, "Ветер");
+  await shows(first);
+  const second = await recordFor(page, takePanel, 1_200);
+  expect(second).not.toBe(first);
+  await openTitled(page, "Дождь");
+  await shows(first);
+  await openTitled(page, "Ветер");
+  await shows(second);
+  // Deleted here, and only here.
+  await press(takePanel.getByRole("button", { name: "Delete take" }));
+  await openTitled(page, "Дождь");
+  await shows(first);
 });
 
 test("a take is kept after a reload and downloads as a WAV file", async ({ page }) => {

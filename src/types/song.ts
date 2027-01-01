@@ -138,6 +138,11 @@ export interface TempoChange {
 
 export interface Song {
   id: string;
+  /**
+   * The id it had while only Latin letters and digits of a title counted, if that was another
+   * one: what was kept under it is still found.
+   */
+  formerId?: string;
   title: string;
   artist: string;
   /** Initial tempo in quarter-note BPM. */

@@ -61,11 +61,12 @@ export function convertAlphaTabScore(score: model.Score, sourceName = "Imported 
   const fallbackSignature = masterBarTimeSignature(score.masterBars[0]);
   const tracks = score.tracks.map((track, trackIndex) => convertTrack(track, trackIndex));
   const title = score.title.trim() || stripFileExtension(sourceName);
+  const artist = score.artist.trim() || score.music.trim() || "Unknown artist";
 
   const song: Song = {
-    id: `import-${slugify(title)}-${score.masterBars.length}-${score.tracks.length}`,
+    ...songIds(title, artist, score),
     title,
-    artist: score.artist.trim() || score.music.trim() || "Unknown artist",
+    artist,
     tempo: Math.max(20, Math.round(score.tempo || 120)),
     tempoChanges: convertTempoChanges(score),
     timeSignature: fallbackSignature,
@@ -75,6 +76,15 @@ export function convertAlphaTabScore(score: model.Score, sourceName = "Imported 
 
   sourceScoreCache.set(song, score);
   return song;
+}
+
+/**
+ * A song is known by its title and size: its mix, effects and take are kept under this id. A
+ * title the slug does not tell from others (in another alphabet, or too long) goes in as written.
+ */
+function songIds(title: string, artist: string, score: model.Score): Pick<Song, "id" | "formerId"> {
+  const id = `import-${slugify(title)}-${score.masterBars.length}-${score.tracks.length}`;
+  return isToldBySlug(title) ? { id } : { id: `${id}/${title}/${artist}`, formerId: id };
 }
 
 function convertTrack(alphaTrack: model.Track, trackIndex: number): Track {
@@ -390,13 +400,25 @@ function percussionToDrumPiece(value: number): DrumPiece {
   return "percussion";
 }
 
-function slugify(value: string) {
+const LONGEST_SLUG = 48;
+
+function latinPart(value: string) {
   return value
     .toLowerCase()
     .trim()
     .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "")
-    .slice(0, 48) || "score";
+    .replace(/^-|-$/g, "");
+}
+
+function slugify(value: string) {
+  return latinPart(value).slice(0, LONGEST_SLUG) || "score";
+}
+
+/** Whether every letter and digit of the name is in its slug. */
+function isToldBySlug(name: string) {
+  const latin = latinPart(name);
+  const others = name.toLowerCase().replace(/[a-z0-9]/g, "");
+  return latin !== "" && latin.length <= LONGEST_SLUG && !/[\p{L}\p{M}\p{N}]/u.test(others);
 }
 
 function stripFileExtension(fileName: string) {

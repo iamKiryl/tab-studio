@@ -3,6 +3,7 @@ import {
   isNumberIn,
   isOneOf,
   isSongMixes,
+  keptFor,
   MAX_SAVED_MIXES,
   readSetting,
   rememberMix,
@@ -75,6 +76,14 @@ describe("track mixes", () => {
       bass: mix(0.9),
     });
     expect(restoreMix(initial, undefined)).toBe(initial);
+  });
+
+  it("finds what is kept for a song under its former id, until it has its own", () => {
+    const song = { id: "song/Дождь", formerId: "song" };
+    expect(keptFor({ song: 1, other: 2 }, song)).toBe(1);
+    expect(keptFor({ song: 1, "song/Дождь": 3 }, song)).toBe(3);
+    expect(keptFor({ other: 2 }, song)).toBeUndefined();
+    expect(keptFor({ undefined: 1 }, { id: "song" })).toBeUndefined();
   });
 
   it("keeps the newest mixes up to the limit", () => {

@@ -32,8 +32,13 @@ async function withStore<T>(mode: IDBTransactionMode, work: (store: IDBObjectSto
   }
 }
 
-export async function loadTake(songId: string) {
+async function readTake(songId: string) {
   return (await withStore<Take | undefined>("readonly", (store) => store.get(songId))) ?? null;
+}
+
+/** The song's take: under its id, or else under the one it had before. */
+export async function loadTake(songId: string, formerSongId?: string) {
+  return (await readTake(songId)) ?? (formerSongId === undefined ? null : readTake(formerSongId));
 }
 
 export async function saveTake(take: Take) {

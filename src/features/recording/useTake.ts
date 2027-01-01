@@ -16,6 +16,8 @@ export type TakeStatus = "idle" | "starting" | "recording" | "saving" | "playing
 
 export interface TakeDeps {
   songId: string;
+  /** See `Song.formerId`. */
+  formerSongId?: string;
   songTitle: string;
   context: AudioContext | null;
   /** The guitar input is connected. */
@@ -69,7 +71,7 @@ const waitFor = (ms: number) => new Promise((resolve) => window.setTimeout(resol
  * playback each segment starts on the frame its run starts on again.
  */
 export function useTake(deps: TakeDeps) {
-  const { songId, songTitle, context, inputOn, roundTripMs, subscribeRuns, isPlaying } = deps;
+  const { songId, formerSongId, songTitle, context, inputOn, roundTripMs, subscribeRuns, isPlaying } = deps;
   const depsRef = useRef(deps);
   useEffect(() => {
     depsRef.current = deps;
@@ -90,7 +92,7 @@ export function useTake(deps: TakeDeps) {
   // The song's saved take.
   useEffect(() => {
     let cancelled = false;
-    loadTake(songId)
+    loadTake(songId, formerSongId)
       .then((saved) => {
         if (!cancelled) {
           setHeld({ songId, take: saved });
@@ -100,7 +102,7 @@ export function useTake(deps: TakeDeps) {
     return () => {
       cancelled = true;
     };
-  }, [songId]);
+  }, [formerSongId, songId]);
 
   const finishRecording = useCallback(async () => {
     const recording = recordingRef.current;
@@ -425,12 +427,12 @@ export function useTake(deps: TakeDeps) {
   }, [songTitle, take]);
 
   const deleteTake = useCallback(() => {
-    if (status !== "idle") {
+    if (status !== "idle" || !take) {
       return;
     }
     setTake(null);
-    void deleteSavedTake(songId).catch((caught: unknown) => console.warn("Could not delete the saved take.", caught));
-  }, [setTake, songId, status]);
+    void deleteSavedTake(take.songId).catch((caught: unknown) => console.warn("Could not delete the saved take.", caught));
+  }, [setTake, status, take]);
 
   const canRecord = Boolean(context && subscribeRuns && roundTripMs !== null && inputOn);
 

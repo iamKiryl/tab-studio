@@ -219,6 +219,11 @@ describe("the best runs", () => {
     expect(first).not.toBe(second);
   });
 
+  it("are found under the song's former id, as they were kept", () => {
+    const song = { ...named("Дождь", "import-score-32-1/Дождь/Группа"), artist: "Группа", formerId: "import-score-32-1" };
+    expect(bestKey(song, "track-1-score", 1)).toBe("import-score-32-1/Дождь/Группа/track-1-score/1");
+  });
+
   it("are beaten by more points only, and never by none", () => {
     expect(isNewBest(undefined, 0)).toBe(false);
     expect(isNewBest(undefined, 50)).toBe(true);

@@ -1,4 +1,7 @@
 import { expect, type Page } from "@playwright/test";
+import { textFile } from "./toneFiles";
+
+const FS_MODULE = "node:fs";
 
 export interface Sample {
   /** Seconds since sampling started. */
@@ -13,6 +16,14 @@ export async function openScore(page: Page, fileName: string, title: string) {
   await page.locator('input[type="file"]').setInputFiles(`test-fixtures/${fileName}`);
   await expect(page.getByRole("heading", { name: title })).toBeVisible();
   await expect(page.locator('html[data-audio-backend="soundfont"]')).toHaveCount(1, { timeout: 20_000 });
+}
+
+/** Opens a score of one track with this title: all of these are of the same size. */
+export async function openTitled(page: Page, title: string) {
+  const fs = (await import(/* @vite-ignore */ FS_MODULE)) as { readFileSync(path: string, encoding: "utf8"): string };
+  const score = fs.readFileSync("test-fixtures/basic.musicxml", "utf8").replace("Import Smoke Test", title);
+  await page.locator('input[type="file"]').setInputFiles(textFile("score.musicxml", score));
+  await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
 }
 
 export function timelineBeat(page: Page) {

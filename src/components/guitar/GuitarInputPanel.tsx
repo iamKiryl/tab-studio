@@ -216,7 +216,7 @@ export function GuitarInputPanel({
 
           <GuitarDropPanel drop={drop} track={track} />
 
-          <GuitarEffectsPanel effects={effects} />
+          <GuitarEffectsPanel effects={effects} trackName={track?.name} />
 
           <button
             type="button"

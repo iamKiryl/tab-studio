@@ -1,4 +1,4 @@
-import { BYPASS_FADE_SECONDS } from "../effects/effects";
+import { BYPASS_FADE_SECONDS } from "../effects/wet";
 import type { GuitarInsert } from "../guitar-input/useGuitarInput";
 import { fadeParam } from "../playback/paramFade";
 import type { DropSettings } from "./dropSettings";

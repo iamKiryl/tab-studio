@@ -11,7 +11,8 @@ export const MAX_TAKE_SECONDS = 600;
 /** After the song stops, the input is recorded on for the round trip and this much more. */
 const TAIL_SECONDS = 0.15;
 
-export type TakeStatus = "idle" | "recording" | "saving" | "playing";
+/** "starting": Record was pressed, and the effects' delay is being measured. */
+export type TakeStatus = "idle" | "starting" | "recording" | "saving" | "playing";
 
 export interface TakeDeps {
   songId: string;
@@ -79,6 +80,8 @@ export function useTake(deps: TakeDeps) {
   const setTake = useCallback((next: Take | null) => setHeld({ songId: depsRef.current.songId, take: next }), []);
   const [status, setStatus] = useState<TakeStatus>("idle");
   const [error, setError] = useState<string | null>(null);
+  /** The recording that is being made ready. Cleared or replaced meanwhile, it does not start. */
+  const startingRef = useRef<object | null>(null);
   const recordingRef = useRef<Recording | null>(null);
   const playbackRef = useRef<Playback | null>(null);
   // A take to start once the song has stopped: its speed and first position are set first.
@@ -145,28 +148,57 @@ export function useTake(deps: TakeDeps) {
   }, [setTake]);
 
   const record = useCallback(async () => {
-    const latest = depsRef.current;
-    const source = latest.readRecordSource();
-    if (!latest.context || !source || !latest.subscribeRuns || latest.roundTripMs === null || recordingRef.current || playbackRef.current) {
+    const { context, subscribeRuns, roundTripMs, readRecordSource, measureEffectsLatencyMs } = depsRef.current;
+    if (!context || !subscribeRuns || roundTripMs === null || !readRecordSource()) {
       return;
     }
+    if (startingRef.current || recordingRef.current || playbackRef.current) {
+      return;
+    }
+    // Measuring may take a moment (an amp is loaded for it): Record pressed again is not another take.
+    const starting = {};
+    startingRef.current = starting;
+    setStatus("starting");
     setError(null);
+    const giveUp = (reason: string | null) => {
+      startingRef.current = null;
+      setStatus("idle");
+      setError(reason);
+    };
     let effectsLatencyMs = 0;
     try {
-      effectsLatencyMs = await latest.measureEffectsLatencyMs();
+      effectsLatencyMs = await measureEffectsLatencyMs();
     } catch (caught) {
       console.warn("Could not measure the effects' latency; the take is not moved back by it.", caught);
     }
-    let recorder: InputRecorder;
-    try {
-      recorder = await InputRecorder.create(latest.context, source);
-    } catch (caught) {
-      console.warn("Recording could not start.", caught);
-      setError("Recording could not start in this browser.");
+    if (startingRef.current !== starting) {
       return;
     }
+    const source = readRecordSource();
+    if (!source) {
+      // The guitar was disconnected meanwhile.
+      giveUp(null);
+      return;
+    }
+    let recorder: InputRecorder;
+    try {
+      recorder = await InputRecorder.create(context, source);
+    } catch (caught) {
+      console.warn("Recording could not start.", caught);
+      if (startingRef.current === starting) {
+        giveUp("Recording could not start in this browser.");
+      }
+      return;
+    }
+    if (startingRef.current !== starting) {
+      recorder.dispose();
+      return;
+    }
+    startingRef.current = null;
+    // The song may have been started or stopped since Record was pressed.
+    const latest = depsRef.current;
     const runs: RecordedRun[] = [];
-    const unsubscribe = latest.subscribeRuns((event) => {
+    const unsubscribe = subscribeRuns((event) => {
       if (event.kind === "start") {
         runs.push({ start: event.frame, stop: null, tick: event.tick, scoreBeat: event.scoreBeat, speed: event.speed });
         return;
@@ -179,7 +211,7 @@ export function useTake(deps: TakeDeps) {
     recordingRef.current = {
       recorder,
       runs,
-      roundTripMs: latest.roundTripMs,
+      roundTripMs,
       effectsLatencyMs,
       unsubscribe,
       sawPlaying: latest.isPlaying,
@@ -301,7 +333,7 @@ export function useTake(deps: TakeDeps) {
   );
 
   const playTake = useCallback(() => {
-    if (!take || recordingRef.current || playbackRef.current) {
+    if (!take || startingRef.current || recordingRef.current || playbackRef.current) {
       return;
     }
     setError(null);
@@ -356,6 +388,10 @@ export function useTake(deps: TakeDeps) {
   // A new song or audio context: whatever was going on stops.
   useEffect(
     () => () => {
+      if (startingRef.current) {
+        startingRef.current = null;
+        setStatus("idle");
+      }
       const recording = recordingRef.current;
       if (recording) {
         recordingRef.current = null;

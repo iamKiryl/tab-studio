@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { demoSong } from "../../data/demoSong";
 import type { Song } from "../../types/song";
+import { askToPersist } from "../../utils/askToPersist";
 import { isStringOrNull, readSetting, writeSetting } from "../settings/settings";
 import { importSongFile } from "../song-import/importSongFile";
 import { BUILT_IN_ID, entryId, type LibraryEntry } from "./libraryEntries";
@@ -154,12 +155,3 @@ export function useScoreLibrary(showSong: (song: Song, sourceName: string) => vo
 }
 
 export type ScoreLibrary = ReturnType<typeof useScoreLibrary>;
-
-/** Browsers may clear a site's data when the disk gets full, unless it asks to keep it. */
-function askToPersist() {
-  void (async () => {
-    if (!(await navigator.storage?.persisted?.())) {
-      await navigator.storage?.persist?.();
-    }
-  })().catch(() => undefined);
-}

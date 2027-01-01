@@ -1,4 +1,5 @@
-import { EFFECT_KINDS, effectParams, type EffectKind, type EffectParams } from "./effects";
+import type { ToneRef } from "../tones/toneFiles";
+import { EFFECTS, EFFECT_KINDS, effectParams, type EffectKind, type EffectParams } from "./effects";
 
 /**
  * The pedalboard: effects in order, each on or off with its settings, and presets of it.
@@ -10,6 +11,13 @@ export interface BoardEffect {
   kind: EffectKind;
   enabled: boolean;
   params: EffectParams;
+  /** The player's own file an amp or a cabinet plays through; absent, none is chosen. */
+  file?: ToneRef;
+  /**
+   * For an amp captured together with its speaker, which Cabinet is switched off for: whether it
+   * was on before. Without that amp it is so again.
+   */
+  cabinetWas?: boolean;
 }
 
 export type Board = BoardEffect[];
@@ -22,8 +30,8 @@ export interface Preset {
   factory?: boolean;
 }
 
-/** Signal order of a classic rig: clean up, squash, dirt, shape, speaker, then time effects. */
-export const DEFAULT_ORDER: EffectKind[] = ["gate", "compressor", "drive", "eq", "cabinet", "chorus", "delay", "reverb"];
+/** Signal order of a classic rig: clean up, squash, dirt, amp, shape, speaker, then time effects. */
+export const DEFAULT_ORDER: EffectKind[] = ["gate", "compressor", "drive", "amp", "eq", "cabinet", "chorus", "delay", "reverb"];
 
 export type BoardSettings = Partial<Record<EffectKind, { enabled?: boolean; params?: Record<string, number> }>>;
 
@@ -94,9 +102,23 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function parseFile(kind: EffectKind, value: unknown): ToneRef | undefined {
+  return EFFECTS[kind].file && isRecord(value) && typeof value.id === "string" && typeof value.name === "string"
+    ? { id: value.id, name: value.name }
+    : undefined;
+}
+
+/** Puts an effect where it stands by default: behind the last of those that come before it. */
+function addInPlace(current: Board, effect: BoardEffect) {
+  const before = DEFAULT_ORDER.slice(0, DEFAULT_ORDER.indexOf(effect.kind));
+  const nearest = before.reverse().find((kind) => current.some((item) => item.kind === kind));
+  current.splice(current.findIndex((item) => item.kind === nearest) + 1, 0, effect);
+}
+
 /**
  * A board from stored data: unknown effects and repeats are dropped, parameters are checked,
- * and effects the data does not mention are added at the end, switched off.
+ * and effects the data does not mention (new since it was stored) are added in their default
+ * place, switched off.
  */
 export function parseBoard(value: unknown): Board | undefined {
   if (!Array.isArray(value)) {
@@ -109,16 +131,19 @@ export function parseBoard(value: unknown): Board | undefined {
       continue;
     }
     const kind = item.kind as EffectKind;
+    const file = parseFile(kind, item.file);
     seen.add(kind);
     parsed.push({
       kind,
       enabled: item.enabled === true,
       params: effectParams(kind, isRecord(item.params) ? item.params : {}),
+      ...(file ? { file } : {}),
+      ...(kind === "amp" && file && typeof item.cabinetWas === "boolean" ? { cabinetWas: item.cabinetWas } : {}),
     });
   }
   for (const kind of DEFAULT_ORDER) {
     if (!seen.has(kind)) {
-      parsed.push({ kind, enabled: false, params: effectParams(kind) });
+      addInPlace(parsed, { kind, enabled: false, params: effectParams(kind) });
     }
   }
   return parsed;
@@ -142,6 +167,18 @@ export function findPreset(presets: Preset[], id: string | null) {
   return presets.find((preset) => preset.id === id);
 }
 
+/** The amp a board plays through, or undefined. */
+export function ampInUse(current: Board) {
+  const amp = current.find((effect) => effect.kind === "amp");
+  return amp?.enabled ? amp.file?.id : undefined;
+}
+
+/** A board being played, and the preset it came from (null once there is none). */
+export interface PlayedBoard {
+  board: Board;
+  presetId: string | null;
+}
+
 /** Whether the board differs from the preset it came from. */
 export function isModified(current: Board, preset: Preset | undefined) {
   return !preset || JSON.stringify(current) !== JSON.stringify(preset.board);
@@ -162,6 +199,40 @@ export function updateEffect(current: Board, kind: EffectKind, change: Partial<O
   return current.map((effect) =>
     effect.kind === kind ? { ...effect, ...change, params: { ...effect.params, ...change.params } } : effect,
   );
+}
+
+/**
+ * Plays an amp or a cabinet through a file of the player's own. `null`: no amp, or the built-in
+ * speaker. An amp that was not in use takes the place of the built-in drive, which would distort
+ * it once more (it can be switched on again, as a boost), and plays through a speaker, unless it
+ * was captured with one.
+ */
+export function chooseTone(current: Board, kind: EffectKind, tone: (ToneRef & { withCabinet?: boolean }) | null): Board {
+  const old = current.find((effect) => effect.kind === kind);
+  const cabinetOn = current.some((effect) => effect.kind === "cabinet" && effect.enabled);
+  const cabinetWas = old?.cabinetWas || cabinetOn;
+  const hadCabinet = old?.cabinetWas !== undefined;
+  const hasCabinet = kind === "amp" && Boolean(tone?.withCabinet);
+  const next = current.map((effect): BoardEffect => {
+    if (effect.kind !== kind) {
+      return effect;
+    }
+    const { kind: same, enabled, params } = effect;
+    return tone
+      ? { kind: same, enabled: true, params, file: { id: tone.id, name: tone.name }, ...(hasCabinet ? { cabinetWas } : {}) }
+      : { kind: same, enabled: kind === "amp" ? false : enabled, params };
+  });
+  if (kind !== "amp") {
+    return next;
+  }
+  if (!tone) {
+    return hadCabinet ? updateEffect(next, "cabinet", { enabled: cabinetWas }) : next;
+  }
+  const wasInUse = Boolean(old?.enabled && old.file);
+  const withoutDrive = wasInUse ? next : updateEffect(next, "drive", { enabled: false });
+  return wasInUse && hasCabinet === hadCabinet
+    ? withoutDrive
+    : updateEffect(withoutDrive, "cabinet", { enabled: !hasCabinet });
 }
 
 /** A new preset id that does not clash with existing ones. */

@@ -1,5 +1,8 @@
 export type InstrumentType = "guitar" | "bass" | "drums" | "piano" | "synth";
 
+/** How a guitar sounds: what the score's choice of instrument says of it. */
+export type GuitarSound = "clean" | "overdrive" | "distortion";
+
 export type Technique =
   | "slide"
   | "bend"
@@ -115,6 +118,8 @@ export interface Track {
   id: string;
   name: string;
   instrument: InstrumentType;
+  /** For a guitar: its sound, if the score says so. */
+  guitarSound?: GuitarSound;
   tuning?: string[];
   color: string;
   volume?: number;

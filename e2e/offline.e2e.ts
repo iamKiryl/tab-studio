@@ -1,7 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
 import { outputPeak, tapAudioOutput } from "./audioTap";
 import { buildApp, buildWithTitle, FOLDER, removeBuild, Site } from "./builtSite.mjs";
+import { fakeStringInput } from "./fakeInput";
 import { play } from "./helpers";
+import { addedHarmonics, openBoard, press } from "./pedalboard";
+import { ampFile } from "./toneFiles";
 
 /**
  * The app without a network (3.2). The tests build it, serve it from a subfolder, as GitHub Pages
@@ -50,6 +53,24 @@ test("after one visit the app opens and plays with the server off, with the scor
   await ready(page);
   await play(page);
   await expect.poll(() => page.evaluate(outputPeak), { timeout: 10_000 }).toBeGreaterThan(0.01);
+});
+
+test("an amp opened before plays with the server off", async ({ page }) => {
+  await page.addInitScript(fakeStringInput);
+  const first = await openBoard(page, site.url);
+  await press(first.board.getByRole("button", { name: "Amp on", exact: true }));
+  await first.board.getByTestId("amp-file-input").setInputFiles(ampFile("Loud.nam", 40));
+  await expect(first.board.getByRole("combobox", { name: "Amp model" }).locator("option:checked")).toHaveText("Loud");
+  await copied(page);
+
+  await site.stop();
+  const { panel, board } = await openBoard(page, site.url);
+  await press(panel.getByRole("button", { name: "Listen" }));
+  await page.waitForTimeout(400);
+  const loud = await addedHarmonics(page);
+  await press(board.getByRole("button", { name: "Amp on", exact: true }));
+  await page.waitForTimeout(400);
+  expect(loud).toBeGreaterThan((await addedHarmonics(page)) * 5 + 0.02);
 });
 
 test("a new version is shown at once when there is a network, and is the one kept", async ({ page, context }) => {

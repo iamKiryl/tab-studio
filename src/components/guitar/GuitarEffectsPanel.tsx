@@ -1,14 +1,35 @@
 import { ChevronDown, ChevronRight, ChevronUp, Power, RotateCcw, Save, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { EFFECTS, formatParam, type ParamSpec } from "../../features/effects/effects";
+import type { BoardEffect } from "../../features/effects/presets";
+import { SOUND_NAMES } from "../../features/effects/trackSound";
 import type { EffectsPanelModel } from "../../features/effects/useGuitarEffects";
 import { cn } from "../../utils/classNames";
+import { ToneName, ToneSlot } from "./ToneSlot";
+
+/** The settings that do something now: none for an amp without a model, no shape for a real speaker. */
+function paramsInUse(effect: BoardEffect) {
+  const { params } = EFFECTS[effect.kind];
+  if (effect.kind === "amp") {
+    return effect.file ? params : [];
+  }
+  return effect.kind === "cabinet" && effect.file ? params.filter((spec) => spec.id === "level") : params;
+}
 
 /**
  * A pedalboard: presets, effects in order, on/off and settings. The live guitar's, or a song
- * track's (`label` names it, e.g. "Bass effects"; the guitar's is plain "Effects").
+ * track's (`label` names it, e.g. "Bass effects"; the guitar's is plain "Effects"). `trackName`:
+ * the track the guitar plays, for a board that changes with it.
  */
-export function GuitarEffectsPanel({ effects, label = "Effects" }: { effects: EffectsPanelModel; label?: string }) {
+export function GuitarEffectsPanel({
+  effects,
+  label = "Effects",
+  trackName,
+}: {
+  effects: EffectsPanelModel;
+  label?: string;
+  trackName?: string;
+}) {
   const [open, setOpen] = useState<string | null>(null);
   const [naming, setNaming] = useState(false);
   const [name, setName] = useState("");
@@ -91,6 +112,25 @@ export function GuitarEffectsPanel({ effects, label = "Effects" }: { effects: Ef
         )}
       </div>
       {effects.modified && <p className="text-[10px] text-zinc-500">Changed from the preset.</p>}
+      {effects.follow && (
+        <div className="space-y-0.5">
+          <label className="flex items-center gap-1.5 text-[10px] text-zinc-300">
+            <input
+              type="checkbox"
+              checked={effects.follow.on}
+              onChange={(event) => effects.follow!.set(event.target.checked)}
+            />
+            Change with the track
+          </label>
+          <p className="text-[10px] leading-snug text-zinc-500">
+            {!effects.follow.on
+              ? "A preset for each kind of track: clean, overdriven, distorted, bass."
+              : effects.follow.sound
+                ? `${trackName ?? "This track"}: ${SOUND_NAMES[effects.follow.sound]}. The preset you choose is kept for this kind.`
+                : `${trackName ?? "This track"} is no guitar: the sound stays as it was.`}
+          </p>
+        </div>
+      )}
 
       {naming ? (
         <form
@@ -139,6 +179,8 @@ export function GuitarEffectsPanel({ effects, label = "Effects" }: { effects: Ef
         {effects.board.map((effect, index) => {
           const definition = EFFECTS[effect.kind];
           const expanded = open === effect.kind;
+          // There is no amp to switch on before one is chosen: its row opens instead.
+          const nothingToPlay = effect.kind === "amp" && !effect.file;
           return (
             <li key={effect.kind} className="rounded border border-white/10 bg-black/15">
               <div className="flex items-center gap-1 px-1 py-0.5">
@@ -146,7 +188,7 @@ export function GuitarEffectsPanel({ effects, label = "Effects" }: { effects: Ef
                   type="button"
                   aria-pressed={effect.enabled}
                   aria-label={`${definition.name} on`}
-                  onClick={() => effects.toggleEffect(effect.kind)}
+                  onClick={() => (nothingToPlay ? setOpen(effect.kind) : effects.toggleEffect(effect.kind))}
                   className={cn(
                     "h-3 w-3 shrink-0 rounded-full border",
                     effect.enabled ? "border-emerald-300 bg-emerald-400" : "border-white/25 bg-transparent",
@@ -166,7 +208,10 @@ export function GuitarEffectsPanel({ effects, label = "Effects" }: { effects: Ef
                   ) : (
                     <ChevronRight aria-hidden="true" className="h-3 w-3 shrink-0" />
                   )}
-                  <span className="truncate">{definition.name}</span>
+                  <span className="truncate">
+                    {definition.name}
+                    {effect.file && <ToneName kind={effect.kind} file={effect.file} />}
+                  </span>
                 </button>
                 <IconButton label={`Move ${definition.name} up`} disabled={index === 0} onClick={() => effects.move(index, -1)}>
                   <ChevronUp className="h-3 w-3" />
@@ -181,7 +226,10 @@ export function GuitarEffectsPanel({ effects, label = "Effects" }: { effects: Ef
               </div>
               {expanded && (
                 <div className="space-y-1 border-t border-white/10 px-2 py-1.5">
-                  {definition.params.map((spec) => (
+                  {definition.file && (
+                    <ToneSlot kind={effect.kind} file={effect.file} onChoose={(tone) => effects.chooseFile(effect.kind, tone)} />
+                  )}
+                  {paramsInUse(effect).map((spec) => (
                     <ParamControl
                       key={spec.id}
                       effectName={definition.name}

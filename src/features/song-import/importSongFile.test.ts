@@ -37,6 +37,23 @@ describe("Guitar Pro score conversion", () => {
     expect(song.sections[0].name).toBe("Verse");
   });
 
+  it("reads from the score's instrument how a guitar sounds", () => {
+    const score = importer.ScoreLoader.loadAlphaTex(
+      String.raw`\track "Guitar" \tuning E4 B3 G3 D3 A2 E2 . :4 0.6 0.6 0.6 0.6
+\track "Bass" \tuning G2 D2 A1 E1 . :4 0.4 0.4 0.4 0.4`,
+    );
+    const soundOf = (program: number) => {
+      score.tracks[0].playbackInfo.program = program;
+      return convertAlphaTabScore(score, "sounds.gp").tracks[0].guitarSound;
+    };
+    // Nylon, steel, jazz, clean, muted; overdriven; distorted, harmonics; and no guitar at all.
+    expect([24, 25, 26, 27, 28].map(soundOf)).toEqual(new Array(5).fill("clean"));
+    expect([29, 30, 31, 81].map(soundOf)).toEqual(["overdrive", "distortion", "distortion", "clean"]);
+    const [, bass] = convertAlphaTabScore(score, "sounds.gp").tracks;
+    expect(bass.instrument).toBe("bass");
+    expect(bass.guitarSound).toBeUndefined();
+  });
+
   it("keeps tempo changes as absolute beats", () => {
     const score = importer.ScoreLoader.loadAlphaTex(
       String.raw`\tempo 120

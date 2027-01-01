@@ -1,6 +1,7 @@
 import type { DrumPiece, FrettedNoteEvent, NoteEvent, Track } from "../../types/song";
 import { frettedNoteToFrequency, noteToMidi } from "../../utils/guitar";
 import { songBusFor } from "./songLevel";
+import { createSynthContext } from "./synthContext";
 
 let audioContext: AudioContext | null = null;
 let masterBus: DynamicsCompressorNode | null = null;
@@ -12,7 +13,7 @@ const MAX_ACTIVE_SOURCES = 192;
 export const STOP_FADE_SECONDS = 0.012;
 
 function getAudioContext() {
-  audioContext ??= new AudioContext();
+  audioContext ??= createSynthContext();
   return audioContext;
 }
 

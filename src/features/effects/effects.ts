@@ -9,8 +9,11 @@ import {
   reverbImpulse,
   stepGate,
 } from "./dsp";
-import { fadeParam } from "../playback/paramFade";
+import type { ToneKind } from "../tones/toneFiles";
+import { ampWet } from "./amp";
+import { cabinetWet } from "./cabinet";
 import { createCompressorNode } from "./compressor";
+import { fade, glide, type Wet } from "./wet";
 
 /**
  * The effects library: each effect is an input node, an output node, parameters, and a bypass
@@ -18,7 +21,7 @@ import { createCompressorNode } from "./compressor";
  * effects serve the live guitar and the song's tracks.
  */
 
-export type EffectKind = "gate" | "compressor" | "drive" | "eq" | "cabinet" | "delay" | "reverb" | "chorus";
+export type EffectKind = "gate" | "compressor" | "drive" | "amp" | "eq" | "cabinet" | "delay" | "reverb" | "chorus";
 
 export interface ParamSpec {
   id: string;
@@ -36,6 +39,8 @@ export interface EffectDefinition {
   kind: EffectKind;
   name: string;
   params: ParamSpec[];
+  /** It can use a file of the player's own, of this kind. */
+  file?: ToneKind;
 }
 
 const param = (
@@ -77,6 +82,12 @@ export const EFFECTS: Record<EffectKind, EffectDefinition> = {
       param("level", "Level", -36, 6, 0.5, -12, "dB"),
     ],
   },
+  amp: {
+    kind: "amp",
+    name: "Amp",
+    file: "amp",
+    params: [param("gain", "Gain", -24, 24, 0.5, 0, "dB"), param("level", "Level", -24, 12, 0.5, 0, "dB")],
+  },
   eq: {
     kind: "eq",
     name: "Tone stack",
@@ -90,6 +101,7 @@ export const EFFECTS: Record<EffectKind, EffectDefinition> = {
   cabinet: {
     kind: "cabinet",
     name: "Cabinet",
+    file: "cabinet",
     params: [
       param("size", "Size", 70, 160, 1, 110, "Hz"),
       param("brightness", "Brightness", 2500, 8000, 50, 4500, "Hz"),
@@ -182,31 +194,17 @@ export interface Effect {
   readonly bypassed: boolean;
   set(id: string, value: number): void;
   setBypassed(bypassed: boolean): void;
+  /** The player's own file to use (its id), or none: for an amp or a cabinet. */
+  setFile(file: string | null): void;
+  /** Done once the file is in use, or turned out not to be usable. */
+  loaded(): Promise<void>;
+  /** How long it takes to sound right once it gets a sound, in seconds. */
+  warmUpSeconds(): number;
   /** The song's tempo (quarter-note BPM), for effects that follow it. */
   setTempo(bpm: number): void;
+  /** Where the track sits, −1 (left) to 1 (right): an effect that makes it mono puts it back. */
+  setPan(pan: number): void;
   dispose(): void;
-}
-
-/** How long turning an effect on or off cross-fades. */
-export const BYPASS_FADE_SECONDS = 0.015;
-/** Parameter changes glide over this time constant instead of jumping. */
-const GLIDE_SECONDS = 0.015;
-
-function glide(target: AudioParam, value: number, context: BaseAudioContext) {
-  target.setTargetAtTime(value, context.currentTime, GLIDE_SECONDS);
-}
-
-function fade(target: AudioParam, value: number, context: BaseAudioContext) {
-  fadeParam(target, value, context.currentTime, BYPASS_FADE_SECONDS);
-}
-
-interface Wet {
-  /** Where the processed path starts and ends. */
-  input: AudioNode;
-  output: AudioNode;
-  apply(params: EffectParams, changed: string | null): void;
-  setTempo?(bpm: number): void;
-  dispose?(): void;
 }
 
 const GATE_PROCESSOR = `
@@ -341,33 +339,6 @@ function eqWet(context: BaseAudioContext): Wet {
   };
 }
 
-/**
- * A guitar speaker cabinet from filters: no lows below the box's resonance, a bump at it,
- * a dip in the boxy low mids, a presence peak, and a steep roll-off of the highs (a 12" speaker
- * hardly reproduces anything above 5 kHz, which is what tames the fizz of distortion).
- */
-function cabinetWet(context: BaseAudioContext): Wet {
-  const lows = new BiquadFilterNode(context, { type: "highpass", Q: 0.7 });
-  const resonance = new BiquadFilterNode(context, { type: "peaking", Q: 1.2, gain: 4 });
-  const boxy = new BiquadFilterNode(context, { type: "peaking", frequency: 450, Q: 1, gain: -4 });
-  const presence = new BiquadFilterNode(context, { type: "peaking", frequency: 2500, Q: 1.5, gain: 3 });
-  const rollOff = new BiquadFilterNode(context, { type: "lowpass", Q: 0.7 });
-  const rollOffSteeper = new BiquadFilterNode(context, { type: "lowpass", Q: 0.7 });
-  const level = new GainNode(context);
-  lows.connect(resonance).connect(boxy).connect(presence).connect(rollOff).connect(rollOffSteeper).connect(level);
-  return {
-    input: lows,
-    output: level,
-    apply(params) {
-      glide(lows.frequency, params.size * 0.7, context);
-      glide(resonance.frequency, params.size, context);
-      glide(rollOff.frequency, params.brightness, context);
-      glide(rollOffSteeper.frequency, params.brightness * 1.2, context);
-      glide(level.gain, dbToGain(params.level), context);
-    },
-  };
-}
-
 /** Effects mixed in over the dry sound: the dry sound always passes, the effect is added. */
 function sendWet(context: BaseAudioContext, effectIn: AudioNode, effectOut: AudioNode) {
   const input = new GainNode(context);
@@ -465,6 +436,8 @@ async function createWet(context: BaseAudioContext, kind: EffectKind): Promise<W
       return compressorWet(context);
     case "drive":
       return driveWet(context);
+    case "amp":
+      return ampWet(context);
     case "eq":
       return eqWet(context);
     case "cabinet":
@@ -486,7 +459,7 @@ export async function createEffect(
   context: BaseAudioContext,
   kind: EffectKind,
   given: Partial<Record<string, unknown>> = {},
-  options: { bypassed?: boolean; bpm?: number } = {},
+  options: { bypassed?: boolean; bpm?: number; file?: string | null; pan?: number } = {},
 ): Promise<Effect> {
   const wet = await createWet(context, kind);
   const input = new GainNode(context);
@@ -503,6 +476,13 @@ export async function createEffect(
     wet.setTempo?.(options.bpm);
   }
   wet.apply(params, null);
+  wet.setActive?.(!bypassed);
+  if (options.pan) {
+    wet.setPan?.(options.pan);
+  }
+  if (options.file) {
+    wet.setFile?.(options.file);
+  }
 
   return {
     kind,
@@ -527,11 +507,24 @@ export async function createEffect(
         return;
       }
       bypassed = next;
+      wet.setActive?.(!next);
       fade(dry.gain, next ? 1 : 0, context);
       fade(wetLevel.gain, next ? 0 : 1, context);
     },
+    setFile(file) {
+      wet.setFile?.(file);
+    },
+    loaded() {
+      return wet.loaded?.() ?? Promise.resolve();
+    },
+    warmUpSeconds() {
+      return wet.warmUpSeconds?.() ?? 0;
+    },
     setTempo(bpm) {
       wet.setTempo?.(bpm);
+    },
+    setPan(pan) {
+      wet.setPan?.(pan);
     },
     dispose() {
       wet.dispose?.();

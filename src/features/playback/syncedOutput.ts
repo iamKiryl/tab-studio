@@ -138,8 +138,10 @@ export function syncedOutputProcessor() {
         this.ahead = 0;
         this.count = 0;
         this.ended = false;
+        // The page may not have read yet that it stands still, and will not now: it is told again.
+        const stops = this.running || this.held;
         this.forgetHold();
-        if (this.running) {
+        if (stops) {
           // alphaSynth dropped its buffer: wait for the group to start again.
           this.running = false;
           this.startFrame = Infinity;

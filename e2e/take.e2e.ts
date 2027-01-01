@@ -291,6 +291,57 @@ test("a take recorded over a loop plays each pass on its pass", async ({ page })
   }
 });
 
+/** The next measurement of the effects' delay takes a second, as with an amp to load for it. */
+function slowMeasuring() {
+  const render = OfflineAudioContext.prototype.startRendering;
+  OfflineAudioContext.prototype.startRendering = async function () {
+    OfflineAudioContext.prototype.startRendering = render;
+    await new Promise((resolve) => setTimeout(resolve, 1_000));
+    return render.call(this);
+  };
+}
+
+test("what is pressed while a recording starts neither stops the song nor starts another", async ({ page }) => {
+  const panel = await connectAndMeasure(page);
+  const takePanel = panel.getByRole("region", { name: "Take" });
+  const record = takePanel.getByRole("button", { name: "Record take" });
+  const song = (state: "Play" | "Pause") => expect(page.getByRole("button", { name: state, exact: true })).toBeVisible();
+  const records = async () => {
+    await expect(takePanel.getByText("Recording…", { exact: false })).toBeVisible({ timeout: 5_000 });
+    await page.waitForTimeout(1_500);
+    await song("Pause");
+    await press(takePanel.getByRole("button", { name: "Stop recording" }));
+    await expect(takePanel.getByText(/recorded/)).toBeVisible({ timeout: 5_000 });
+    await expect(takePanel.getByRole("alert")).toHaveCount(0);
+    await song("Play");
+  };
+
+  // Record pressed twice.
+  await page.evaluate(slowMeasuring);
+  await press(record);
+  await expect(record).toHaveText("Starting…");
+  await press(record);
+  await song("Play");
+  await records();
+
+  // Record, then Play. Another preset: the delay of this one is known by now.
+  await panel.getByRole("combobox", { name: "Preset" }).selectOption({ label: "Crunch" });
+  await page.evaluate(slowMeasuring);
+  await press(record);
+  await press(page.getByRole("button", { name: "Play", exact: true }));
+  await records();
+
+  // Record, then the guitar is unplugged: nothing starts.
+  await panel.getByRole("combobox", { name: "Preset" }).selectOption({ label: "Lead" });
+  await page.evaluate(slowMeasuring);
+  await press(record);
+  await press(panel.getByRole("button", { name: "Disconnect" }));
+  await page.waitForTimeout(1_500);
+  await expect(record).toBeDisabled();
+  await expect(record).toHaveText("Record");
+  await song("Play");
+});
+
 test("a take is kept after a reload and downloads as a WAV file", async ({ page }) => {
   const panel = await connectAndMeasure(page);
   const takePanel = panel.getByRole("region", { name: "Take" });

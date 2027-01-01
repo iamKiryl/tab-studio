@@ -13,6 +13,7 @@ const TYPES = {
   ".js": "text/javascript",
   ".mjs": "text/javascript",
   ".css": "text/css",
+  ".wasm": "application/wasm",
   ".png": "image/png",
   ".webmanifest": "application/manifest+json",
 };

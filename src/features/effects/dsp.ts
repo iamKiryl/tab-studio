@@ -151,3 +151,45 @@ export function stepGate(state: GateState, sample: number, settings: GateSetting
   state.gain += (target - state.gain) * (state.open ? settings.attack : settings.release);
   return state.gain;
 }
+
+/**
+ * How loud a speaker's impulse response makes a guitar, in dB: its mean power gain from 100 Hz
+ * to 5 kHz, at frequencies as far apart as notes are.
+ */
+export function inBandGainDb(impulse: Float32Array, sampleRate: number) {
+  const points = 64;
+  let power = 0;
+  for (let point = 0; point < points; point += 1) {
+    const step = (2 * Math.PI * 100 * 50 ** (point / (points - 1))) / sampleRate;
+    let real = 0;
+    let imaginary = 0;
+    for (let index = 0; index < impulse.length; index += 1) {
+      real += impulse[index] * Math.cos(step * index);
+      imaginary += impulse[index] * Math.sin(step * index);
+    }
+    power += (real * real + imaginary * imaginary) / points;
+  }
+  return 10 * Math.log10(Math.max(power, 1e-12));
+}
+
+/** The level of a sound from a given sample on, in dB (RMS). */
+export function levelDb(samples: Float32Array, from = 0) {
+  let sum = 0;
+  for (let index = from; index < samples.length; index += 1) {
+    sum += samples[index] * samples[index];
+  }
+  return 10 * Math.log10(Math.max(sum / Math.max(1, samples.length - from), 1e-24));
+}
+
+/**
+ * The synthesizer pans with square roots (half the power each in the centre); −1 is left, 1 is
+ * right. Mixed to one channel, a panned track is up to 3 dB quieter: this gain undoes it.
+ */
+export function unpannedGain(pan: number) {
+  return Math.SQRT2 / (Math.sqrt((1 - pan) / 2) + Math.sqrt((1 + pan) / 2));
+}
+
+/** Where a browser's panner, which pans with sines, has to stand for the synthesizer's `pan`. */
+export function placeOnPanner(pan: number) {
+  return (Math.acos(Math.sqrt((1 - pan) / 2)) * 4) / Math.PI - 1;
+}

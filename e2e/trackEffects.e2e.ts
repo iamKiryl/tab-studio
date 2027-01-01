@@ -125,6 +125,29 @@ test("a pan set while a track is still getting its effects is heard", async ({ p
   expect(left / right).toBeCloseTo(2, 1);
 });
 
+test("the drive leaves a panned track where it is", async ({ page }) => {
+  await press(page.getByRole("button", { name: "Solo Bass" }));
+  await turnEffectsOn(page, "Bass");
+  await page.getByRole("slider", { name: "Bass pan" }).fill("-60");
+  const board = page.getByRole("group", { name: "Bass effects" });
+  await press(board.getByRole("list", { name: "Effect chain" }).getByRole("button", { name: "Drive", exact: true }));
+  const on = board.getByRole("button", { name: "Drive on", exact: true });
+  const ratioWith = async (drive: boolean) => {
+    if ((await on.getAttribute("aria-pressed")) !== String(drive)) {
+      await press(on);
+    }
+    await expect(on).toHaveAttribute("aria-pressed", String(drive));
+    const [left, right] = await channelsFromStart(page);
+    expect(right).toBeGreaterThan(0.002);
+    return left / right;
+  };
+  const without = await ratioWith(false);
+  await board.getByRole("slider", { name: "Drive drive" }).fill("40");
+  const driven = await ratioWith(true);
+  expect(without).toBeGreaterThan(1.8);
+  expect(Math.abs(driven / without - 1)).toBeLessThan(0.1);
+});
+
 test("a track with effects plays in step with the rest, and the cursor follows", async ({ page }) => {
   await turnEffectsOn(page, "Bass");
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());

@@ -142,6 +142,40 @@ test("drive adds harmonics; distortion adds even ones, overdrive hardly any", as
   expect(heavy.total).toBeGreaterThan(overdrive.total * 3);
 });
 
+test("the drive leaves a panned track in its place, and as loud as in the centre", async ({ page }) => {
+  const levels = await page.evaluate(async (rate) => {
+    const path = "/src/features/effects/effects.ts";
+    const fx = await import(/* @vite-ignore */ path);
+    const levels: Array<{ pan: number; moved: boolean; left: number; right: number }> = [];
+    for (const [pan, moved] of [[0, false], [0, true], [-0.6, false], [0.6, true], [1, false]] as const) {
+      const context = new OfflineAudioContext(2, rate, rate);
+      // `moved`: it stood elsewhere first.
+      const drive = await fx.createEffect(context, "drive", { drive: 30 }, { pan: moved ? -0.9 : pan });
+      if (moved) {
+        drive.setPan(pan);
+      }
+      // As the synthesizer pans: with square roots.
+      const buffer = new AudioBuffer({ length: rate, sampleRate: rate, numberOfChannels: 2 });
+      [Math.sqrt(1 - pan), Math.sqrt(1 + pan)].forEach((gain, side) => {
+        buffer.copyToChannel(Float32Array.from({ length: rate }, (_, index) => gain * 0.2 * Math.sin(index * 0.03)), side);
+      });
+      const source = new AudioBufferSourceNode(context, { buffer });
+      fx.connectChain(source, [drive], context.destination);
+      source.start();
+      const rendered = await context.startRendering();
+      const level = (side: number) => Math.hypot(...rendered.getChannelData(side).slice(rate / 2)) / Math.sqrt(rate / 2);
+      levels.push({ pan, moved, left: level(0), right: level(1) });
+    }
+    return levels;
+  }, RATE);
+  const [centre] = levels;
+  expect(centre.left).toBeGreaterThan(0.05);
+  for (const { pan, left, right } of levels) {
+    expect(left / centre.left).toBeCloseTo(Math.sqrt(1 - pan), 2);
+    expect(right / centre.left).toBeCloseTo(Math.sqrt(1 + pan), 2);
+  }
+});
+
 test("the noise gate silences quiet noise and lets a note through", async ({ page }) => {
   const signal: Signal = {
     type: "segments",

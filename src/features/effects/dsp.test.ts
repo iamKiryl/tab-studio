@@ -8,6 +8,7 @@ import {
   levelDb,
   placeOnPanner,
   reverbImpulse,
+  sideGains,
   stepGate,
   unpannedGain,
 } from "./dsp";
@@ -131,6 +132,13 @@ describe("a panned track through a mono amp", () => {
     const mixed = places.map((pan) => ((synth(pan)[0] + synth(pan)[1]) / 2) * unpannedGain(pan));
     mixed.forEach((level) => expect(level).toBeCloseTo(Math.SQRT1_2));
     expect(unpannedGain(0)).toBeCloseTo(1);
+  });
+
+  it("has each side as loud, against the centre, as the synthesizer plays it", () => {
+    for (const pan of places) {
+      sideGains(pan).forEach((gain, side) => expect(gain * synth(0)[side]).toBeCloseTo(synth(pan)[side]));
+    }
+    expect(sideGains(0)).toEqual([1, 1]);
   });
 
   it("is put back where the synthesizer had it", () => {

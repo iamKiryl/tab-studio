@@ -7,6 +7,7 @@ import {
   gateSettings,
   MAX_DELAY_SECONDS,
   reverbImpulse,
+  sideGains,
   stepGate,
 } from "./dsp";
 import type { ToneKind } from "../tones/toneFiles";
@@ -202,8 +203,11 @@ export interface Effect {
   warmUpSeconds(): number;
   /** The song's tempo (quarter-note BPM), for effects that follow it. */
   setTempo(bpm: number): void;
-  /** Where the track sits, −1 (left) to 1 (right): an effect that makes it mono puts it back. */
-  setPan(pan: number): void;
+  /**
+   * Where the track sits, −1 (left) to 1 (right), so that an effect leaves it there. `moves`: the
+   * song moves it about, and `pan` is only where it starts.
+   */
+  setPan(pan: number, moves?: boolean): void;
   dispose(): void;
 }
 
@@ -297,7 +301,36 @@ async function compressorWet(context: BaseAudioContext): Promise<Wet> {
   };
 }
 
+/** Sets the level of the left and of the right side, each on its own. */
+function sideLevels(context: BaseAudioContext) {
+  const input = new GainNode(context, { channelCount: 2, channelCountMode: "explicit" });
+  const split = new ChannelSplitterNode(context, { numberOfOutputs: 2 });
+  const output = new ChannelMergerNode(context, { numberOfInputs: 2 });
+  const levels = [new GainNode(context), new GainNode(context)];
+  input.connect(split);
+  levels.forEach((level, side) => {
+    split.connect(level, side);
+    level.connect(output, 0, side);
+  });
+  return {
+    input,
+    output,
+    set: (gains: readonly number[]) => levels.forEach((level, side) => glide(level.gain, gains[side], context)),
+  };
+}
+
+/** A side quieter than this, as a share of the centre's level, is not brought up all the way. */
+const QUIETEST_SIDE = 0.1;
+
+/**
+ * Clips the left and the right apart. A song's track comes panned: clipped as it is, its quiet
+ * side would come up more than the loud one. So both go in as from the centre, and are put back
+ * in their place behind the clipping. A track that the song moves about is clipped as it comes:
+ * brought up for where it started, it would be wrong everywhere else, down to silence.
+ */
 function driveWet(context: BaseAudioContext): Wet {
+  const input = new GainNode(context);
+  const output = new GainNode(context);
   // Low end is trimmed before the clipping so palm mutes stay tight, not muddy.
   const tighten = new BiquadFilterNode(context, { type: "highpass", frequency: 90, Q: 0.7 });
   const pre = new GainNode(context);
@@ -306,10 +339,26 @@ function driveWet(context: BaseAudioContext): Wet {
   const centre = new BiquadFilterNode(context, { type: "highpass", frequency: 20, Q: 0.7 });
   const tone = new BiquadFilterNode(context, { type: "lowpass", Q: 0.7 });
   const level = new GainNode(context);
-  tighten.connect(pre).connect(shaper).connect(centre).connect(tone).connect(level);
+  input.connect(tighten).connect(pre).connect(shaper).connect(centre).connect(tone).connect(level).connect(output);
+  let sides: { before: ReturnType<typeof sideLevels>; after: ReturnType<typeof sideLevels> } | null = null;
   return {
-    input: tighten,
-    output: level,
+    input,
+    output,
+    setPan(pan, moves) {
+      const place = moves ? 0 : pan;
+      if (!sides && place !== 0) {
+        sides = { before: sideLevels(context), after: sideLevels(context) };
+        input.disconnect(tighten);
+        input.connect(sides.before.input);
+        sides.before.output.connect(tighten);
+        level.disconnect(output);
+        level.connect(sides.after.input);
+        sides.after.output.connect(output);
+      }
+      const gains = sideGains(place);
+      sides?.before.set(gains.map((gain) => 1 / Math.max(gain, QUIETEST_SIDE)));
+      sides?.after.set(gains);
+    },
     apply(params, changed) {
       if (changed === null || changed === "curve") {
         shaper.curve = driveCurve(DRIVE_CURVES[Math.round(params.curve)] ?? "overdrive");
@@ -459,7 +508,7 @@ export async function createEffect(
   context: BaseAudioContext,
   kind: EffectKind,
   given: Partial<Record<string, unknown>> = {},
-  options: { bypassed?: boolean; bpm?: number; file?: string | null; pan?: number } = {},
+  options: { bypassed?: boolean; bpm?: number; file?: string | null; pan?: number; panMoves?: boolean } = {},
 ): Promise<Effect> {
   const wet = await createWet(context, kind);
   const input = new GainNode(context);
@@ -478,7 +527,7 @@ export async function createEffect(
   wet.apply(params, null);
   wet.setActive?.(!bypassed);
   if (options.pan) {
-    wet.setPan?.(options.pan);
+    wet.setPan?.(options.pan, options.panMoves ?? false);
   }
   if (options.file) {
     wet.setFile?.(options.file);
@@ -523,8 +572,8 @@ export async function createEffect(
     setTempo(bpm) {
       wet.setTempo?.(bpm);
     },
-    setPan(pan) {
-      wet.setPan?.(pan);
+    setPan(pan, moves = false) {
+      wet.setPan?.(pan, moves);
     },
     dispose() {
       wet.dispose?.();

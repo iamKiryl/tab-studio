@@ -4,18 +4,21 @@ import { SOFT_CLIP } from "../playback/softClip";
 import type { SubscribeSongRuns } from "../playback/songRuns";
 import { InputRecorder } from "./inputRecorder";
 import { cutSegments, encodeWav, pickSegment, takeSeconds, type RecordedRun, type Take, type TakeSegment } from "./take";
-import { deleteTake as deleteSavedTake, loadTake, saveTake } from "./takeStore";
+import { deleteTake as deleteSavedTake, isStored, loadTake, saveTake } from "./takeStore";
 
 /** A take longer than this stops recording by itself (about 55 MB of audio). */
 export const MAX_TAKE_SECONDS = 600;
 /** After the song stops, the input is recorded on for the round trip and this much more. */
 const TAIL_SECONDS = 0.15;
+const NOT_KEPT = "The take could not be kept in the browser; export it to keep it.";
 
 /** "starting": Record was pressed, and the effects' delay is being measured. */
 export type TakeStatus = "idle" | "starting" | "recording" | "saving" | "playing";
 
 export interface TakeDeps {
   songId: string;
+  /** See `Song.formerId`. */
+  formerSongId?: string;
   songTitle: string;
   context: AudioContext | null;
   /** The guitar input is connected. */
@@ -44,6 +47,9 @@ export function takeOutputNode() {
 }
 
 interface Recording {
+  /** The song it was made over: another may be open by the time it is saved. */
+  songId: string;
+  songTitle: string;
   recorder: InputRecorder;
   runs: RecordedRun[];
   roundTripMs: number;
@@ -69,7 +75,7 @@ const waitFor = (ms: number) => new Promise((resolve) => window.setTimeout(resol
  * playback each segment starts on the frame its run starts on again.
  */
 export function useTake(deps: TakeDeps) {
-  const { songId, songTitle, context, inputOn, roundTripMs, subscribeRuns, isPlaying } = deps;
+  const { songId, formerSongId, songTitle, context, inputOn, roundTripMs, subscribeRuns, isPlaying } = deps;
   const depsRef = useRef(deps);
   useEffect(() => {
     depsRef.current = deps;
@@ -79,7 +85,13 @@ export function useTake(deps: TakeDeps) {
   const take = held.songId === songId ? held.take : null;
   const setTake = useCallback((next: Take | null) => setHeld({ songId: depsRef.current.songId, take: next }), []);
   const [status, setStatus] = useState<TakeStatus>("idle");
-  const [error, setError] = useState<string | null>(null);
+  // Shown with the song it came up in, as the take is.
+  const [failure, setFailure] = useState<{ songId: string; message: string } | null>(null);
+  const error = failure?.songId === songId ? failure.message : null;
+  const setError = useCallback(
+    (message: string | null) => setFailure(message === null ? null : { songId: depsRef.current.songId, message }),
+    [],
+  );
   /** The recording that is being made ready. Cleared or replaced meanwhile, it does not start. */
   const startingRef = useRef<object | null>(null);
   const recordingRef = useRef<Recording | null>(null);
@@ -90,17 +102,20 @@ export function useTake(deps: TakeDeps) {
   // The song's saved take.
   useEffect(() => {
     let cancelled = false;
-    loadTake(songId)
+    loadTake(songId, formerSongId)
       .then((saved) => {
         if (!cancelled) {
           setHeld({ songId, take: saved });
+          if (saved && !isStored(saved)) {
+            setFailure({ songId, message: NOT_KEPT });
+          }
         }
       })
       .catch((caught: unknown) => console.warn("Could not read the saved take.", caught));
     return () => {
       cancelled = true;
     };
-  }, [songId]);
+  }, [formerSongId, songId]);
 
   const finishRecording = useCallback(async () => {
     const recording = recordingRef.current;
@@ -130,22 +145,31 @@ export function useTake(deps: TakeDeps) {
       return;
     }
     const recorded: Take = {
-      songId: depsRef.current.songId,
+      songId: recording.songId,
       createdAt: Date.now(),
       sampleRate: rate,
       roundTripMs,
       effectsLatencyMs: recording.effectsLatencyMs,
       segments,
     };
-    setTake(recorded);
+    if (recorded.songId === depsRef.current.songId) {
+      setTake(recorded);
+    }
     setStatus("idle");
     try {
       await saveTake(recorded);
     } catch (caught) {
       console.warn("Could not keep the take in the browser.", caught);
-      setError("The take could not be kept in the browser; export it to keep it.");
+      if (recorded.songId === depsRef.current.songId) {
+        setTake(recorded);
+        setError(NOT_KEPT);
+      } else {
+        setError(
+          `The take of “${recording.songTitle}” could not be kept in the browser; open that song again and export the take to keep it.`,
+        );
+      }
     }
-  }, [setTake]);
+  }, [setError, setTake]);
 
   const record = useCallback(async () => {
     const { context, subscribeRuns, roundTripMs, readRecordSource, measureEffectsLatencyMs } = depsRef.current;
@@ -209,6 +233,8 @@ export function useTake(deps: TakeDeps) {
       }
     });
     recordingRef.current = {
+      songId: latest.songId,
+      songTitle: latest.songTitle,
       recorder,
       runs,
       roundTripMs,
@@ -228,7 +254,7 @@ export function useTake(deps: TakeDeps) {
     } else {
       latest.togglePlay();
     }
-  }, []);
+  }, [setError]);
 
   /** Stops the song; the recording ends with it. */
   const stopRecording = useCallback(() => {
@@ -341,7 +367,7 @@ export function useTake(deps: TakeDeps) {
       depsRef.current.togglePlay();
     }
     setStartRequest(take);
-  }, [take]);
+  }, [setError, take]);
 
   // Starts a requested take once the song is stopped: at its speed, from its first position.
   useEffect(() => {
@@ -398,6 +424,7 @@ export function useTake(deps: TakeDeps) {
         window.clearTimeout(recording.timer);
         recording.unsubscribe();
         recording.recorder.dispose();
+        setStatus("idle");
       }
       endPlayback();
     },
@@ -425,12 +452,12 @@ export function useTake(deps: TakeDeps) {
   }, [songTitle, take]);
 
   const deleteTake = useCallback(() => {
-    if (status !== "idle") {
+    if (status !== "idle" || !take) {
       return;
     }
     setTake(null);
-    void deleteSavedTake(songId).catch((caught: unknown) => console.warn("Could not delete the saved take.", caught));
-  }, [setTake, songId, status]);
+    void deleteSavedTake(take.songId).catch((caught: unknown) => console.warn("Could not delete the saved take.", caught));
+  }, [setTake, status, take]);
 
   const canRecord = Boolean(context && subscribeRuns && roundTripMs !== null && inputOn);
 

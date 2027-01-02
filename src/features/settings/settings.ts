@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { TrackMix, TrackMixState } from "../../types/song";
+import type { Song, TrackMix, TrackMixState } from "../../types/song";
 import { MAX_TRACK_GAIN } from "../playback/mixLevels";
 
 /**
@@ -76,6 +76,11 @@ function isTrackMixState(value: unknown): value is TrackMixState {
     isNumberIn(0, MAX_TRACK_GAIN)(state.volume) !== undefined &&
     (state.pan === undefined || isNumberIn(-1, 1)(state.pan) !== undefined)
   );
+}
+
+/** What is kept for a song: under its id, or else under the one it had before. */
+export function keptFor<T>(kept: Record<string, T>, { id, formerId }: Pick<Song, "id" | "formerId">): T | undefined {
+  return kept[id] ?? (formerId === undefined ? undefined : kept[formerId]);
 }
 
 /** Saved track mixes, by song id. */

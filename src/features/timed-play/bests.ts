@@ -17,9 +17,13 @@ export type Bests = Record<string, Best>;
 /** How many are kept; the oldest go first. */
 export const MAX_BESTS = 300;
 
-/** With the title and the artist as written: in the id a name without Latin letters is lost. */
-export function bestKey({ id, title, artist }: Pick<Song, "id" | "title" | "artist">, trackId: string, speed: number) {
-  return [id, title, artist, trackId, speed].join("/");
+/** With the title and the artist as written, and the former id: so the kept ones are found. */
+export function bestKey(
+  { id, formerId, title, artist }: Pick<Song, "id" | "formerId" | "title" | "artist">,
+  trackId: string,
+  speed: number,
+) {
+  return [formerId ?? id, title, artist, trackId, speed].join("/");
 }
 
 export const isBests: Validator<Bests> = (value) => {

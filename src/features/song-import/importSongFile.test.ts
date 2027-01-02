@@ -85,6 +85,35 @@ describe("Guitar Pro score conversion", () => {
     ]);
   });
 
+  it("tells songs of one size apart by their titles, in any alphabet", () => {
+    const idOf = (title: string, artist = "Band") => {
+      const score = importer.ScoreLoader.loadAlphaTex(String.raw`\track "Guitar" . :4 0.6 0.6 0.6 0.6`);
+      Object.assign(score, { title, artist });
+      const { id, formerId } = convertAlphaTabScore(score, "song.gp");
+      return { id, formerId };
+    };
+    // What is kept for these is under this id already: it has to stay.
+    for (const title of ["Hey, You (Live)!", "  hey you live "]) {
+      expect(idOf(title)).toEqual({ id: "import-hey-you-live-1-1", formerId: undefined });
+    }
+    const long = "A very long title of a song that goes on and on, part";
+    const ids = [
+      idOf("Кукла"),
+      idOf("Ветер"),
+      idOf("Ветер", "Другая группа"),
+      idOf("Ветер 2"),
+      idOf("Été"),
+      idOf("Ete"),
+      idOf("夜"),
+      idOf("???"),
+      idOf(`${long} 1`),
+      idOf(`${long} 2`),
+    ];
+    expect(new Set(ids.map(({ id }) => id)).size).toBe(ids.length);
+    expect(ids.slice(0, 3).map(({ formerId }) => formerId)).toEqual(new Array(3).fill("import-score-1-1"));
+    expect(ids.at(-1)!.formerId).toBe(ids.at(-2)!.formerId);
+  });
+
   it("explains how to handle unsupported legacy .gtp files", async () => {
     const errorLog = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const file = new File([new Uint8Array([0, 1, 2, 3])], "legacy.gtp");

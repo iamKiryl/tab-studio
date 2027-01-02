@@ -24,8 +24,8 @@ export interface Wet {
   setTempo?(bpm: number): void;
   /** The effect is heard, or bypassed: then it may rest. */
   setActive?(active: boolean): void;
-  /** Where the sound sits, −1 (left) to 1 (right), for an effect that makes it mono. */
-  setPan?(pan: number): void;
+  /** See `Effect.setPan`. */
+  setPan?(pan: number, moves: boolean): void;
   /** The player's own file to use (its id), or none. */
   setFile?(file: string | null): void;
   /** Done once the file is in use, or turned out not to be usable. */

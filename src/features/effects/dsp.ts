@@ -189,6 +189,11 @@ export function unpannedGain(pan: number) {
   return Math.SQRT2 / (Math.sqrt((1 - pan) / 2) + Math.sqrt((1 + pan) / 2));
 }
 
+/** How loud the synthesizer plays the left and the right of a track at `pan`, against the centre. */
+export function sideGains(pan: number) {
+  return [Math.sqrt(1 - pan), Math.sqrt(1 + pan)];
+}
+
 /** Where a browser's panner, which pans with sines, has to stand for the synthesizer's `pan`. */
 export function placeOnPanner(pan: number) {
   return (Math.acos(Math.sqrt((1 - pan) / 2)) * 4) / Math.PI - 1;

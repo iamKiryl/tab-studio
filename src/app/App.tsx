@@ -26,6 +26,7 @@ import {
   isOneOf,
   isSongMixes,
   isStringOrNull,
+  keptFor,
   readSetting,
   rememberMix,
   restoreMix,
@@ -62,7 +63,7 @@ const isGuitarGain = isNumberIn(GUITAR_GAIN_DB.min, GUITAR_GAIN_DB.max);
 
 /** The song's default mix with the one saved for it, if any. */
 function savedMixFor(song: Song): TrackMix {
-  return restoreMix(createInitialTrackMix(song), readSetting("mixes", isSongMixes, {})[song.id]);
+  return restoreMix(createInitialTrackMix(song), keptFor(readSetting("mixes", isSongMixes, {}), song));
 }
 
 function savedGuitarInput(): GuitarInputSettings {
@@ -165,6 +166,7 @@ export function App() {
   );
   const take = useTake({
     songId: song.id,
+    formerSongId: song.formerId,
     songTitle: song.title,
     context: songAudio.audioContext,
     inputOn: guitarOn,

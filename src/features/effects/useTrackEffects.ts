@@ -1,6 +1,6 @@
 import { useCallback, useMemo } from "react";
 import type { Song, Track } from "../../types/song";
-import { usePersistentState } from "../settings/settings";
+import { keptFor, usePersistentState } from "../settings/settings";
 import type { EffectKind } from "./effects";
 import { chooseTone, findPreset, isModified, moveEffect, updateEffect, type Board, type Preset } from "./presets";
 import {
@@ -24,17 +24,17 @@ const noEffects: TrackEffectsMap = {};
  */
 export function useTrackEffects(song: Song, library: Pick<GuitarEffects, "presets" | "addPreset" | "updatePreset" | "removePreset">) {
   const [saved, setSaved] = usePersistentState("track-effects", parseSongTrackEffects, noSavedEffects);
-  const effects = saved[song.id] ?? noEffects;
+  const effects = keptFor(saved, song) ?? noEffects;
   const presets = useMemo(() => [...TRACK_PRESETS, ...library.presets], [library.presets]);
 
   const update = useCallback(
     (track: Track, change: (current: TrackEffects) => TrackEffects) =>
       setSaved((all) => {
-        const songEffects = all[song.id] ?? {};
+        const songEffects = keptFor(all, song) ?? {};
         const current = songEffects[track.id] ?? { ...initialTrackEffects(track), enabled: false };
         return rememberTrackEffects(all, song.id, { ...songEffects, [track.id]: change(current) });
       }),
-    [setSaved, song.id],
+    [setSaved, song],
   );
 
   /** Effects on or off; the first time on, with the instrument's preset. */

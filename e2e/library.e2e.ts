@@ -1,5 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
-import { play } from "./helpers";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import { openTitled, play } from "./helpers";
 
 /** The library (3.2): scores opened before, kept in the browser. */
 
@@ -192,3 +192,57 @@ for (const [name, width, height] of [["a phone", 375, 667], ["a phone on its sid
     });
   });
 }
+
+const muted = (page: Page) => page.getByRole("button", { name: "Mute Electric Guitar" });
+const effects = (page: Page) => page.getByRole("button", { name: "Effects on Electric Guitar" });
+const press = async (button: Locator) => {
+  // The effects wait for the song's sound.
+  await expect(button).toBeEnabled({ timeout: 20_000 });
+  await button.press("Enter");
+};
+const pressed = async (page: Page, mute: boolean, fx: boolean) => {
+  await expect(muted(page)).toHaveAttribute("aria-pressed", String(mute));
+  await expect(effects(page)).toHaveAttribute("aria-pressed", String(fx));
+};
+
+test("songs of one size with titles in another alphabet keep their own mix and effects", async ({ page }) => {
+  await page.goto("/");
+  await ready(page);
+  await openTitled(page, "Дождь");
+  await press(muted(page));
+  await press(effects(page));
+  await pressed(page, true, true);
+  await openTitled(page, "Ветер");
+  await pressed(page, false, false);
+  await openTitled(page, "Дождь");
+  await pressed(page, true, true);
+  await page.reload();
+  await expect(song(page, "Дождь")).toBeVisible();
+  await pressed(page, true, true);
+});
+
+test("a mix and effects kept before such songs were told apart are still there", async ({ page }) => {
+  await page.goto("/");
+  await ready(page);
+  await openTitled(page, "Дождь");
+  await press(effects(page));
+  await press(muted(page));
+  await pressed(page, true, true);
+  // As it was kept then: under an id without the title.
+  await page.evaluate(() => {
+    for (const key of ["tab-studio:mixes", "tab-studio:track-effects"]) {
+      const kept = JSON.parse(localStorage.getItem(key)!) as Record<string, unknown>;
+      const own = Object.keys(kept).find((id) => id.includes("Дождь"))!;
+      localStorage.setItem(key, JSON.stringify({ [own.split("/")[0]]: kept[own] }));
+    }
+  });
+  await page.reload();
+  await expect(song(page, "Дождь")).toBeVisible();
+  await pressed(page, true, true);
+  await openTitled(page, "Ветер");
+  await press(muted(page));
+  await press(effects(page));
+  await pressed(page, false, false);
+  await openTitled(page, "Дождь");
+  await pressed(page, true, true);
+});

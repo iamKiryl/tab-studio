@@ -176,6 +176,49 @@ test("the drive leaves a panned track in its place, and as loud as in the centre
   }
 });
 
+test("the drive takes a track that the song moves about as it comes", async ({ page }) => {
+  const levels = await page.evaluate(async (rate) => {
+    const path = "/src/features/effects/effects.ts";
+    const fx = await import(/* @vite-ignore */ path);
+    const render = async (start: number, now: number, later: boolean) => {
+      const context = new OfflineAudioContext(2, rate, rate);
+      const told = later ? {} : { pan: start, panMoves: true };
+      const drive = await fx.createEffect(context, "drive", { drive: 30 }, told);
+      if (later) {
+        drive.setPan(start, false);
+        drive.setPan(start, true);
+      }
+      const buffer = new AudioBuffer({ length: rate, sampleRate: rate, numberOfChannels: 2 });
+      [Math.sqrt(1 - now), Math.sqrt(1 + now)].forEach((gain, side) => {
+        buffer.copyToChannel(Float32Array.from({ length: rate }, (_, index) => gain * 0.2 * Math.sin(index * 0.03)), side);
+      });
+      const source = new AudioBufferSourceNode(context, { buffer });
+      fx.connectChain(source, [drive], context.destination);
+      source.start();
+      const rendered = await context.startRendering();
+      return [0, 1].map((side) => Math.hypot(...rendered.getChannelData(side).slice(rate / 2)) / Math.sqrt(rate / 2));
+    };
+    return {
+      centre: (await render(0, 0, false))[0],
+      fromTheEdge: await render(-1, 1, false),
+      toTheCentre: await render(-1, 0, false),
+      across: await render(-0.875, 0.875, false),
+      toldLater: await render(-0.875, 0.875, true),
+    };
+  }, RATE);
+  const { centre, fromTheEdge, toTheCentre, across, toldLater } = levels;
+  expect(centre).toBeGreaterThan(0.05);
+  // It began on the left, where the right has no sound: wherever it goes, it is heard there.
+  expect(fromTheEdge[0]).toBeLessThan(0.001);
+  expect(fromTheEdge[1]).toBeGreaterThan(centre);
+  expect(toTheCentre[0]).toBeCloseTo(centre, 3);
+  expect(toTheCentre[1]).toBeCloseTo(centre, 3);
+  // And never louder on the side it has left.
+  expect(across[1]).toBeGreaterThan(across[0]);
+  expect(toldLater[1]).toBeCloseTo(across[1], 2);
+  expect(toldLater[0]).toBeCloseTo(across[0], 2);
+});
+
 test("the noise gate silences quiet noise and lets a note through", async ({ page }) => {
   const signal: Signal = {
     type: "segments",

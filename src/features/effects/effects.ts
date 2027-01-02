@@ -203,8 +203,11 @@ export interface Effect {
   warmUpSeconds(): number;
   /** The song's tempo (quarter-note BPM), for effects that follow it. */
   setTempo(bpm: number): void;
-  /** Where the track sits, −1 (left) to 1 (right): an effect that makes it mono puts it back. */
-  setPan(pan: number): void;
+  /**
+   * Where the track sits, −1 (left) to 1 (right), so that an effect leaves it there. `moves`: the
+   * song moves it about, and `pan` is only where it starts.
+   */
+  setPan(pan: number, moves?: boolean): void;
   dispose(): void;
 }
 
@@ -322,7 +325,8 @@ const QUIETEST_SIDE = 0.1;
 /**
  * Clips the left and the right apart. A song's track comes panned: clipped as it is, its quiet
  * side would come up more than the loud one. So both go in as from the centre, and are put back
- * in their place behind the clipping.
+ * in their place behind the clipping. A track that the song moves about is clipped as it comes:
+ * brought up for where it started, it would be wrong everywhere else, down to silence.
  */
 function driveWet(context: BaseAudioContext): Wet {
   const input = new GainNode(context);
@@ -340,8 +344,9 @@ function driveWet(context: BaseAudioContext): Wet {
   return {
     input,
     output,
-    setPan(pan) {
-      if (!sides && pan !== 0) {
+    setPan(pan, moves) {
+      const place = moves ? 0 : pan;
+      if (!sides && place !== 0) {
         sides = { before: sideLevels(context), after: sideLevels(context) };
         input.disconnect(tighten);
         input.connect(sides.before.input);
@@ -350,7 +355,7 @@ function driveWet(context: BaseAudioContext): Wet {
         level.connect(sides.after.input);
         sides.after.output.connect(output);
       }
-      const gains = sideGains(pan);
+      const gains = sideGains(place);
       sides?.before.set(gains.map((gain) => 1 / Math.max(gain, QUIETEST_SIDE)));
       sides?.after.set(gains);
     },
@@ -503,7 +508,7 @@ export async function createEffect(
   context: BaseAudioContext,
   kind: EffectKind,
   given: Partial<Record<string, unknown>> = {},
-  options: { bypassed?: boolean; bpm?: number; file?: string | null; pan?: number } = {},
+  options: { bypassed?: boolean; bpm?: number; file?: string | null; pan?: number; panMoves?: boolean } = {},
 ): Promise<Effect> {
   const wet = await createWet(context, kind);
   const input = new GainNode(context);
@@ -522,7 +527,7 @@ export async function createEffect(
   wet.apply(params, null);
   wet.setActive?.(!bypassed);
   if (options.pan) {
-    wet.setPan?.(options.pan);
+    wet.setPan?.(options.pan, options.panMoves ?? false);
   }
   if (options.file) {
     wet.setFile?.(options.file);
@@ -567,8 +572,8 @@ export async function createEffect(
     setTempo(bpm) {
       wet.setTempo?.(bpm);
     },
-    setPan(pan) {
-      wet.setPan?.(pan);
+    setPan(pan, moves = false) {
+      wet.setPan?.(pan, moves);
     },
     dispose() {
       wet.dispose?.();

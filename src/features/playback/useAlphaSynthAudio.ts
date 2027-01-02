@@ -1,6 +1,6 @@
 import type { Settings, midi, model, synth } from "@coderline/alphatab";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Song, TrackMix } from "../../types/song";
+import type { Song, Track, TrackMix } from "../../types/song";
 import { getImportedAlphaTabScore } from "../song-import/importSongFile";
 import {
   countInClicksLeft,
@@ -27,7 +27,7 @@ import { stateWrittenTempos } from "./writtenTempos";
 import { songTotalBeats } from "../../utils/musicTime";
 import { installOutputFader } from "./outputFader";
 import { getTrackMixState, getTrackPan, isTrackAudible } from "../song-reader/songSelectors";
-import { applyPanOverrides, panOverrides, panOverridesKey } from "./midiPan";
+import { applyPanOverrides, movingPans, panOverrides, panOverridesKey } from "./midiPan";
 import { SyncedOutput, outputGroupFor } from "./syncedOutput";
 import { channelPlan, type ChannelSetting } from "./trackSynths";
 import { chooseDrumKits, DRUM_CHANNEL, playDrums, separateDrumTracks } from "./drumChannels";
@@ -72,6 +72,8 @@ interface GeneratedMidi {
   transpositionPitches: Map<number, number>;
   /** The channels of the drum tracks after the first, which is on channel 9. */
   drumChannels: number[];
+  /** Channels whose pan the file changes along the way. */
+  movingPans: ReadonlySet<number>;
 }
 
 /** A synthesizer (alphaSynth in its worker) and the output it plays into. */
@@ -215,6 +217,7 @@ function generateMidi(alphaTab: AlphaTabModule, score: model.Score, settings: Se
     order: playbackOrderFromTickLookup(generator.tickLookup, file.division),
     transpositionPitches: generator.transpositionPitches,
     drumChannels,
+    movingPans: movingPans(file.tracks),
   };
   generatedMidiCache.set(score, generated);
   return generated;
@@ -438,6 +441,14 @@ function mixerPans(session: AlphaSynthSession, song: Song, trackMix: TrackMix) {
       ];
     }),
   );
+}
+
+/** Tells a track's effects where it sits. The mixer's pan holds all through; the file's may move. */
+function placeEffects(session: AlphaSynthSession, rack: EffectRack, trackIndex: number, track: Track, trackMix: TrackMix) {
+  const moves =
+    trackMix[track.id]?.pan === undefined &&
+    session.generatedMidi.movingPans.has(session.score.tracks[trackIndex].playbackInfo.primaryChannel);
+  rack.setPan(getTrackPan(track, trackMix), moves);
 }
 
 /** Writes the mixer's pans and the bank's drum kits into the session's MIDI, before it is loaded. */
@@ -723,7 +734,7 @@ export function useAlphaSynthAudio(
       const track = latest.song.tracks[trackIndex];
       rack.setBoard(latest.trackEffects[track.id]?.board ?? [], true);
       rack.setTempo(latest.bpm);
-      rack.setPan(getTrackPan(track, latest.trackMix));
+      placeEffects(session, rack, trackIndex, track, latest.trackMix);
       const placeholder: TrackSynth = {
         trackIndex,
         rack,
@@ -796,7 +807,7 @@ export function useAlphaSynthAudio(
       }
       trackSynth.rack.setTempo(bpm);
       if (track) {
-        trackSynth.rack.setPan(getTrackPan(track, trackMix));
+        placeEffects(session, trackSynth.rack, trackSynth.trackIndex, track, trackMix);
       }
     });
   }, [bpm, effectTracksKey, ready, song, trackEffects, trackMix]);

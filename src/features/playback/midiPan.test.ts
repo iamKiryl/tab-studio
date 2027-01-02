@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyPanOverrides, panOverrides, panOverridesKey } from "./midiPan";
+import { applyPanOverrides, movingPans, panOverrides, panOverridesKey } from "./midiPan";
 
 function midi() {
   return [
@@ -32,6 +32,13 @@ describe("track pan in the MIDI", () => {
     expect(file[0].events[3].value).toBe(96);
     applyPanOverrides(file, panOverrides([{ channels: [2], pan: undefined }]));
     expect(file[0].events.slice(3, 5).map((event) => event.value)).toEqual([20, 100]);
+  });
+
+  it("tells the channels whose pan the file changes along the way", () => {
+    expect([...movingPans(midi())]).toEqual([2]);
+    // Said again, it is the same pan.
+    const same = { channel: 1, controller: 10, value: 64 };
+    expect([...movingPans([...midi(), { events: [same] }])]).toEqual([2]);
   });
 
   it("has one key for the same pans, whatever the order, and an empty one for none", () => {

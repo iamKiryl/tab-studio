@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { outputChannelRms, tapAudioOutput } from "./audioTap";
-import { beatsPerSecond, sampleTimeline } from "./helpers";
+import { beatsPerSecond, openTitled, sampleTimeline, timelineBeat } from "./helpers";
 
 /**
  * Effects on song tracks (4.7): a track with effects plays from a synthesizer of its own, in
@@ -146,6 +146,55 @@ test("the drive leaves a panned track where it is", async ({ page }) => {
   const driven = await ratioWith(true);
   expect(without).toBeGreaterThan(1.8);
   expect(Math.abs(driven / without - 1)).toBeLessThan(0.1);
+});
+
+test("a track that the score moves to the other side is heard there through the drive", async ({ page }) => {
+  // All the way on the left, and in the second measure all the way on the right.
+  await openTitled(page, "Moving", (score) =>
+    score
+      .replace("</midi-program>", "</midi-program><pan>-90</pan>")
+      .replace('<measure number="2">', '<measure number="2"><sound pan="90"/>'),
+  );
+  await page.getByRole("slider", { name: "Room" }).fill("0");
+  await turnEffectsOn(page, "Electric Guitar");
+  const board = page.getByRole("group", { name: "Electric Guitar effects" });
+  await press(board.getByRole("list", { name: "Effect chain" }).getByRole("button", { name: "Drive", exact: true }));
+  await expect(board.getByRole("button", { name: "Drive on", exact: true })).toHaveAttribute("aria-pressed", "true");
+  const playFromStart = async () => {
+    await press(page.getByRole("button", { name: "Stop", exact: true }));
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+    await page.locator("body").press("Space");
+  };
+  // Its own synthesizer joins in on the way, and a note held then is not struck again.
+  await playFromStart();
+  await expect.poll(async () => (await runs(page)).at(-1)?.members, { timeout: 10_000 }).toBe(2);
+  /** The level in each measure, left and right, at its loudest. */
+  const measures = async () => {
+    await playFromStart();
+    const levels: number[][] = [];
+    for (const [from, to] of [[0.5, 3.5], [4.5, 6.5]]) {
+      await expect.poll(() => timelineBeat(page), { timeout: 10_000, intervals: [50] }).toBeGreaterThan(from);
+      const loudest = [0, 0];
+      while ((await timelineBeat(page)) < to) {
+        (await page.evaluate(outputChannelRms)).forEach((level, side) => (loudest[side] = Math.max(loudest[side], level)));
+      }
+      levels.push(loudest);
+    }
+    await press(page.getByRole("button", { name: "Pause", exact: true }));
+    return levels;
+  };
+  const [first, second] = await measures();
+  expect(first[0]).toBeGreaterThan(0.01);
+  expect(first[1]).toBeLessThan(0.001);
+  expect(second[1]).toBeGreaterThan(0.01);
+  expect(second[1]).toBeGreaterThan(second[0] * 2);
+
+  // The mixer's pan holds all through: the drive leaves it in its place, as any other.
+  await page.getByRole("slider", { name: "Electric Guitar pan" }).fill("-60");
+  await page.waitForTimeout(1_000);
+  for (const [left, right] of await measures()) {
+    expect(Math.abs(left / right / 2 - 1)).toBeLessThan(0.1);
+  }
 });
 
 test("a track with effects plays in step with the rest, and the cursor follows", async ({ page }) => {

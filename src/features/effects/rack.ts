@@ -26,6 +26,7 @@ export class EffectRack {
   private enabled = true;
   private bpm = 120;
   private pan = 0;
+  private panMoves = false;
   /** Bumped by each rebuild, so a slower earlier build is thrown away. */
   private generation = 0;
   /** The latest rebuild: done once the chain it makes is connected. */
@@ -81,10 +82,11 @@ export class EffectRack {
     this.effects().forEach((effect) => effect.setTempo(bpm));
   }
 
-  /** Where the track sits in the mix: an amp, which is mono, puts the sound back there. */
-  setPan(pan: number) {
+  /** Where the track sits in the mix, and whether the song moves it from there: see `Effect.setPan`. */
+  setPan(pan: number, moves = false) {
     this.pan = pan;
-    this.effects().forEach((effect) => effect.setPan(pan));
+    this.panMoves = moves;
+    this.effects().forEach((effect) => effect.setPan(pan, moves));
   }
 
   private effects() {
@@ -121,6 +123,7 @@ export class EffectRack {
           bypassed: !this.enabled || !settings.enabled,
           bpm: this.bpm,
           pan: this.pan,
+          panMoves: this.panMoves,
           file: settings.file?.id,
         }),
       ),

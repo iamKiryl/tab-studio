@@ -43,6 +43,25 @@ interface MidiEventLike {
   value?: number;
 }
 
+/** The channels whose pan the file changes along the way; asked before the mixer's are written. */
+export function movingPans(tracks: ReadonlyArray<{ events: readonly object[] }>) {
+  const first = new Map<number, number>();
+  const moving = new Set<number>();
+  tracks.forEach((track) => {
+    (track.events as MidiEventLike[]).forEach(({ channel, controller, value }) => {
+      if (controller !== PAN_CONTROLLER || channel === undefined || value === undefined) {
+        return;
+      }
+      if (!first.has(channel)) {
+        first.set(channel, value);
+      } else if (first.get(channel) !== value) {
+        moving.add(channel);
+      }
+    });
+  });
+  return moving;
+}
+
 const originalPans = new WeakMap<object, number>();
 
 /** Rewrites the pan events of the panned channels; the others get the file's values back. */

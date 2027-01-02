@@ -19,13 +19,16 @@ export async function openScore(page: Page, fileName: string, title: string) {
   await expect(page.locator('html[data-audio-backend="soundfont"]')).toHaveCount(1, { timeout: 20_000 });
 }
 
-/** Opens a score of one track with this title, until it can sound: all of these are of the same size. */
-export async function openTitled(page: Page, title: string) {
+/**
+ * Opens a score of one track with this title, until it can sound: all of these are of the same
+ * size. `change` rewrites its MusicXML.
+ */
+export async function openTitled(page: Page, title: string, change = (score: string) => score) {
   const fs = (await import(/* @vite-ignore */ FS_MODULE)) as { readFileSync(path: string, encoding: "utf8"): string };
   const score = fs.readFileSync("test-fixtures/basic.musicxml", "utf8").replace("Import Smoke Test", title);
   const readContext = async (path: string) => (await import(/* @vite-ignore */ path)).liveSyncedOutputs()[0]?.context;
   const before = await page.evaluateHandle(readContext, SYNCED_OUTPUT);
-  await page.locator('input[type="file"]').setInputFiles(textFile("score.musicxml", score));
+  await page.locator('input[type="file"]').setInputFiles(textFile("score.musicxml", change(score)));
   await expect(page.getByRole("heading", { level: 1, name: title })).toBeVisible();
   // For a moment it is still the song before it that is ready to sound.
   const isNew = async () => {

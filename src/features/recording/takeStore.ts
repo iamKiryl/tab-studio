@@ -36,15 +36,30 @@ async function readTake(songId: string) {
   return (await withStore<Take | undefined>("readonly", (store) => store.get(songId))) ?? null;
 }
 
-/** The song's take: under its id, or else under the one it had before. */
-export async function loadTake(songId: string, formerSongId?: string) {
-  return (await readTake(songId)) ?? (formerSongId === undefined ? null : readTake(formerSongId));
+/** The latest takes the browser did not store, for want of room say: here until the page is closed. */
+const unstored = new Map<string, Take>();
+
+/** False for a take that is gone once the page is closed. */
+export function isStored(take: Take) {
+  return unstored.get(take.songId) !== take;
 }
 
+/** The song's take: under its id, or else under the one it had before. */
+export async function loadTake(songId: string, formerSongId?: string) {
+  return unstored.get(songId) ?? (await readTake(songId)) ?? (formerSongId === undefined ? null : readTake(formerSongId));
+}
+
+/** Stores the song's take. If that fails, it is still the one `loadTake` gives. */
 export async function saveTake(take: Take) {
-  await withStore("readwrite", (store) => {
-    store.put(take);
-  });
+  try {
+    await withStore("readwrite", (store) => {
+      store.put(take);
+    });
+  } catch (caught) {
+    unstored.set(take.songId, take);
+    throw caught;
+  }
+  unstored.delete(take.songId);
   const all = (await withStore<Take[]>("readonly", (store) => store.getAll())) ?? [];
   const old = all.sort((a, b) => b.createdAt - a.createdAt).slice(MAX_SAVED_TAKES);
   if (old.length > 0) {
@@ -55,6 +70,7 @@ export async function saveTake(take: Take) {
 }
 
 export async function deleteTake(songId: string) {
+  unstored.delete(songId);
   await withStore("readwrite", (store) => {
     store.delete(songId);
   });

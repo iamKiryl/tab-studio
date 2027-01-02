@@ -385,6 +385,52 @@ test("another song opened while recording leaves the panel ready for its own tak
   expect(await takePanel.getByText(/recorded/).textContent()).not.toContain(`${second} recorded`);
 });
 
+test("a take the browser has no room for stays with its song until the page is closed", async ({ page }) => {
+  const panel = await connectAndMeasure(page);
+  const takePanel = panel.getByRole("region", { name: "Take" });
+  const empty = takePanel.getByText(/^Records from the cursor/);
+  const keepIt = takePanel.getByText("The take could not be kept in the browser; export it to keep it.");
+  await openTitled(page, "First");
+  await page.evaluate(() => {
+    const put = IDBObjectStore.prototype.put;
+    const changed = window as unknown as { __roomAgain: () => void };
+    changed.__roomAgain = () => (IDBObjectStore.prototype.put = put);
+    IDBObjectStore.prototype.put = () => {
+      throw new DOMException("No room left.", "QuotaExceededError");
+    };
+    const later = window.setTimeout.bind(window);
+    // The wait for the last notes, a little longer each time: another song is opened in it.
+    window.setTimeout = ((work: () => void, ms?: number) => later(work, ms === 50 ? 500 : ms)) as typeof window.setTimeout;
+  });
+  await press(takePanel.getByRole("button", { name: "Record take" }));
+  await expect(takePanel.getByText("Recording…", { exact: false })).toBeVisible();
+  await page.waitForTimeout(2_000);
+  await press(takePanel.getByRole("button", { name: "Stop recording" }));
+  await expect(takePanel.getByText("Saving the take…")).toBeVisible();
+  await openTitled(page, "Second");
+  await expect(takePanel.getByText(/The take of “First” could not be kept in the browser/)).toBeVisible();
+  await expect(empty).toBeVisible();
+
+  // It is there, and says that it is not kept; the next song has neither.
+  await openTitled(page, "First");
+  await expect(takePanel.getByText(/recorded/)).toBeVisible();
+  await expect(keepIt).toBeVisible();
+  await expect(takePanel.getByRole("button", { name: "Download WAV" })).toBeEnabled();
+  await openTitled(page, "Second");
+  await expect(empty).toBeVisible();
+  await expect(keepIt).toHaveCount(0);
+
+  // With room again, a new take is kept and takes its place.
+  await page.evaluate(() => (window as unknown as { __roomAgain: () => void }).__roomAgain());
+  await openTitled(page, "First");
+  await expect(keepIt).toBeVisible();
+  const next = await recordFor(page, takePanel, 3_500);
+  await openTitled(page, "Second");
+  await openTitled(page, "First");
+  await expect(takePanel.getByText(new RegExp(`^${next} recorded`))).toBeVisible();
+  await expect(keepIt).toHaveCount(0);
+});
+
 test("songs of one size with titles in another alphabet keep their own takes", async ({ page }) => {
   const panel = await connectAndMeasure(page);
   const takePanel = panel.getByRole("region", { name: "Take" });
